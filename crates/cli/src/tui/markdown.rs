@@ -1150,13 +1150,12 @@ impl<'a> Renderer<'a> {
                 false,
                 false,
             );
-            let mut first_seg = true;
+            // `render_with_blocks` already puts a blank `Segment::Text`
+            // between adjacent blocks (`push_segment_plain`), so no extra
+            // separator is added here — doing so tripled every gap.
             for seg in segs {
                 match seg {
                     Segment::Text(seg_lines) => {
-                        if !first_seg {
-                            framed.push(Line::from(Span::styled("│", border)));
-                        }
                         for l in seg_lines {
                             let mut spans = vec![Span::styled("│ ", border)];
                             spans.extend(l.spans);
@@ -1189,7 +1188,6 @@ impl<'a> Renderer<'a> {
                         self.segments.push(image);
                     }
                 }
-                first_seg = false;
             }
         } else {
             for line in super::ansi::lines(&live.text) {
