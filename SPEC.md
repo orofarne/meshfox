@@ -944,6 +944,15 @@ cannot restore stale values for these reserved context keys. Coordinator
 and debug settings such as `MESHFOX_SERVER_SOCKET` continue to be inherited.
 These rules apply to captured, PTY, service and debug execution.
 
+`[process_env]` is resolved layer by layer across the config files, farthest
+first (global, then each ancestor `.meshfox/config.toml`, then the canvas's own).
+In a value, `$NAME`/`${NAME}` is replaced by, in order: another key of the same
+table (resolved first, so file order is irrelevant), else the value the farther
+layers produced, else the process environment, else the empty string. A key
+that names itself (`PATH = "...:$PATH"`) therefore extends what the farther
+layers set rather than replacing it. A cycle between distinct keys of one table
+is broken by using the farther value for the reference that closes it.
+
 This skip cascades along **explicit `deps=` edges**: if a dependency runs
 for real, its consumers must run too, transitively. An implicit `from=`
 edge instead observes a computed value: re-running its source does not

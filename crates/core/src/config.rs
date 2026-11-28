@@ -8,6 +8,7 @@
 //! keys/arrays win and nested tables merge. `shared_env` resolves `[[env]]`
 //! separately per source; `file_roots` preserves owners for relative grants.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// `~/.meshfox/config.toml` — global, every project. `None` isn't an
@@ -398,6 +399,11 @@ pub fn tables_duckdb_path(canvas_root: &Path) -> Option<PathBuf> {
 /// `npm`/`cargo`/anything installed under `~/.cargo/bin` or Homebrew is
 /// invisible to it even though it's on the user's own interactive `$PATH`.
 ///
+/// Layers are resolved in order, farthest first (see
+/// `env_overrides_from_layers`): a `$NAME` sees a sibling key of the same
+/// table, else what the lower layers set, else the process environment — so
+/// a project's `PATH = "...:$PATH"` extends the global one.
+///
 /// A value may reference *any* variable's current value via `$NAME`/
 /// `${NAME}` (see `expand_env_refs`) — most usefully its own, to extend
 /// rather than replace it (blindly overwriting `PATH` would lose whatever
@@ -424,17 +430,62 @@ pub fn tables_duckdb_path(canvas_root: &Path) -> Option<PathBuf> {
 /// there's no established convention for what a non-string
 /// `[process_env]` entry would even mean.
 pub fn env_overrides(canvas_root: &Path) -> Vec<(String, String)> {
-    env_overrides_from_table(&load(canvas_root))
+    env_overrides_from_layers(&load_layers(canvas_root))
 }
 
-fn env_overrides_from_table(table: &toml::Table) -> Vec<(String, String)> {
-    let Some(toml::Value::Table(env_table)) = table.get("process_env") else {
-        return Vec::new();
-    };
-    env_table
-        .iter()
-        .filter_map(|(name, value)| Some((name.clone(), expand_env_refs(value.as_str()?))))
-        .collect()
+/// Resolves `[process_env]` layer by layer, farthest config first (global,
+/// then every ancestor, then the canvas's own). A `$NAME` in a layer's value
+/// sees, in order: another key of the *same* layer (resolved first, so key
+/// order in the file doesn't matter), else what the layers below set, else
+/// the process's own environment. A key naming itself (`PATH = "...:$PATH"`)
+/// therefore extends whatever the lower layers produced instead of
+/// replacing it. A cycle between distinct keys of one layer is broken by
+/// falling through to the lower value for the reference that closes it.
+fn env_overrides_from_layers(layers: &[toml::Table]) -> Vec<(String, String)> {
+    let mut acc: BTreeMap<String, String> = BTreeMap::new();
+    for layer in layers {
+        let Some(toml::Value::Table(env_table)) = layer.get("process_env") else {
+            continue;
+        };
+        let raw: BTreeMap<&str, &str> = env_table
+            .iter()
+            .filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)))
+            .collect();
+        let mut done = BTreeMap::new();
+        let mut visiting = Vec::new();
+        for name in raw.keys() {
+            resolve_layer_var(name, &raw, &acc, &mut done, &mut visiting);
+        }
+        acc.extend(done);
+    }
+    acc.into_iter().collect()
+}
+
+fn resolve_layer_var(
+    name: &str,
+    raw: &BTreeMap<&str, &str>,
+    lower: &BTreeMap<String, String>,
+    done: &mut BTreeMap<String, String>,
+    visiting: &mut Vec<String>,
+) -> String {
+    if let Some(value) = done.get(name) {
+        return value.clone();
+    }
+    visiting.push(name.to_string());
+    let value = expand_refs(raw[name], &mut |reference| {
+        if raw.contains_key(reference) && !visiting.iter().any(|v| v == reference) {
+            resolve_layer_var(reference, raw, lower, done, visiting)
+        } else {
+            lower
+                .get(reference)
+                .cloned()
+                .or_else(|| std::env::var(reference).ok())
+                .unwrap_or_default()
+        }
+    });
+    visiting.pop();
+    done.insert(name.to_string(), value.clone());
+    value
 }
 
 /// Replaces every `$NAME`/`${NAME}` reference in `value` with that
@@ -452,7 +503,13 @@ fn env_overrides_from_table(table: &toml::Table) -> Vec<(String, String)> {
 /// rather than by a single expected name). Deliberately not general shell
 /// expansion — no command substitution, no quoting rules, nothing else in
 /// `value` is touched.
+#[cfg(test)]
 fn expand_env_refs(value: &str) -> String {
+    expand_refs(value, &mut |name| std::env::var(name).unwrap_or_default())
+}
+
+/// `expand_env_refs` with the lookup of a name's value supplied by the caller.
+fn expand_refs(value: &str, lookup: &mut dyn FnMut(&str) -> String) -> String {
     let bytes = value.as_bytes();
     let len = value.len();
     let mut out = String::with_capacity(len);
@@ -465,7 +522,7 @@ fn expand_env_refs(value: &str) -> String {
                     if !name.is_empty()
                         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                     {
-                        out.push_str(&std::env::var(name).unwrap_or_default());
+                        out.push_str(&lookup(name));
                         i += 2 + rel_close + 1; // past the closing '}'
                         continue;
                     }
@@ -481,7 +538,7 @@ fn expand_env_refs(value: &str) -> String {
                 let name = &value[name_start..name_end];
                 let starts_with_digit = name.as_bytes().first().is_some_and(u8::is_ascii_digit);
                 if !name.is_empty() && !starts_with_digit {
-                    out.push_str(&std::env::var(name).unwrap_or_default());
+                    out.push_str(&lookup(name));
                     i = name_end;
                     continue;
                 }
@@ -803,27 +860,90 @@ mod tests {
         assert_eq!(out, "/Users/test/.cargo/bin:/usr/bin:/Users/test/bin");
     }
 
+    fn layer(toml_src: &str) -> toml::Table {
+        toml_src.parse().unwrap()
+    }
+
+    fn overrides(layers: &[toml::Table]) -> BTreeMap<String, String> {
+        env_overrides_from_layers(layers).into_iter().collect()
+    }
+
     #[test]
-    fn env_overrides_from_table_expands_and_skips_non_string_values() {
+    fn env_overrides_expands_and_skips_non_string_values() {
         std::env::set_var("MESHFOX_TEST_ENV_EXPAND_E", "/base");
-        let table: toml::Table = "[process_env]\nMESHFOX_TEST_ENV_EXPAND_E = \"$MESHFOX_TEST_ENV_EXPAND_E:/extra\"\ncount = 3\n"
-            .parse()
-            .unwrap();
-        let overrides = env_overrides_from_table(&table);
+        let out = overrides(&[layer(
+            "[process_env]\nMESHFOX_TEST_ENV_EXPAND_E = \"$MESHFOX_TEST_ENV_EXPAND_E:/extra\"\ncount = 3\n",
+        )]);
         std::env::remove_var("MESHFOX_TEST_ENV_EXPAND_E");
         assert_eq!(
-            overrides,
-            vec![(
+            out,
+            BTreeMap::from([(
                 "MESHFOX_TEST_ENV_EXPAND_E".to_string(),
                 "/base:/extra".to_string()
-            )]
+            )])
         );
     }
 
     #[test]
-    fn env_overrides_from_table_is_empty_without_an_env_table() {
-        let table: toml::Table = "server_socket = \"/tmp/x.sock\"\n".parse().unwrap();
-        assert!(env_overrides_from_table(&table).is_empty());
+    fn env_overrides_is_empty_without_an_env_table() {
+        assert!(
+            env_overrides_from_layers(&[layer("server_socket = \"/tmp/x.sock\"\n")]).is_empty()
+        );
+    }
+
+    #[test]
+    fn a_nearer_layer_extends_the_value_a_farther_one_produced() {
+        std::env::set_var("MESHFOX_TEST_LAYER_P", "/proc");
+        let out = overrides(&[
+            layer("[process_env]\nMESHFOX_TEST_LAYER_P = \"/global:$MESHFOX_TEST_LAYER_P\"\nONLY_GLOBAL = \"g\"\n"),
+            layer("[process_env]\nMESHFOX_TEST_LAYER_P = \"/local:$MESHFOX_TEST_LAYER_P\"\n"),
+        ]);
+        std::env::remove_var("MESHFOX_TEST_LAYER_P");
+        assert_eq!(out["MESHFOX_TEST_LAYER_P"], "/local:/global:/proc");
+        assert_eq!(out["ONLY_GLOBAL"], "g");
+    }
+
+    #[test]
+    fn a_key_can_reference_a_sibling_key_in_any_file_order() {
+        // `A_PATH` sorts before `B_HOME` yet needs its resolved value.
+        let out = overrides(&[layer(
+            "[process_env]\nB_HOME = \"/opt/b\"\nA_PATH = \"$B_HOME/bin\"\nC_ALL = \"$A_PATH:$B_HOME\"\n",
+        )]);
+        assert_eq!(out["A_PATH"], "/opt/b/bin");
+        assert_eq!(out["C_ALL"], "/opt/b/bin:/opt/b");
+    }
+
+    #[test]
+    fn a_sibling_reference_sees_the_same_layers_value_not_a_lower_one() {
+        let out = overrides(&[
+            layer("[process_env]\nJH = \"/global/jdk\"\n"),
+            layer("[process_env]\nJH = \"/local/jdk\"\nP = \"$JH/bin\"\n"),
+        ]);
+        assert_eq!(out["P"], "/local/jdk/bin");
+    }
+
+    #[test]
+    fn a_sibling_reference_to_a_key_only_a_lower_layer_sets_sees_it() {
+        let out = overrides(&[
+            layer("[process_env]\nJH = \"/global/jdk\"\n"),
+            layer("[process_env]\nP = \"$JH/bin\"\n"),
+        ]);
+        assert_eq!(out["P"], "/global/jdk/bin");
+    }
+
+    #[test]
+    fn a_cycle_between_distinct_keys_falls_through_to_the_lower_value() {
+        std::env::set_var("MESHFOX_TEST_CYC_X", "px");
+        std::env::set_var("MESHFOX_TEST_CYC_Y", "py");
+        let out = overrides(&[layer(
+            "[process_env]\nMESHFOX_TEST_CYC_X = \"x>$MESHFOX_TEST_CYC_Y\"\nMESHFOX_TEST_CYC_Y = \"y>$MESHFOX_TEST_CYC_X\"\n",
+        )]);
+        std::env::remove_var("MESHFOX_TEST_CYC_X");
+        std::env::remove_var("MESHFOX_TEST_CYC_Y");
+        assert_eq!(out["MESHFOX_TEST_CYC_X"], "x>y>px");
+        // `X` resolves first (keys go in name order); the `Y -> X` reference
+        // that would close the loop falls through to X's lower value.
+        assert_eq!(out["MESHFOX_TEST_CYC_Y"], "y>px");
     }
 
     #[test]
