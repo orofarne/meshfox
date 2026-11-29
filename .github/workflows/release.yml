@@ -75,8 +75,68 @@ jobs:
           path: meshfox-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
+  # The in-browser editor (web/vite.wasm.config.ts), packed for the Cloudflare
+  # Pages project that serves it: its build command is just
+  # scripts/fetch-editor.sh, which downloads this archive from the release.
+  # Not named meshfox-*.tar.gz: homebrew.yml globs for that.
+  editor:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo registry/build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: editor
+
+      - name: Install wasm-bindgen CLI and wasm-opt
+        run: |
+          set -euo pipefail
+          # The CLI must match the wasm-bindgen pinned in Cargo.lock
+          # (scripts/build-wasm.sh checks it).
+          locked=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          if [ "$(wasm-bindgen --version 2>/dev/null | awk '{print $2}')" != "$locked" ]; then
+            cargo install wasm-bindgen-cli --version "$locked" --locked
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+
+      - name: Build the editor
+        run: |
+          set -euo pipefail
+          cd web
+          npm ci --ignore-scripts
+          npm run build:wasm
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          test -f web/dist-wasm/index.html
+          test -f web/dist-wasm/_headers
+          tar czf editor-bundle.tar.gz -C web/dist-wasm .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-bundle
+          path: editor-bundle.tar.gz
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, editor]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -125,3 +185,24 @@ jobs:
       tag: ${{ github.ref_name }}
     secrets:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+  # Moves the `site` branch to the release commit: Cloudflare Pages builds the
+  # site and the editor from it (scripts/build-site.sh and
+  # scripts/fetch-editor.sh), and both download this release's assets, so it
+  # must come after `release`. A plain push, never forced: if `site` is not an
+  # ancestor of the tag the push fails instead of overwriting anything.
+  # Pre-releases (v1.0.0-rc.1) are not "latest" and do not publish.
+  publish-site:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Fast-forward the site branch
+        run: git push origin "$GITHUB_SHA:refs/heads/site"
