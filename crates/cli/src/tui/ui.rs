@@ -3642,7 +3642,7 @@ fn render_help(f: &mut Frame, area: Rect, app: &App) {
         "  (a node with more than one block opens a picker first)",
         "L               run history of selected block, otherwise node/picker",
         "[ / ]           select previous/next block or button in Document",
-        "enter / c       fold selected block / its code (output stays visible)",
+        "enter / c / O   fold selected block / its code / its output",
         "enter           run the selected button and its dependencies",
         "esc             clear Document block selection; r/R/L target node again",
         "K               kill the running block",

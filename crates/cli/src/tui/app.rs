@@ -2065,7 +2065,9 @@ impl App {
                     self.render_current_document();
                     return;
                 }
-                KeyCode::Enter | KeyCode::Char('c') if self.selected_block.is_some() => {
+                KeyCode::Enter | KeyCode::Char('c') | KeyCode::Char('O')
+                    if self.selected_block.is_some() =>
+                {
                     let addr = self.selected_block.clone().unwrap();
                     if self.is_button_block(&addr) {
                         if key.code == KeyCode::Enter {
@@ -2091,6 +2093,8 @@ impl App {
                     }
                     let action = if key.code == KeyCode::Enter {
                         markdown::BlockAction::ToggleBlock
+                    } else if key.code == KeyCode::Char('O') {
+                        markdown::BlockAction::ToggleOutput
                     } else {
                         markdown::BlockAction::ToggleSource
                     };
@@ -3903,6 +3907,10 @@ impl App {
                 view.source_expanded = Some(!view.source_expanded.unwrap_or(!block.fold));
                 self.reveal_selected_block = true;
             }
+            BlockAction::ToggleOutput => {
+                let view = self.block_views.entry(addr.clone()).or_default();
+                view.output_collapsed = !view.output_collapsed;
+            }
             BlockAction::History => {
                 if block.service
                     || meshfox_core::is_button(&block.lang)
@@ -5184,6 +5192,7 @@ impl App {
                             },
                             markdown::BlockView {
                                 collapsed: false,
+                                output_collapsed: false,
                                 source_expanded: Some(true),
                             },
                         );
@@ -13703,6 +13712,17 @@ mod tests {
         .await;
         assert!(document_text(&app).contains("SOURCE_A"));
         assert!(document_text(&app).contains("CACHED_A"));
+        app.on_key(key(KeyCode::Char('O'))).await;
+        assert!(document_text(&app).contains("SOURCE_A"));
+        assert!(!document_text(&app).contains("CACHED_A"));
+        assert!(document_text(&app).contains("output: a"));
+        let output_header = app.doc_click_regions.iter().find_map(|region| {
+            matches!(&region.target, ClickTarget::Block { block_name, action: markdown::BlockAction::ToggleOutput, .. } if block_name == "a")
+                .then(|| region.target.clone())
+        }).expect("folded output header remains clickable");
+        app.activate_click_target(output_header).await;
+        assert!(document_text(&app).contains("SOURCE_A"));
+        assert!(document_text(&app).contains("CACHED_A"));
         app.activate_click_target(ClickTarget::Block {
             node_id: "root".into(),
             block_name: "a".into(),
@@ -13842,6 +13862,29 @@ mod tests {
         )
         .await;
         assert!(document_text(&app).contains("LIVE_OUTPUT"));
+        app.activate_block_action(
+            BlockAddr::new("root", "a"),
+            markdown::BlockAction::ToggleOutput,
+        )
+        .await;
+        assert!(document_text(&app).contains("echo SOURCE"));
+        assert!(!document_text(&app).contains("LIVE_OUTPUT"));
+        app.on_reconciled_run_event(
+            BlockAddr::new("root", "a"),
+            crate::worker_client::SubscribeEvent::Line {
+                stream: meshfox_server::stream_exec::OutputStream::Stdout,
+                text: "MORE_OUTPUT".into(),
+                time_ms: None,
+            },
+            None,
+        );
+        assert!(!document_text(&app).contains("MORE_OUTPUT"));
+        app.activate_block_action(
+            BlockAddr::new("root", "a"),
+            markdown::BlockAction::ToggleOutput,
+        )
+        .await;
+        assert!(document_text(&app).contains("MORE_OUTPUT"));
         app.activate_block_action(
             BlockAddr::new("root", "a"),
             markdown::BlockAction::ToggleSource,

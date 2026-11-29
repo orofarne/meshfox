@@ -184,3 +184,21 @@ test("tty chain keeps ordinary steps on canvas and transmits Shift+Enter", async
   await expect(page.getByLabel("Current activity", { exact: true })).toContainText("Completed: terminal-chain/terminal");
   await expect(panel.locator(".mesh-tty-head-status")).toHaveText("✓ Completed · exit 0");
 });
+
+
+test("output folds independently of code and survives a new run", async ({ page }) => {
+  const target = node(page, "plain");
+  const block = target.locator(".mesh-code-block");
+  await target.locator(".mesh-node-quick-run-icon").click();
+  await expect(block.locator(".mesh-code-output")).toContainText("hello");
+  await block.getByTitle("Hide output (code stays visible)", { exact: true }).click();
+  await expect(block.locator(".mesh-code-output")).toHaveCount(0);
+  await expect(block).toContainText("echo hello");
+  await target.locator(".mesh-node-quick-run-icon").click();
+  await expect(block.locator(".mesh-code-output")).toHaveCount(0);
+  await block.getByTitle("Show output", { exact: true }).click();
+  await expect(block.locator(".mesh-code-output")).toContainText("hello");
+  await block.getByTitle("Hide the code (output stays visible)", { exact: true }).click();
+  await expect(block.locator(".mesh-code-output")).toContainText("hello");
+  await expect(block).not.toContainText("echo hello");
+});

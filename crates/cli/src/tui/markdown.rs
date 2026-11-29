@@ -54,6 +54,7 @@ pub enum Segment {
 #[derive(Clone, Default)]
 pub struct BlockView {
     pub collapsed: bool,
+    pub output_collapsed: bool,
     pub source_expanded: Option<bool>,
 }
 
@@ -62,6 +63,7 @@ pub enum BlockAction {
     Select,
     ToggleBlock,
     ToggleSource,
+    ToggleOutput,
     History,
     Run,
     Chain,
@@ -970,6 +972,7 @@ impl<'a> Renderer<'a> {
                 format!("┌─ output: {name} · markdown ──"),
                 self.block_header(Some(&name)),
             ))]));
+            self.output_header_click(&name);
             if let Some(region) = &mut self.output_region {
                 region.first_segment_pending = false;
                 region.markdown_frame_open = true;
@@ -1077,6 +1080,17 @@ impl<'a> Renderer<'a> {
                 ),
             ])
         };
+        if self
+            .block_views
+            .get(block_name)
+            .is_some_and(|v| v.output_collapsed)
+        {
+            let mut header = header;
+            header.spans.push(Span::styled(" ▸", header_style));
+            self.push_segment(Segment::Text(vec![header]));
+            self.output_header_click(block_name);
+            return;
+        }
         let mut framed: Vec<Line<'static>> = vec![header];
         let mut any_output = false;
         // Only the first piece of this frame goes through `push_segment`
@@ -1090,6 +1104,7 @@ impl<'a> Renderer<'a> {
             if first_piece {
                 first_piece = false;
                 this.push_segment(Segment::Text(lines));
+                this.output_header_click(block_name);
             } else {
                 this.segments.push(Segment::Text(lines));
             }
@@ -1246,6 +1261,36 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// The whole output title is a separate folding target from its source.
+    fn output_header_click(&mut self, name: &str) {
+        let segment_index = self.segments.len() - 1;
+        let style = self.block_header(Some(name));
+        let folded = self
+            .block_views
+            .get(name)
+            .is_some_and(|v| v.output_collapsed);
+        let Segment::Text(lines) = &mut self.segments[segment_index] else {
+            return;
+        };
+        let Some(header) = lines.first_mut() else {
+            return;
+        };
+        if !folded {
+            header.spans.push(Span::styled(" [▾]", style));
+        }
+        self.click_regions.push(ClickRegion {
+            segment_index,
+            line_index: 0,
+            col_start: 0,
+            col_end: header.width().min(u16::MAX as usize) as u16,
+            target: ClickTarget::Block {
+                node_id: self.node_id.to_owned(),
+                block_name: name.to_owned(),
+                action: BlockAction::ToggleOutput,
+            },
+        });
+    }
+
     fn finish(mut self) -> (Vec<Segment>, Vec<ClickRegion>) {
         self.flush_paragraph();
         (self.segments, self.click_regions)
@@ -1272,6 +1317,18 @@ impl<'a> Renderer<'a> {
             // a stray, contentless frame behind.
             let suppressed = self.live_output.contains_key(name.as_str())
                 || self.block_views.get(&name).is_some_and(|v| v.collapsed);
+            let output_collapsed = self
+                .block_views
+                .get(&name)
+                .is_some_and(|v| v.output_collapsed);
+            if output_collapsed && !suppressed {
+                self.push_segment(Segment::Text(vec![Line::from(Span::styled(
+                    format!("┌─ output: {name} · ▸"),
+                    self.block_header(Some(&name)),
+                ))]));
+                self.output_header_click(&name);
+            }
+            let suppressed = suppressed || output_collapsed;
             self.output_region = Some(OutputRegion {
                 name,
                 first_segment_pending: true,
@@ -2335,8 +2392,11 @@ impl<'a> Renderer<'a> {
                             format!("┌─ output: {name} · text ──"),
                             border,
                         ));
-                        self.push_segment_plain(Segment::Text(framed));
-                        self.push_dep_clicks(dep_clicks);
+                        if !region.suppressed {
+                            self.push_segment_plain(Segment::Text(framed));
+                            self.output_header_click(&name);
+                            self.push_dep_clicks(dep_clicks);
+                        }
                         return;
                     }
                 }
@@ -2547,6 +2607,7 @@ mod tests {
             "@render:0".into(),
             BlockView {
                 collapsed: false,
+                output_collapsed: false,
                 source_expanded: Some(true),
             },
         )]));

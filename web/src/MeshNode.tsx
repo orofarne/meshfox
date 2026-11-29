@@ -1540,7 +1540,7 @@ function RunnableCodeBlock({ seg, data, nodeId }: { seg: CodeSegment; data: Mesh
   if (seg.lang === FORM_LANG) {
     return <FormBlock seg={seg} data={data} nodeId={nodeId} />;
   }
-  // Two independent fold states, each with its own head-bar control:
+  // Independent fold states, each with its own head-bar control:
   // - `expanded` — the block as a whole (code *and* output together),
   //   the original fold toggle this block has always had, always starts
   //   expanded. Collapsing it hides everything, same as collapsing the
@@ -1555,10 +1555,11 @@ function RunnableCodeBlock({ seg, data, nodeId }: { seg: CodeSegment; data: Mesh
   //   hides the block's own output (see this component's own render
   //   below): a reader watching an `autorun` block's result doesn't want
   //   it to vanish every time they fold the source back out of the way.
-  // The run/chain/kill buttons in the head stay available regardless of
-  // either.
+  // - `outputExpanded` — output only; survives live/cached output changes.
+  // The run/chain/kill buttons in the head stay available in every state.
   const [expanded, setExpanded] = useState(true);
   const [sourceExpanded, setSourceExpanded] = useState(() => !seg.fold);
+  const [outputExpanded, setOutputExpanded] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const applicationState = useBlockApplication(seg.name, data.liveBlocks);
   const { live, application } = applicationState;
@@ -1622,6 +1623,17 @@ function RunnableCodeBlock({ seg, data, nodeId }: { seg: CodeSegment; data: Mesh
             title={sourceExpanded ? "Hide the code (output stays visible)" : "Show the code"}
           >
             ‹/›
+          </button>
+        )}
+        {expanded && !seg.tty && (
+          <button
+            type="button"
+            className="mesh-code-source-toggle nodrag"
+            onClick={() => setOutputExpanded((value) => !value)}
+            aria-expanded={outputExpanded}
+            title={outputExpanded ? "Hide output (code stays visible)" : "Show output"}
+          >
+            output {outputExpanded ? "▾" : "▸"}
           </button>
         )}
         {expanded && !seg.service && !data.serverless && (
@@ -1771,7 +1783,7 @@ function RunnableCodeBlock({ seg, data, nodeId }: { seg: CodeSegment; data: Mesh
           {seg.tty ? (
             <TtyRunStatus live={live} />
           ) : (
-            <RunOutput seg={seg} live={live} assetBase={data.assetBase} />
+            outputExpanded && <RunOutput seg={seg} live={live} assetBase={data.assetBase} />
           )}
         </>
       )}
