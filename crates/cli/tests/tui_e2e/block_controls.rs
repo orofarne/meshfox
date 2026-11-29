@@ -31,6 +31,22 @@ fn click_control(session: &mut TuiSession, text: &str) {
     session.send_mouse_click(row, col + 1);
 }
 
+/// Like `click_control`, but the topmost match below the tree: the block's
+/// own header comes before its output header, which carries its own `[▾]`.
+fn click_first_control(session: &mut TuiSession, text: &str) {
+    let screen = session.screen_text();
+    let (row, col) = screen
+        .lines()
+        .enumerate()
+        .skip(1) // the pane borders' title row
+        .find_map(|(row, line)| {
+            line.rfind(text)
+                .map(|byte| (row as u16, line[..byte].chars().count() as u16))
+        })
+        .unwrap_or_else(|| panic!("missing {text}:\n{screen}"));
+    session.send_mouse_click(row, col + 1);
+}
+
 #[test]
 #[ignore = "pty-based e2e"]
 fn keyboard_block_selection_targets_run_and_history_and_esc_restores_picker() {
@@ -106,7 +122,9 @@ fn mouse_controls_work_on_wrapped_header_and_keep_run_access_when_folded() {
     session
         .wait_for("printf MOUSE_RESULT", Duration::from_secs(5))
         .unwrap();
-    click_control(&mut session, "[▾]");
+    // The output frame has its own `[▾]` (folds only the output); this is the
+    // block header's, which folds the whole block.
+    click_first_control(&mut session, "[▾]");
     wait_absent(&session, "MOUSE_RESULT");
     assert!(session.screen_text().contains("[run]"));
     click_control(&mut session, "[▸]");
