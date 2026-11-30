@@ -382,6 +382,8 @@ a {
 .mesh-document {
   height: 100%;
   overflow: auto;
+  /* Lets the pinned contents size itself to the visible page (`cqh`). */
+  container-type: size;
   background: var(--node-bg);
   color: var(--fg);
   overflow-wrap: anywhere;
@@ -420,10 +422,59 @@ a {
   padding-left: 1.25rem;
 }
 
+/* Contents on the left, pinned while the page scrolls (the scroller is
+ * `.mesh-document`); a single column with the contents on top when narrow.
+ * A document with one section has no contents and keeps the plain column. */
+.mesh-doc-layout-toc {
+  display: grid;
+  grid-template-columns: minmax(11rem, 17rem) minmax(0, 1100px);
+  justify-content: center;
+  align-items: start;
+}
+
+.mesh-doc-layout-toc > .mesh-document-content {
+  width: auto;
+  margin: 0;
+}
+
 .mesh-doc-toc {
-  margin-bottom: 2rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--border, currentColor);
+  position: sticky;
+  top: 1rem;
+  margin: clamp(24px, 5vw, 64px) 0 0 clamp(16px, 4vw, 48px);
+  padding-right: 1rem;
+  /* Long contents scroll on their own instead of running off the page. */
+  max-height: calc(100vh - 6rem);
+  max-height: calc(100cqh - 2rem);
+  overflow-y: auto;
+  border-right: 1px solid var(--border, currentColor);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+/* The section being read (monospace, so bold doesn't shift the layout). */
+.mesh-doc-toc a[aria-current="location"] {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .mesh-doc-layout-toc {
+    display: block;
+  }
+
+  .mesh-doc-layout-toc > .mesh-document-content {
+    width: min(100%, 1100px);
+    margin: 0 auto;
+  }
+
+  .mesh-doc-toc {
+    position: static;
+    max-height: none;
+    margin: clamp(24px, 5vw, 64px) clamp(16px, 4vw, 48px) 0;
+    padding: 0 0 1rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--border, currentColor);
+  }
 }
 
 .mesh-doc-toc ul {

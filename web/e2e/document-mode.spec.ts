@@ -46,3 +46,62 @@ test("Document button shows the whole canvas as a flat page with edges as links"
   await expect(page.locator(".react-flow")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("the contents stay pinned on the left while the document scrolls", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Document", exact: true }).click();
+  const doc = page.locator(".mesh-canvas-document");
+  const toc = doc.getByRole("navigation", { name: "Contents" });
+  await expect(toc).toBeVisible();
+
+  // Make the page long enough to scroll, whatever the fixture's size.
+  await page.evaluate(() => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "4000px";
+    document.querySelector(".mesh-document-content")!.append(spacer);
+  });
+
+  const before = (await toc.boundingBox())!;
+  const content = (await doc.locator(".mesh-document-content").boundingBox())!;
+  expect(before.x + before.width).toBeLessThanOrEqual(content.x + 1); // beside the text, not above it
+
+  await doc.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const docBox = (await doc.boundingBox())!;
+  const after = (await toc.boundingBox())!;
+  expect(after.x).toBeCloseTo(before.x, 0);
+  // Still inside the visible part of the page after scrolling to the bottom.
+  expect(after.y).toBeGreaterThanOrEqual(docBox.y - 1);
+  expect(after.y + after.height).toBeLessThanOrEqual(docBox.y + docBox.height + 1);
+});
+
+test("the contents mark the section being read", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Document", exact: true }).click();
+  const doc = page.locator(".mesh-canvas-document");
+  const toc = doc.getByRole("navigation", { name: "Contents" });
+  const current = toc.locator('[aria-current="location"]');
+  await expect(toc).toBeVisible();
+
+  // Room below the last section, so every heading can reach the top.
+  await page.evaluate(() => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "4000px";
+    document.querySelector(".mesh-document-content")!.append(spacer);
+  });
+
+  // At the top, the first section is the current one.
+  await expect(current).toHaveCount(1);
+  await expect(current).toHaveText("Document mode fixture");
+
+  // Jumping to a section makes it current.
+  await toc.getByRole("link", { name: "Deploy", exact: true }).click();
+  await expect(current).toHaveText("Deploy");
+  await toc.getByRole("link", { name: "Setup", exact: true }).click();
+  await expect(current).toHaveText("Setup");
+
+  // Scrolled to the very bottom, the last section is current.
+  await doc.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(current).toHaveCount(1);
+  const last = await toc.getByRole("link").last().textContent();
+  await expect(current).toHaveText(last!);
+});

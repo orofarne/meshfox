@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { NodeBodyContent, type MeshNodeData } from "./MeshNode";
 import type { CanvasNode } from "./types";
 
@@ -37,6 +37,9 @@ export function collectDocLinks(nodes: readonly CanvasNode[]): Map<string, DocLi
   }
   return links;
 }
+
+/** How far below the page's top edge (px) a heading counts as "reached". */
+const ACTIVE_SECTION_OFFSET_PX = 80;
 
 /** Scrolls to a section and moves keyboard/screen-reader focus to its heading. */
 function jumpTo(e: MouseEvent, id: string) {
@@ -77,15 +80,71 @@ export function CanvasDocumentView({
   const links = collectDocLinks(canvasNodes);
   const sections = canvasNodes.filter((n) => dataById.has(n.id));
   const rootTitle = sections[0]?.title ?? "Document";
+
+  // The section being read, for the contents: the last one whose heading has
+  // reached the top of the page (or the last one at all once scrolled to the
+  // very bottom, which its heading may never get to).
+  const mainRef = useRef<HTMLElement>(null);
+  const tocRef = useRef<HTMLElement>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const sectionKey = sections.map((n) => n.id).join("\n");
+  useEffect(() => {
+    const root = mainRef.current;
+    if (!root || sections.length < 2) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const top = root.getBoundingClientRect().top + ACTIVE_SECTION_OFFSET_PX;
+      let current = sections[0].id;
+      for (const n of sections) {
+        const el = document.getElementById(`doc-${n.id}`);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top > top) break;
+        current = n.id;
+      }
+      const scrollable = root.scrollHeight > root.clientHeight + 2;
+      if (scrollable && root.scrollTop + root.clientHeight >= root.scrollHeight - 2) {
+        current = sections[sections.length - 1].id;
+      }
+      setActiveId(current);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    root.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    update();
+    return () => {
+      root.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [sectionKey]);
+
+  // A long contents list scrolls on its own: keep the current entry in view.
+  useEffect(() => {
+    const nav = tocRef.current;
+    const link = nav?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!nav || !link) return;
+    const n = nav.getBoundingClientRect();
+    const l = link.getBoundingClientRect();
+    if (l.top < n.top) nav.scrollTop -= n.top - l.top;
+    else if (l.bottom > n.bottom) nav.scrollTop += l.bottom - n.bottom;
+  }, [activeId]);
+
   return (
-    <main className="mesh-document mesh-canvas-document" aria-label={rootTitle}>
-      <div className="mesh-document-content">
+    <main ref={mainRef} className="mesh-document mesh-canvas-document" aria-label={rootTitle}>
+      <div className={sections.length > 1 ? "mesh-doc-layout mesh-doc-layout-toc" : "mesh-doc-layout"}>
         {sections.length > 1 && (
-          <nav aria-label="Contents" className="mesh-doc-toc">
+          <nav ref={tocRef} aria-label="Contents" className="mesh-doc-toc">
             <ul>
               {sections.map((n) => (
                 <li key={n.id} style={{ paddingLeft: `${Math.max(0, n.level - 1) * 1.1}rem` }}>
-                  <a href={`#doc-${n.id}`} onClick={(e) => jumpTo(e, n.id)}>
+                  <a
+                    href={`#doc-${n.id}`}
+                    aria-current={n.id === activeId ? "location" : undefined}
+                    onClick={(e) => jumpTo(e, n.id)}
+                  >
                     {n.title}
                   </a>
                 </li>
@@ -93,6 +152,7 @@ export function CanvasDocumentView({
             </ul>
           </nav>
         )}
+        <div className="mesh-document-content">
         {sections.map((n) => {
           const data = dataById.get(n.id)!;
           const Heading = `h${Math.min(Math.max(n.level, 1), 6)}` as "h1";
@@ -108,6 +168,7 @@ export function CanvasDocumentView({
             </section>
           );
         })}
+        </div>
       </div>
     </main>
   );
