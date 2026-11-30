@@ -3637,7 +3637,6 @@ dependencies = [
  "meshfox-core",
  "meshfox-model",
  "mime_guess",
- "open",
  "portable-pty",
  "reqwest",
  "rusqlite",
