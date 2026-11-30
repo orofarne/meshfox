@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ServiceStatusDto } from "./types";
 import { fetchServiceLog } from "./api";
 import { AnsiText } from "./AnsiText";
@@ -17,6 +17,10 @@ interface ServicePanelProps {
 function serviceKey(nodeId: string, block: string): string {
   return `${nodeId}/${block}`;
 }
+
+/** How far from the bottom (px) the log may be scrolled and still count as
+ * "at the end" — scroll positions are fractional at some zoom levels. */
+const LOG_FOLLOW_SLACK_PX = 24;
 
 function formatUptime(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
@@ -48,6 +52,22 @@ export function ServicePanel({ services, focusNodeId, onClose, onStop, onRestart
   const selected = services.find((s) => serviceKey(s.nodeId, s.block) === selectedKey);
 
   const [log, setLog] = useState<{ stream: "stdout" | "stderr"; text: string }[]>([]);
+
+  // Follow the tail as new output arrives, like the TUI's service log: stays
+  // pinned to the bottom until the user scrolls up (which pauses following),
+  // and resumes once they scroll back down to the end.
+  const logRef = useRef<HTMLPreElement>(null);
+  const followRef = useRef(true);
+  const onLogScroll = () => {
+    const el = logRef.current;
+    if (!el) return;
+    followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < LOG_FOLLOW_SLACK_PX;
+  };
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    if (el && followRef.current) el.scrollTop = el.scrollHeight;
+  }, [log, selectedKey]);
+
   useEffect(() => {
     if (!selected) {
       setLog([]);
@@ -90,7 +110,10 @@ export function ServicePanel({ services, focusNodeId, onClose, onStop, onRestart
                   type="button"
                   key={key}
                   className={key === selectedKey ? "service-panel-row service-panel-row-selected" : "service-panel-row"}
-                  onClick={() => setSelectedKey(key)}
+                  onClick={() => {
+                    followRef.current = true; // a newly picked service's log starts at its tail
+                    setSelectedKey(key);
+                  }}
                 >
                   <span className={`service-panel-status-dot service-panel-status-${s.status}`} />
                   <span className="service-panel-row-block">{s.block}</span>
@@ -135,7 +158,7 @@ export function ServicePanel({ services, focusNodeId, onClose, onStop, onRestart
                     restart
                   </button>
                 </div>
-                <pre className="service-panel-log">
+                <pre className="service-panel-log" ref={logRef} onScroll={onLogScroll}>
                   <AnsiText text={log.map((l) => l.text).join("\n")} />
                 </pre>
               </>
