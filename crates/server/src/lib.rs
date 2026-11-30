@@ -1332,6 +1332,36 @@ fn describe_node_upserted(diff: &serde_json::Value) -> String {
 }
 
 #[cfg(test)]
+mod spawnless_target_reservation_tests {
+    use super::*;
+
+    fn outcome_after(is_target: bool) -> run_registry::RunOutcome {
+        let handle = run_registry::reserve("n".into(), "svc".into());
+        let reservation = Some(Arc::clone(&handle));
+        resolve_spawnless_target(&reservation, is_target);
+        // What `ResolveReservationOnDrop` does when the run's stream ends.
+        drop(ResolveReservationOnDrop(reservation));
+        handle.outcome()
+    }
+
+    #[test]
+    fn a_started_service_target_is_not_reported_as_exit_minus_one() {
+        assert_eq!(
+            outcome_after(true),
+            run_registry::RunOutcome::Exited { exit_code: 0 }
+        );
+    }
+
+    #[test]
+    fn a_step_that_is_not_the_target_leaves_the_reservation_to_the_drop_guard() {
+        assert_eq!(
+            outcome_after(false),
+            run_registry::RunOutcome::Exited { exit_code: -1 }
+        );
+    }
+}
+
+#[cfg(test)]
 mod describe_node_upserted_tests {
     use super::*;
 
@@ -2682,6 +2712,21 @@ impl Drop for ResolveReservationOnDrop {
         if let Some(handle) = self.0.take() {
             handle.resolve_if_unreached(run_registry::RunOutcome::Exited { exit_code: -1 });
         }
+    }
+}
+
+/// Resolves the chain target's reservation as a clean exit when the target
+/// step has just finished without ever reaching `run_registry::attach` — a
+/// `service` target is spawned into `state.services` instead, so otherwise
+/// `ResolveReservationOnDrop` would close its reservation as `-1` when the
+/// run ends and passive watchers would report a service that is up and
+/// running as failed (`exit -1`). A no-op for a step that isn't the target.
+fn resolve_spawnless_target(reservation: &Option<Arc<run_registry::RunHandle>>, is_target: bool) {
+    if !is_target {
+        return;
+    }
+    if let Some(handle) = reservation {
+        handle.resolve_if_unreached(run_registry::RunOutcome::Exited { exit_code: 0 });
     }
 }
 
@@ -7886,6 +7931,7 @@ async fn run_block_impl_sized(
                     // already excluded this address from `held_locks` for
                     // exactly this reason — its own lock, held since it was
                     // first spawned, is untouched by this request.
+                    resolve_spawnless_target(&target_reservation, Some(addr) == chain.last());
                     yield Ok(ndjson_line(&RunEvent::ServiceStarted {
                         reused: true,
                         node_id: addr.node_id.clone(),
@@ -7940,6 +7986,7 @@ async fn run_block_impl_sized(
                                 yield Ok(ndjson_line(&RunEvent::Error { message: e.to_string() }));
                                 break;
                             }
+                            resolve_spawnless_target(&target_reservation, Some(addr) == chain.last());
                             yield Ok(ndjson_line(&RunEvent::ServiceStarted {
                                 reused: false,
                                 node_id: addr.node_id.clone(),
