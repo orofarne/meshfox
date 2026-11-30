@@ -254,6 +254,12 @@ export interface LiveBlockState {
    * "running…"/"queued…", while the other stays disabled but keeps its
    * static label instead of also flipping (see App.tsx's `handleRun`). */
   viaChain?: boolean;
+  /** Only meaningful while `status` is `"queued"`: the run's WebSocket isn't
+   * open yet, so the request hasn't reached the worker at all (the labels
+   * read "connecting…" instead of "queued…" — a browser can hold a
+   * connection attempt back for a long time, and "queued" would suggest the
+   * worker is busy). Cleared by App.tsx's `markConnected` once it opens. */
+  connecting?: boolean;
   exitCode?: number;
   /** Accumulated output so far — grows line by line while `status` is
    * `"running"`. Not persisted anywhere; a page reload loses it (same as
@@ -1589,8 +1595,9 @@ function RunnableCodeBlock({ seg, data, nodeId }: { seg: CodeSegment; data: Mesh
   // the tag's own dot color/animation right on the block, not just the
   // node-level `ServiceBadge` — see this tag's own render site below.
   const serviceStatus = seg.service ? data.services?.find((s) => s.block === seg.name)?.status : undefined;
-  const runLabel = preparing && !applicationState.busy ? "preparing…" : !runBusy ? `run ${seg.name}` : queued ? "queued…" : `running ${seg.name}…`;
-  const chainLabel = !chainBusy ? `⛓ run chain: ${seg.name}` : queued ? "queued…" : "running chain…";
+  const queuedLabel = live?.connecting ? "connecting…" : "queued…";
+  const runLabel = preparing && !applicationState.busy ? "preparing…" : !runBusy ? `run ${seg.name}` : queued ? queuedLabel : `running ${seg.name}…`;
+  const chainLabel = !chainBusy ? `⛓ run chain: ${seg.name}` : queued ? queuedLabel : "running chain…";
   // `tty` opens a `TtyPanel` (a real terminal) instead of streaming
   // captured output into this node's body — a separate handler, since
   // it's not the same "queued/running/killed in liveBlocks" state machine
@@ -1918,7 +1925,7 @@ function ButtonBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeDa
   const queued = live?.status === "queued";
   const running = live?.status === "running";
   const caption = seg.code.trim() || seg.name;
-  const buttonLabel = preparing && !applicationBusy ? "preparing…" : !busy ? caption : queued ? "queued…" : "running…";
+  const buttonLabel = preparing && !applicationBusy ? "preparing…" : !busy ? caption : queued ? (live?.connecting ? "connecting…" : "queued…") : "running…";
 
   const trigger = useRef<HTMLDivElement>(null);
   const tooltip = useRef<HTMLDivElement>(null);

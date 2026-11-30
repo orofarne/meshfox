@@ -1019,6 +1019,8 @@ export async function runBlockStream(
    * `VarsForm`'s own "save (plaintext)" checkbox. */
   saveSecrets?: string[],
   confirm = false,
+  /** Called once the WebSocket is open — the request has reached the worker. */
+  onOpen?: () => void,
 ): Promise<void> {
   const params = new URLSearchParams({
     confirm: String(confirm),
@@ -1029,7 +1031,7 @@ export async function runBlockStream(
     vars: JSON.stringify(vars ?? {}),
     saveSecrets: JSON.stringify(saveSecrets ?? []),
   });
-  await openEventSocket(wsUrl(`api/run?${params}`), onEvent);
+  await openEventSocket(wsUrl(`api/run?${params}`), onEvent, onOpen);
 }
 
 /** Builds a WebSocket URL against the worker serving this document.
@@ -1106,7 +1108,7 @@ function abandonSocket(ws: WebSocket): void {
  * handshake's own status/body at all). Only actually rejects for a
  * genuine transport-level failure (the worker isn't listening, a
  * malformed URL) — an `onerror` that fires before the socket ever closes. */
-function openEventSocket<T>(url: string, onEvent: (event: T) => void): Promise<void> {
+function openEventSocket<T>(url: string, onEvent: (event: T) => void, onOpen?: () => void): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const ws = new WebSocket(url);
@@ -1118,6 +1120,7 @@ function openEventSocket<T>(url: string, onEvent: (event: T) => void): Promise<v
       abandonSocket(ws);
       reject(new Error(`${url}: the worker stopped responding`));
     });
+    ws.onopen = () => onOpen?.();
     ws.onmessage = (ev) => {
       silence.touch();
       if (typeof ev.data !== "string") return;
@@ -1166,6 +1169,8 @@ export async function forceRun(
   vars?: Record<string, string>,
   saveSecrets?: string[],
   confirm = false,
+  /** Called once the WebSocket is open — the request has reached the worker. */
+  onOpen?: () => void,
 ): Promise<void> {
   const params = new URLSearchParams({
     confirm: String(confirm),
@@ -1178,7 +1183,7 @@ export async function forceRun(
     forceNodeId: force.nodeId,
     forceBlock: force.block,
   });
-  await openEventSocket(wsUrl(`api/run/force?${params}`), onEvent);
+  await openEventSocket(wsUrl(`api/run/force?${params}`), onEvent, onOpen);
 }
 
 /** One line of `subscribeRun`'s own streamed NDJSON response — a much

@@ -1657,11 +1657,32 @@ export default function App() {
             // rest of its chain, pulled in automatically) records which
             // button that was — see LiveBlockState.viaChain in MeshNode.tsx.
             const viaChain = withDeps && n.id === nodeId && name === blockName;
-            liveBlocks[name] = { status: "queued", text: "", viaChain };
+            // `connecting` until the run's WebSocket is actually open (see
+            // `markConnected` below) — before that the request hasn't
+            // reached the worker at all, which "queued…" would misreport.
+            liveBlocks[name] = { status: "queued", text: "", viaChain, connecting: true };
           }
           return { ...n, data: { ...n.data, liveBlocks } };
         }),
       );
+
+      // The run's WebSocket is open: the request reached the worker, so what
+      // is still `"queued"` now really is waiting on the server. Not tied to
+      // any block's current status — a block already moved on by a
+      // `step-start` just has the flag dropped too.
+      const markConnected = () => {
+        setNodes((nds) =>
+          nds.map((n) => {
+            const names = queuedByNode.get(n.id);
+            if (!names || !names.some((name) => n.data.liveBlocks[name]?.connecting)) return n;
+            const liveBlocks = { ...n.data.liveBlocks };
+            for (const name of names) {
+              if (liveBlocks[name]?.connecting) liveBlocks[name] = { ...liveBlocks[name], connecting: false };
+            }
+            return { ...n, data: { ...n.data, liveBlocks } };
+          }),
+        );
+      };
 
       // Attached to whichever block is the currently-executing step, so
       // its Kill button knows what to cancel — the same `runId` covers the
@@ -1728,9 +1749,9 @@ export default function App() {
         // this function's own `force` param).
         const stream = force
           ? (onEvent: (event: RunEvent) => void) =>
-              forceRun(path, blockName, editMode, withDeps, onEvent, force, vars, saveSecrets, confirm)
+              forceRun(path, blockName, editMode, withDeps, onEvent, force, vars, saveSecrets, confirm, markConnected)
           : (onEvent: (event: RunEvent) => void) =>
-              runBlockStream(path, blockName, editMode, withDeps, onEvent, vars, saveSecrets, confirm);
+              runBlockStream(path, blockName, editMode, withDeps, onEvent, vars, saveSecrets, confirm, markConnected);
         await stream((event: RunEvent) => {
           recordActivity(activityKey, event);
           switch (event.type) {
