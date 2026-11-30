@@ -1,0 +1,12 @@
+# The in-browser editor's Cloudflare Worker (static assets only). Its build
+# command is scripts/fetch-editor.sh, which unpacks the release's
+# editor-bundle.tar.gz into editor-dist/ (with the `_headers` file the assets
+# binding reads); its deploy command is
+#   npx wrangler deploy --config wrangler.editor.toml
+# `name` must match the project's name in the Cloudflare dashboard. The site's
+# own config is wrangler.toml.
+name = "meshfox-editor"
+compatibility_date = "2026-08-14"
+
+[assets]
+directory = "editor-dist"
