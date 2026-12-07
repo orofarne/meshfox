@@ -1665,6 +1665,24 @@ fn render_document(f: &mut Frame, area: Rect, app: &mut App) {
                     }
                 }
 
+                // Links inside a table: found again in the laid-out rows.
+                if let Segment::Table { table, .. } = seg {
+                    for (line_index, col_start, col_end, url) in
+                        super::document_layout::table_link_regions(table, &text_layout.lines)
+                    {
+                        for local in text_layout.click_rects(line_index, col_start, col_end) {
+                            let row = local.y;
+                            if row < seg_skip || row - seg_skip >= layout.height {
+                                continue;
+                            }
+                            app.doc_click_targets.push((
+                                Rect::new(inner.x + local.x, y + row - seg_skip, local.width, 1),
+                                super::markdown::ClickTarget::Link { url: url.clone() },
+                            ));
+                        }
+                    }
+                }
+
                 y += layout.height;
             }
             Segment::Image {

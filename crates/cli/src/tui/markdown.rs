@@ -719,6 +719,9 @@ type TableCell = Vec<Span<'static>>;
 pub struct MarkdownTable {
     pub(super) alignments: Vec<Alignment>,
     pub(super) rows: Vec<Vec<TableCell>>,
+    /// Every link in the table, in reading order: its text and destination.
+    /// Layout finds the link spans again by style and pairs them with these.
+    pub(super) links: Vec<(String, String)>,
 }
 
 struct TableState {
@@ -885,6 +888,15 @@ impl<'a> Renderer<'a> {
             };
         }
         style
+    }
+
+    /// Inside a table link: adds `text` to the link's own recorded text.
+    fn note_table_link_text(&mut self, text: &str) {
+        if self.link_dest.is_some() {
+            if let Some(link) = self.table.as_mut().and_then(|t| t.table.links.last_mut()) {
+                link.0.push_str(text);
+            }
+        }
     }
 
     fn push_text(&mut self, text: &str, extra: Style) {
@@ -1097,18 +1109,32 @@ impl<'a> Renderer<'a> {
         // (which adds the blank separator above it); every later piece is
         // part of the same frame, so it is appended directly.
         let mut first_piece = true;
-        let mut flush = |this: &mut Self, lines: Vec<Line<'static>>| {
-            if lines.is_empty() {
-                return;
-            }
-            if first_piece {
-                first_piece = false;
-                this.push_segment(Segment::Text(lines));
-                this.output_header_click(block_name);
-            } else {
-                this.segments.push(Segment::Text(lines));
-            }
-        };
+        // Link regions of the rendered Markdown: (line in `framed`, columns
+        // already shifted past the frame's `│ `, destination).
+        let mut links: Vec<(usize, u16, u16, String)> = Vec::new();
+        let mut flush =
+            |this: &mut Self, lines: Vec<Line<'static>>, links: Vec<(usize, u16, u16, String)>| {
+                if lines.is_empty() {
+                    return;
+                }
+                if first_piece {
+                    first_piece = false;
+                    this.push_segment(Segment::Text(lines));
+                    this.output_header_click(block_name);
+                } else {
+                    this.segments.push(Segment::Text(lines));
+                }
+                let segment_index = this.segments.len() - 1;
+                for (line_index, col_start, col_end, url) in links {
+                    this.click_regions.push(ClickRegion {
+                        segment_index,
+                        line_index,
+                        col_start,
+                        col_end,
+                        target: ClickTarget::Link { url },
+                    });
+                }
+            };
 
         // The Markdown to render this finished run's stdout as: its stdout
         // itself for an `output="markdown"` block, or — for an
@@ -1151,7 +1177,7 @@ impl<'a> Renderer<'a> {
                 }
                 framed.push(Line::from(Span::styled("│ ────", border)));
             }
-            let (segs, _clicks) = render_with_blocks(
+            let (segs, clicks) = render_with_blocks(
                 &markdown,
                 self.base_dir,
                 self.hl,
@@ -1168,17 +1194,33 @@ impl<'a> Renderer<'a> {
             // `render_with_blocks` already puts a blank `Segment::Text`
             // between adjacent blocks (`push_segment_plain`), so no extra
             // separator is added here — doing so tripled every gap.
-            for seg in segs {
+            for (seg_index, seg) in segs.into_iter().enumerate() {
                 match seg {
                     Segment::Text(seg_lines) => {
-                        for l in seg_lines {
+                        for (line_index, l) in seg_lines.into_iter().enumerate() {
+                            for c in clicks.iter().filter(|c| {
+                                c.segment_index == seg_index && c.line_index == line_index
+                            }) {
+                                if let ClickTarget::Link { url } = &c.target {
+                                    links.push((
+                                        framed.len(),
+                                        c.col_start + 2,
+                                        c.col_end + 2,
+                                        url.clone(),
+                                    ));
+                                }
+                            }
                             let mut spans = vec![Span::styled("│ ", border)];
                             spans.extend(l.spans);
                             framed.push(Line::from(spans));
                         }
                     }
                     Segment::Table { table, mut prefix } => {
-                        flush(self, std::mem::take(&mut framed));
+                        flush(
+                            self,
+                            std::mem::take(&mut framed),
+                            std::mem::take(&mut links),
+                        );
                         prefix.insert(0, Span::styled("│ ", border));
                         self.segments.push(Segment::Table { table, prefix });
                     }
@@ -1188,7 +1230,11 @@ impl<'a> Renderer<'a> {
                         mut prefix,
                         attrs,
                     } => {
-                        flush(self, std::mem::take(&mut framed));
+                        flush(
+                            self,
+                            std::mem::take(&mut framed),
+                            std::mem::take(&mut links),
+                        );
                         prefix.insert(0, Span::styled("│ ", border));
                         self.segments.push(Segment::Image {
                             path,
@@ -1199,7 +1245,11 @@ impl<'a> Renderer<'a> {
                     }
                     // These widgets keep their own layout outside the text frame.
                     image @ (Segment::TablePreview(_) | Segment::Button { .. }) => {
-                        flush(self, std::mem::take(&mut framed));
+                        flush(
+                            self,
+                            std::mem::take(&mut framed),
+                            std::mem::take(&mut links),
+                        );
                         self.segments.push(image);
                     }
                 }
@@ -1216,7 +1266,7 @@ impl<'a> Renderer<'a> {
             framed.push(Line::from(Span::styled("│ (no output)", border)));
         }
         framed.push(Line::from(Span::styled("└─", border)));
-        flush(self, framed);
+        flush(self, framed, links);
     }
 
     /// Prefixes every line of `seg` with a purple `│ ` — the "markdown"
@@ -1413,6 +1463,7 @@ impl<'a> Renderer<'a> {
                         meshfox_core::subsup::render_unicode(&t),
                         self.inline_style(),
                     );
+                    self.note_table_link_text(&span.content);
                     if let Some(table) = &mut self.table {
                         table.current_cell.push(span);
                     }
@@ -1427,6 +1478,7 @@ impl<'a> Renderer<'a> {
                 self.inline_stack.push(Inline::Code);
                 let span = Span::styled(t.to_string(), self.inline_style());
                 self.inline_stack.pop();
+                self.note_table_link_text(&span.content);
                 if let Some(table) = &mut self.table {
                     table.current_cell.push(span);
                 }
@@ -1660,6 +1712,9 @@ impl<'a> Renderer<'a> {
             Tag::Strikethrough => self.inline_stack.push(Inline::Strikethrough),
             Tag::Link { dest_url, .. } => {
                 self.link_dest = Some(dest_url.to_string()).filter(|u| !u.is_empty());
+                if let (Some(url), Some(table)) = (&self.link_dest, &mut self.table) {
+                    table.table.links.push((String::new(), url.clone()));
+                }
                 self.inline_stack.push(Inline::Link);
             }
             Tag::Image {
@@ -1709,6 +1764,7 @@ impl<'a> Renderer<'a> {
                     table: MarkdownTable {
                         alignments,
                         rows: Vec::new(),
+                        links: Vec::new(),
                     },
                     current_row: Vec::new(),
                     current_cell: Vec::new(),

@@ -5432,9 +5432,29 @@ impl App {
                     node.target.is_some()
                 } else {
                     // Any other node: `o` lists the links of its text.
-                    !super::markdown::links(&node.text).is_empty()
+                    !self.node_links(&node.id).is_empty()
                 }
             })
+    }
+
+    /// The links `o` lists for a node: those of its text, then those of the
+    /// Markdown output of its blocks' latest runs (which is rendered under
+    /// the block but is not part of the node's text).
+    fn node_links(&self, node_id: &str) -> Vec<(String, String)> {
+        let Some(node) = self.display_canvas.node(node_id) else {
+            return Vec::new();
+        };
+        let mut links = super::markdown::links(&node.text);
+        let mut outputs: Vec<_> = self
+            .step_output
+            .iter()
+            .filter(|(addr, out)| addr.node_id == node_id && out.output_markdown && !out.running)
+            .collect();
+        outputs.sort_by(|a, b| a.0.block_name.cmp(&b.0.block_name));
+        for (_, out) in outputs {
+            links.extend(super::markdown::links(&out.stdout));
+        }
+        links
     }
 
     /// Open via the worker: it owns target resolution, file access and
@@ -5447,12 +5467,12 @@ impl App {
         let node_id = row.node_id.clone();
         // Every node but a `file` one opens its links — always through the
         // list, so a link is never followed without being shown first.
-        if let Some(node) = self
+        if self
             .display_canvas
             .node(&node_id)
-            .filter(|n| n.node_type != NodeType::File)
+            .is_some_and(|n| n.node_type != NodeType::File)
         {
-            let links = super::markdown::links(&node.text);
+            let links = self.node_links(&node_id);
             if links.is_empty() {
                 self.status_meta
                     .notice("open", &mut self.status, "no links in this node".into());
@@ -5540,7 +5560,7 @@ impl App {
         else {
             return;
         };
-        let links = super::markdown::links(&node.text);
+        let links = self.node_links(&node.id);
         let selected = links.iter().position(|(_, dest)| dest == url).unwrap_or(0);
         if links.is_empty() {
             return;
@@ -5553,6 +5573,37 @@ impl App {
         });
     }
 
+    /// A relative link to an existing file inside the canvas root, resolved
+    /// against the canvas's directory (percent-escapes decoded, `#fragment`
+    /// and `?query` dropped). Anything else — another scheme, an absolute
+    /// path, a path escaping the root, a missing file — is `None`.
+    fn local_link_target(&self, url: &str) -> Option<PathBuf> {
+        let raw = url.split(['#', '?']).next().unwrap_or("");
+        let first = raw.split('/').next().unwrap_or("");
+        if raw.is_empty() || raw.starts_with('/') || first.contains(':') {
+            return None;
+        }
+        let bytes = raw.as_bytes();
+        let mut decoded = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                if let Ok(b) = u8::from_str_radix(&raw[i + 1..i + 3], 16) {
+                    decoded.push(b);
+                    i += 3;
+                    continue;
+                }
+            }
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+        let rel = String::from_utf8(decoded).ok()?;
+        let base = self.canvas_path.parent().unwrap_or_else(|| Path::new("."));
+        let path = base.join(rel).canonicalize().ok()?;
+        let root = self.canvas_root.canonicalize().ok()?;
+        (path.starts_with(root) && path.is_file()).then_some(path)
+    }
+
     async fn open_link_url(&mut self, url: String) {
         self.status_meta.retry("open", &mut self.status);
         let lower = url.to_ascii_lowercase();
@@ -5560,6 +5611,10 @@ impl App {
             || lower.starts_with("https://")
             || lower.starts_with("mailto:"))
         {
+            if let Some(path) = self.local_link_target(&url) {
+                self.open_plain_file(&path).await;
+                return;
+            }
             self.status_meta.error(
                 "open",
                 &mut self.status,
@@ -11179,6 +11234,40 @@ mod tests {
             assert!(app.pending_child_canvas.is_none());
             let _ = std::fs::remove_dir_all(app.canvas_path.parent().unwrap());
         }
+    }
+
+    #[tokio::test]
+    async fn o_also_lists_links_in_a_blocks_markdown_output() {
+        let mut app = app_with_blocks("md-out-links", "No links here.\n").await;
+        let node_id = app.rows[app.selected].node_id.clone();
+        app.step_output.insert(
+            BlockAddr::new(&node_id, "card"),
+            StepOutput {
+                text: String::new(),
+                stdout: "Read [the docs](https://example.org/d).\n".into(),
+                stderr: String::new(),
+                output_markdown: true,
+                exit_code: 0,
+                duration_ms: 1,
+                running: false,
+            },
+        );
+        app.on_key(key(KeyCode::Char('o'))).await;
+        let picker = app.link_picker.as_ref().expect("link list is open");
+        assert_eq!(picker.links.len(), 1);
+        assert_eq!(picker.links[0].1, "https://example.org/d");
+    }
+
+    #[tokio::test]
+    async fn relative_links_resolve_to_existing_files_inside_the_root() {
+        let app = app_with_blocks("local-link", "x\n").await;
+        let dir = app.canvas_path.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("a b.pdf"), "x").unwrap();
+        assert!(app.local_link_target("a%20b.pdf#p=2").is_some());
+        assert!(app.local_link_target("missing.pdf").is_none());
+        assert!(app.local_link_target("../../etc/hosts").is_none());
+        assert!(app.local_link_target("file:///etc/hosts").is_none());
+        std::fs::remove_file(dir.join("a b.pdf")).unwrap();
     }
 
     #[tokio::test]

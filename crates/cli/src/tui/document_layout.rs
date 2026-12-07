@@ -404,6 +404,46 @@ fn wrap_table_cell(cell: &[Span<'static>], width: usize) -> Vec<Line<'static>> {
     lines
 }
 
+/// Click regions `(line, col_start, col_end, url)` for the links of a laid-out
+/// table. Link spans are recognised by their style and paired, in reading
+/// order, with `table.links`; a link wrapped over several rows gets one
+/// region per row.
+pub(super) fn table_link_regions(
+    table: &markdown::MarkdownTable,
+    lines: &[Line<'static>],
+) -> Vec<(usize, u16, u16, String)> {
+    let link_style = Style::default().fg(super::theme::link());
+    let mut regions = Vec::new();
+    let mut index = 0;
+    let mut seen = 0usize;
+    for (row, line) in lines.iter().enumerate() {
+        let mut x = 0usize;
+        for span in &line.spans {
+            let width = span.width();
+            let is_link = span.style.fg == link_style.fg
+                && span.style.add_modifier.contains(Modifier::UNDERLINED);
+            if is_link && width > 0 {
+                let Some((text, url)) = table.links.get(index) else {
+                    break;
+                };
+                regions.push((
+                    row,
+                    x.min(usize::from(u16::MAX)) as u16,
+                    (x + width).min(usize::from(u16::MAX)) as u16,
+                    url.clone(),
+                ));
+                seen += span.content.chars().filter(|c| !c.is_whitespace()).count();
+                if seen >= text.chars().filter(|c| !c.is_whitespace()).count() {
+                    index += 1;
+                    seen = 0;
+                }
+            }
+            x += width;
+        }
+    }
+    regions
+}
+
 pub(super) fn render_table(t: &markdown::MarkdownTable, available: usize) -> Vec<Line<'static>> {
     let cols = t.rows.iter().map(|r| r.len()).max().unwrap_or(0);
     if cols == 0 {
@@ -591,9 +631,51 @@ mod tests {
     }
 
     #[test]
+    fn links_in_a_table_get_click_regions_even_when_wrapped() {
+        let link = Style::default()
+            .fg(super::super::theme::link())
+            .add_modifier(Modifier::UNDERLINED);
+        let t = markdown::MarkdownTable {
+            alignments: vec![Alignment::None; 2],
+            links: vec![
+                ("Blood test (PDF)".into(), "a.pdf".into()),
+                ("Other".into(), "b.pdf".into()),
+            ],
+            rows: vec![
+                vec![vec![Span::raw("Date")], vec![Span::raw("Doc")]],
+                vec![
+                    vec![Span::raw("2026")],
+                    vec![Span::styled("Blood test (PDF)", link)],
+                ],
+                vec![vec![Span::raw("2027")], vec![Span::styled("Other", link)]],
+            ],
+        };
+        for width in [80, 14] {
+            let lines = render_table(&t, width);
+            let regions = table_link_regions(&t, &lines);
+            assert!(regions.iter().any(|r| r.3 == "a.pdf"), "{width}");
+            assert!(regions.iter().any(|r| r.3 == "b.pdf"), "{width}");
+            assert!(regions.iter().all(|r| r.2 > r.1));
+        }
+        let lines = render_table(&t, 80);
+        let (line, start, end, _) = table_link_regions(&t, &lines)
+            .into_iter()
+            .find(|r| r.3 == "a.pdf")
+            .unwrap();
+        let text: String = lines[line]
+            .to_string()
+            .chars()
+            .skip(start as usize)
+            .take((end - start) as usize)
+            .collect();
+        assert!(text.starts_with("Blood"));
+    }
+
+    #[test]
     fn tables_fit_the_pane_and_keep_column_boundaries_on_continuation_rows() {
         let t = markdown::MarkdownTable {
             alignments: vec![Alignment::None; 3],
+            links: Vec::new(),
             rows: vec![
                 vec![
                     vec![Span::raw("Режим")],
