@@ -302,7 +302,16 @@ mod tests {
         guard.write_port(4242).unwrap();
         assert_eq!(get(&path).unwrap(), Some(4242));
         drop(guard);
-        assert_eq!(get(&path).unwrap(), None);
+        // Other tests in this process spawn children; between `fork` and
+        // `exec` a child still shares the lock's open file description, so
+        // the release can lag by a moment. Wait for it rather than sample once.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut found = get(&path).unwrap();
+        while found.is_some() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+            found = get(&path).unwrap();
+        }
+        assert_eq!(found, None);
     }
 
     #[test]
