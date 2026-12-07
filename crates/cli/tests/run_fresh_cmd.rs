@@ -292,7 +292,6 @@ fn artifact_contract_errors_fail_the_run_instead_of_certifying_success() {
     let canvas = dir.join("contracts.canvas.md");
     let cases = [
         "```sh name=target inputs=missing.csv\ntrue\n```\n",
-        "```sh name=target inputs=missing/*.csv\ntrue\n```\n",
         "```sh name=target outputs=missing.csv\ntrue\n```\n",
         "```sh name=target inputs=input outputs=out\necho changed > input\ntouch out\n```\n",
     ];
@@ -309,6 +308,26 @@ fn artifact_contract_errors_fail_the_run_instead_of_certifying_success() {
             "contract violation was accepted: {body}"
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn an_inputs_glob_matching_no_files_does_not_stop_the_block() {
+    let dir = unique_dir();
+    let home = unique_dir();
+    let canvas = dir.join("empty-glob.canvas.md");
+    std::fs::write(
+        &canvas,
+        "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n```sh name=target inputs=missing/*.csv\ntrue\n```\n",
+    )
+    .unwrap();
+    let out = run_target(&home, &canvas, &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&home);
 }
