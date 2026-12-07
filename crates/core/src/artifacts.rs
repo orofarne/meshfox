@@ -667,7 +667,9 @@ pub fn fingerprint(
         hash.update(path.to_string_lossy().as_bytes());
         hash.update(&[0]);
         if matches.is_empty() {
-            if strict {
+            // A glob in `inputs=` may legitimately match nothing; a literal
+            // path or any `outputs=` declaration must exist.
+            if strict && (attr != "inputs" || !has_glob(&path)) {
                 return Err(error(format!(
                     "{attr}: missing file or empty glob {}",
                     path.display()
@@ -873,7 +875,8 @@ mod tests {
         let addr = BlockAddr::new("root", "load");
         let block = crate::scan_runnable_blocks("root", &c.nodes[0].text).remove(0);
         let values = HashMap::new();
-        assert!(fingerprint(&c, &addr, &block, &values, "inputs", true).is_err());
+        // An input glob matching nothing is an empty set, not an error.
+        let empty = fingerprint(&c, &addr, &block, &values, "inputs", true).unwrap();
         std::fs::write(dir.join("a.csv"), "one").unwrap();
         let a = fingerprint(&c, &addr, &block, &values, "inputs", true).unwrap();
         std::fs::write(dir.join("a.csv"), "two").unwrap();
