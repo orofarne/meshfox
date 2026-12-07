@@ -879,6 +879,7 @@ mod tests {
         let empty = fingerprint(&c, &addr, &block, &values, "inputs", true).unwrap();
         std::fs::write(dir.join("a.csv"), "one").unwrap();
         let a = fingerprint(&c, &addr, &block, &values, "inputs", true).unwrap();
+        assert_ne!(empty, a);
         std::fs::write(dir.join("a.csv"), "two").unwrap();
         let b = fingerprint(&c, &addr, &block, &values, "inputs", true).unwrap();
         assert_ne!(a, b);
