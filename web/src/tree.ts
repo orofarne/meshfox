@@ -129,3 +129,68 @@ export function deriveEdges(canvas: CanvasDoc): DerivedEdge[] {
   }
   return edges;
 }
+
+/** The nearest ancestor-or-self of `id` that is in `visible` (what a fold
+ * leaves on screen), or null when none is. */
+export function visibleAncestor(
+  byId: ReadonlyMap<string, { parent?: string | null }>,
+  visible: ReadonlySet<string>,
+  id: string,
+): string | null {
+  let cur: string | undefined | null = id;
+  while (cur) {
+    if (visible.has(cur)) return cur;
+    cur = byId.get(cur)?.parent;
+  }
+  return null;
+}
+
+export interface LiftedEdgeGroup {
+  /** The shown endpoints the hidden ones were lifted to. */
+  source: string;
+  target: string;
+  /** Ids of the original edges folded into this one, in input order. */
+  members: string[];
+  /** Folded nodes that hide at least one endpoint — unfold them to see the
+   * real edges. */
+  hiders: string[];
+}
+
+/** Extra edges whose endpoint a fold hides are not dropped: each end moves
+ * to its nearest visible ancestor, and edges that land on the same pair
+ * merge into one group. An edge whose two ends lift to the same node (both
+ * inside one folded subtree, or one end an ancestor of the other) vanishes.
+ * `keep` lists edges with both ends visible, untouched. The terminal map
+ * does the same with `child_rep` in `tui/spatial.rs`. */
+export function liftEdges(
+  canvas: CanvasDoc,
+  visible: ReadonlySet<string>,
+  edges: readonly { id: string; source: string; target: string; extra: boolean }[],
+): { keep: string[]; lifted: LiftedEdgeGroup[] } {
+  const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
+  const keep: string[] = [];
+  const groups = new Map<string, LiftedEdgeGroup>();
+  for (const e of edges) {
+    if (visible.has(e.source) && visible.has(e.target)) {
+      keep.push(e.id);
+      continue;
+    }
+    if (!e.extra) continue;
+    const s = visibleAncestor(byId, visible, e.source);
+    const t = visibleAncestor(byId, visible, e.target);
+    if (!s || !t || s === t) continue;
+    const key = `${s}\u0000${t}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { source: s, target: t, members: [], hiders: [] };
+      groups.set(key, g);
+    }
+    g.members.push(e.id);
+    for (const [end, shown] of [[e.source, s], [e.target, t]] as const) {
+      if (end === shown) continue;
+      // `shown` is itself the folded node that hides `end`.
+      if (!g.hiders.includes(shown)) g.hiders.push(shown);
+    }
+  }
+  return { keep, lifted: [...groups.values()] };
+}

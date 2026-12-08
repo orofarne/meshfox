@@ -72,7 +72,7 @@ import { ExitServicesDialog, persistentServices } from "./ExitServicesDialog";
 import { TtySessionsPanel } from "./TtySessionsPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { ServiceLockConflictDialog } from "./ServiceLockConflictDialog";
-import { pathTo, deriveEdges, findRoot, visibleNodeIds, subtreeIds } from "./tree";
+import { pathTo, deriveEdges, findRoot, visibleNodeIds, subtreeIds, liftEdges } from "./tree";
 import { computeAutoLayout, FOLDED_HEIGHT, type LayoutBox } from "./autolayout";
 import { buildBlockGraph, resolveChain, type BlockAddr } from "./deps";
 import { parseVarDecls } from "./vars";
@@ -3351,10 +3351,69 @@ export default function App() {
   );
   const visibleNodeIdSet = useMemo(() => new Set(visibleOrder), [visibleOrder]);
   const visibleNodes = useMemo(() => nodes.filter((n) => visibleNodeIdSet.has(n.id)), [nodes, visibleNodeIdSet]);
-  const visibleEdges = useMemo(
-    () => edges.filter((e) => visibleNodeIdSet.has(e.source) && visibleNodeIdSet.has(e.target)),
-    [edges, visibleNodeIdSet],
-  );
+  // An extra edge with an end hidden by a fold is lifted to the nearest
+  // shown ancestor of that end (see `liftEdges`): a folded group keeps its
+  // links, merged into one dashed arrow per pair of shown nodes.
+  const visibleEdges = useMemo(() => {
+    if (!canvas) return [];
+    const { keep, lifted } = liftEdges(
+      canvas,
+      visibleNodeIdSet,
+      edges.map((e) => ({ id: e.id, source: e.source, target: e.target, extra: e.type === "extra" })),
+    );
+    const keepSet = new Set(keep);
+    const out = edges.filter((e) => keepSet.has(e.id));
+    const byId = new Map(edges.map((e) => [e.id, e]));
+    for (const g of lifted) {
+      const first = byId.get(g.members[0])!;
+      const single = g.members.length === 1;
+      const base = (first.data ?? {}) as Record<string, unknown>;
+      const titleOf = (id: string) => canvas.nodes.find((n) => n.id === id)?.title ?? id;
+      out.push({
+        id: `lift:${g.source}->${g.target}`,
+        source: g.source,
+        target: g.target,
+        sourceHandle: "source-default",
+        targetHandle: "target-default",
+        type: "extra",
+        markerEnd: single ? first.markerEnd : { type: MarkerType.ArrowClosed },
+        markerStart: single ? first.markerStart : undefined,
+        style: { stroke: single ? (first.style?.stroke as string | undefined) : undefined, strokeDasharray: "3 5", opacity: 0.8 },
+        data: {
+          editMode: false,
+          editable: true,
+          canDelete: false,
+          title: "",
+          label: single ? (base.label as string | undefined) ?? "" : `×${g.members.length}`,
+          labelAt: undefined,
+          color: single ? base.color : undefined,
+          style: "dotted",
+          arrowStart: single ? base.arrowStart : undefined,
+          arrowEnd: single ? base.arrowEnd : undefined,
+          sourceSide: undefined,
+          targetSide: undefined,
+          via: undefined,
+          parallelOffset: 0,
+          sourceOffset: 0,
+          targetOffset: 0,
+          liftedHiders: g.hiders,
+          onLiftedOpen: () =>
+            setFoldedNodeIds((prev) => {
+              const next = new Set(prev);
+              for (const h of g.hiders) next.delete(h);
+              return next;
+            }),
+          liftedTitle: g.members
+            .map((id) => {
+              const o = byId.get(id)!;
+              return `${titleOf(o.source)} → ${titleOf(o.target)}`;
+            })
+            .join("\n"),
+        },
+      });
+    }
+    return out;
+  }, [canvas, edges, visibleNodeIdSet]);
 
   // Keyboard-driven focus (j/k/h/l/Enter, see the keydown effect below) —
   // deliberately separate from React Flow's own mouse-driven `selected`
@@ -4352,6 +4411,17 @@ export default function App() {
             onNodesChange={onRouteNodesChange}
             onEdgesChange={onEdgesChangeAndPersist}
             onConnect={handleConnect}
+            // A lifted edge (a link into a folded group, see `visibleEdges`)
+            // opens the folded groups it hides, showing the real edges.
+            onEdgeClick={(_, edge) => {
+              const hiders = (edge.data as { liftedHiders?: string[] } | undefined)?.liftedHiders;
+              if (!hiders?.length) return;
+              setFoldedNodeIds((prev) => {
+                const next = new Set(prev);
+                for (const h of hiders) next.delete(h);
+                return next;
+              });
+            }}
             onInit={setFlowInstance}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}

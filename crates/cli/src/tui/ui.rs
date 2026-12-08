@@ -690,6 +690,33 @@ fn map_title_lines(title: &str, width: usize) -> Text<'static> {
     Text::from(lines.into_iter().take(2).collect::<Vec<_>>())
 }
 
+/// Writes `×count` into a horizontal stretch of an arrow's path, as near the
+/// middle as one fits, and returns the cells it used (empty when no straight
+/// stretch is long enough).
+fn stamp_count_label(
+    grid: &mut [Vec<char>],
+    path: &[(usize, usize)],
+    count: usize,
+) -> Vec<(usize, usize)> {
+    let text: Vec<char> = format!("×{count}").chars().collect();
+    let cells: std::collections::HashSet<(usize, usize)> = path.iter().copied().collect();
+    let mid = path.len() / 2;
+    let best = path
+        .iter()
+        .enumerate()
+        .filter(|&(_, &(x, y))| {
+            (0..text.len()).all(|i| cells.contains(&(x + i, y)) && grid[y][x + i] == '─')
+        })
+        .min_by_key(|&(i, _)| i.abs_diff(mid));
+    let Some((_, &(x, y))) = best else {
+        return Vec::new();
+    };
+    for (i, ch) in text.iter().enumerate() {
+        grid[y][x + i] = *ch;
+    }
+    (0..text.len()).map(|i| (x + i, y)).collect()
+}
+
 fn draw_map_arrow(
     grid: &mut [Vec<char>],
     from: Rect,
@@ -966,7 +993,8 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
             .map(|n| n.title.clone())
             .unwrap_or_else(|| id.to_string())
     };
-    let mut drawn: HashSet<(String, String)> = HashSet::new();
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut pair_count: HashMap<(String, String), usize> = HashMap::new();
     let mut edge_details = Vec::new();
     let mut incoming = 0;
     let mut outgoing = 0;
@@ -1001,9 +1029,19 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
             else {
                 continue;
             };
-            if from_rep == to_rep || !drawn.insert((from_rep.clone(), to_rep.clone())) {
+            if from_rep == to_rep {
                 continue;
             }
+            let key = (from_rep.clone(), to_rep.clone());
+            let seen = pair_count.entry(key.clone()).or_insert(0);
+            *seen += 1;
+            if *seen == 1 {
+                pairs.push(key);
+            }
+        }
+    }
+    for (from_rep, to_rep) in &pairs {
+        {
             let (Some(&from), Some(&to)) = (layout.rects.get(from_rep), layout.rects.get(to_rep))
             else {
                 continue;
@@ -1021,7 +1059,11 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
             let connected = selected_rep
                 .as_ref()
                 .is_some_and(|rep| rep == from_rep || rep == to_rep);
-            let path = draw_map_arrow(&mut grid, from, to, virtual_area, &obstacles);
+            let mut path = draw_map_arrow(&mut grid, from, to, virtual_area, &obstacles);
+            let count = pair_count[&(from_rep.clone(), to_rep.clone())];
+            if count > 1 {
+                path.extend(stamp_count_label(&mut grid, &path, count));
+            }
             for (x, y) in path {
                 arrow_grid[y][x] = grid[y][x];
                 if connected {
@@ -1203,32 +1245,47 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
     let mut outgoing = 0;
     let mut offscreen = Vec::new();
     let mut edge_details = Vec::new();
-    let mut visible_edges = Vec::new();
-    for child in app.display_canvas.children(group_id) {
+    let canvas = &app.display_canvas;
+    let title_of = |id: &str| -> String {
+        canvas
+            .node(id)
+            .map(|n| n.title.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    // An edge into or out of a group that is not open is drawn at that
+    // group's card, with the edges that land on the same pair merged.
+    let mut ids = Vec::new();
+    spatial::subtree_ids(canvas, group_id, &mut ids);
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut pair_count: HashMap<(String, String), usize> = HashMap::new();
+    for id in &ids {
+        let Some(child) = canvas.node(id) else {
+            continue;
+        };
+        let Some(to_rep) = spatial::child_rep(canvas, group_id, id) else {
+            continue;
+        };
         for edge in &child.extra_parents {
-            let connected = edge.from == selected_id || child.id == selected_id;
-            if edge.from == selected_id {
+            let from_rep = spatial::child_rep(canvas, group_id, &edge.from);
+            if from_rep.as_deref() == Some(to_rep.as_str()) {
+                continue;
+            }
+            let from_selected = from_rep.as_deref() == Some(selected_id.as_str());
+            let to_selected = to_rep == selected_id;
+            let connected = from_selected || to_selected;
+            if from_selected {
                 outgoing += 1;
             }
-            if child.id == selected_id {
+            if to_selected {
                 incoming += 1;
             }
             if overview || connected {
                 if let Some(label) = &edge.label {
-                    let direction = if child.id == selected_id {
-                        "←"
+                    let mut detail = if to_selected {
+                        format!("← {}: {label}", title_of(&edge.from))
                     } else {
-                        "→"
+                        format!("→ {}: {label}", title_of(id))
                     };
-                    let other = if child.id == selected_id {
-                        app.display_canvas
-                            .node(&edge.from)
-                            .map(|n| n.title.as_str())
-                            .unwrap_or(&edge.from)
-                    } else {
-                        &child.title
-                    };
-                    let mut detail = format!("{direction} {other}: {label}");
                     if edge.source_side.is_some()
                         || edge.target_side.is_some()
                         || !edge.via.is_empty()
@@ -1240,25 +1297,32 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
                     edge_details.push(detail);
                 }
             }
-            if let (Some(&from), Some(&to)) =
-                (rects.get(edge.from.as_str()), rects.get(child.id.as_str()))
-            {
-                visible_edges.push((from, to, connected));
+            if let Some(from_rep) = &from_rep {
+                let key = (from_rep.clone(), to_rep.clone());
+                let seen = pair_count.entry(key.clone()).or_insert(0);
+                *seen += 1;
+                if *seen == 1 {
+                    pairs.push(key);
+                }
             }
-            if child.id == selected_id && !visible_ids.contains(edge.from.as_str()) {
-                let title = app
-                    .display_canvas
-                    .node(&edge.from)
-                    .map(|n| n.title.as_str())
-                    .unwrap_or(&edge.from);
-                offscreen.push(format!("← {title}"));
-            } else if edge.from == selected_id && !visible_ids.contains(child.id.as_str()) {
-                offscreen.push(format!("→ {}", child.title));
+            if to_selected && from_rep.as_ref().is_none_or(|r| !visible_ids.contains(r.as_str())) {
+                offscreen.push(format!("← {}", title_of(&edge.from)));
+            } else if from_selected && !visible_ids.contains(to_rep.as_str()) {
+                offscreen.push(format!("→ {}", title_of(id)));
             }
         }
     }
-    for &(from, to, connected) in &visible_edges {
-        let path = draw_map_arrow(&mut grid, from, to, projection.virtual_area, &obstacles);
+    for (from_rep, to_rep) in &pairs {
+        let (Some(&from), Some(&to)) = (rects.get(from_rep.as_str()), rects.get(to_rep.as_str()))
+        else {
+            continue;
+        };
+        let connected = *from_rep == selected_id || *to_rep == selected_id;
+        let mut path = draw_map_arrow(&mut grid, from, to, projection.virtual_area, &obstacles);
+        let count = pair_count[&(from_rep.clone(), to_rep.clone())];
+        if count > 1 {
+            path.extend(stamp_count_label(&mut grid, &path, count));
+        }
         if connected {
             for (x, y) in path {
                 selected_grid[y][x] = grid[y][x];
@@ -4849,6 +4913,55 @@ mod tests {
             "no arrow across the frames:\n{screen}"
         );
         assert!(screen.contains("API → UI: HTTP"), "{screen}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn arrows_into_folded_groups_are_lifted_to_their_cards_and_counted() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let dir = std::env::temp_dir().join(format!("meshfox-map-lift-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("canvas.canvas.md");
+        std::fs::write(
+            &path,
+            concat!(
+            "<!-- meshfox:canvas -->\n# Map\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+            "## Backend\n<!-- meshfox:node id=\"backend\" type=\"group\" x=0 y=0 -->\n",
+            "### API\n<!-- meshfox:node id=\"api\" x=0 y=0 w=240 h=90 -->\n",
+            "### Store\n<!-- meshfox:node id=\"store\" x=0 y=170 w=240 h=90 -->\n",
+            "## Frontend\n<!-- meshfox:node id=\"frontend\" type=\"group\" x=760 y=0 -->\n",
+            "### UI\n<!-- meshfox:node id=\"ui\" x=0 y=0 w=240 h=90 -->\n",
+            "<!-- meshfox:edge from=\"api\" -->\n",
+            "### Page\n<!-- meshfox:node id=\"page\" x=0 y=170 w=240 h=90 -->\n",
+            "<!-- meshfox:edge from=\"store\" -->\n",
+        ),
+        )
+        .unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(path, tx, None, None).await.unwrap();
+        app.expanded.clear();
+        app.rows = crate::tui::tree::flatten(&app.display_canvas, &app.expanded);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal
+            .draw(|f| render_tree(f, Rect::new(0, 0, 80, 24), &mut app))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let screen: String = (0..24)
+            .map(|y| {
+                (0..80)
+                    .filter_map(|x| buf.cell((x, y)))
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(screen.contains("Backend") && screen.contains("Frontend"), "{screen}");
+        assert!(!screen.contains("API"), "folded members must stay hidden:\n{screen}");
+        assert!(screen.contains("×2"), "no merged arrow count:\n{screen}");
+        assert!(screen.contains('→'), "no arrowhead:\n{screen}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -500,10 +500,24 @@ fn place(items: &[Item], ox: usize, oy: usize, out: &mut NestedLayout) {
     }
 }
 
-fn subtree_ids(canvas: &Canvas, root: &str, out: &mut Vec<String>) {
+pub(super) fn subtree_ids(canvas: &Canvas, root: &str, out: &mut Vec<String>) {
     for child in canvas.children(root) {
         out.push(child.id.clone());
         subtree_ids(canvas, &child.id, out);
+    }
+}
+
+/// The child of `group` that is `id` or holds it: the card an arrow from or
+/// to `id` is drawn at when `id` itself is hidden inside a group that is not
+/// open. `None` when `id` is not under `group`.
+pub(super) fn child_rep(canvas: &Canvas, group: &str, id: &str) -> Option<String> {
+    let mut at = id.to_string();
+    loop {
+        let parent = canvas.node(&at)?.parent.clone()?;
+        if parent == group {
+            return Some(at);
+        }
+        at = parent;
     }
 }
 

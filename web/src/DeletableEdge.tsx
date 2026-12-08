@@ -65,6 +65,10 @@ export interface DeletableEdgeData {
   /** Extra edge only: persists a full style patch. */
   onUpdate?: (patch: Partial<Omit<ExtraEdgeDto, "from">>) => void;
   onUpdateRoute?: (patch: { sourceSide?: "left" | "right" | "top" | "bottom" | "auto"; targetSide?: "left" | "right" | "top" | "bottom" | "auto"; via?: { x: number; y: number }[]; label?: string; labelAt?: number }) => void;
+  /** Lifted edge only (a link into a folded group): hover text listing the
+   * real edges, and a handler that unfolds the groups hiding them. */
+  liftedTitle?: string;
+  onLiftedOpen?: () => void;
   [key: string]: unknown;
 }
 
@@ -452,7 +456,8 @@ export function DeletableEdge({
           <div className={`mesh-edge-label-badge nodrag nopan${canOpen ? " mesh-edge-label-draggable" : ""}`}
             data-edge-id={id}
             style={{ left: labelPoint.x, top: labelPoint.y }}
-            title={canOpen ? "Drag label along arrow" : undefined}
+            title={edgeData?.liftedTitle ?? (canOpen ? "Drag label along arrow" : undefined)}
+            onClick={edgeData?.onLiftedOpen}
             onPointerDown={dragLabel}>
             {edgeData!.label}
             {edgeData!.tags?.map((t) => (

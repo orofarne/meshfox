@@ -48,7 +48,11 @@ of JSON, for readable diffs and hand-editability.
   for this one node only, whether the web UI shows it folded or expanded
   by default — see "Options" below for the document-wide default this
   overrides. Omitted (the default) means "no override": follow the
-  document's own default. `tags="a,b,c"` is a comma-separated list of free-form labels —
+  document's own default. A `meshfox:edge` into or out of a folded node's
+  hidden subtree is not lost: the web UI and the terminal map draw it to
+  the nearest shown ancestor, dotted, and merge edges between the same two
+  shown nodes into one marked `×N`; clicking it opens the folds it passes
+  through. `tags="a,b,c"` is a comma-separated list of free-form labels —
   purely descriptive (no structural meaning), shown as small chips on the
   node in the web UI. `parent="other-id"` overrides the heading-nesting-implied
   parent — needed once a subtree is already `######` (H6, CommonMark's
