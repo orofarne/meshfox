@@ -303,6 +303,10 @@ fn collect_structural_edges(node: &NodeView, out: &mut Vec<DiagramEdge>) {
 fn cross_edges(edges: &[EdgeView], node_ids: &HashSet<&str>) -> Vec<DiagramEdge> {
     edges
         .iter()
+        // `SiteData::edges` also carries the structural ("tree") edges, which
+        // `collect_structural_edges` draws itself (and deliberately not for a
+        // group's members); only `meshfox:edge` relations belong here.
+        .filter(|e| e.kind == "extra")
         .filter(|e| node_ids.contains(e.from.as_str()) && node_ids.contains(e.to.as_str()))
         .map(|e| DiagramEdge {
             from: e.from.clone(),
@@ -427,6 +431,26 @@ mod tests {
             (edges[0].from.as_str(), edges[0].to.as_str()),
             ("root", "frame")
         );
+    }
+
+    #[test]
+    fn a_structural_tree_edge_is_not_drawn_again_as_a_cross_reference() {
+        let node_ids: HashSet<&str> = ["a", "b"].into_iter().collect();
+        let edges = vec![EdgeView {
+            from: "a".into(),
+            to: "b".into(),
+            kind: "tree",
+            label: None,
+            color: None,
+            label_at: None,
+            source_side: None,
+            target_side: None,
+            via: vec![],
+            style: "solid",
+            arrow_start: false,
+            arrow_end: false,
+        }];
+        assert!(cross_edges(&edges, &node_ids).is_empty());
     }
 
     #[test]

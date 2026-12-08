@@ -263,13 +263,26 @@ html, body { background: #ffffff; }
       return consumed;
     }
 
+    // A `group` root is a free board (see SPEC.md's "Node types"): its anchor
+    // is the origin, members' authored x/y are plain canvas coordinates,
+    // auto-placed ones stack in one column from there, and the root itself
+    // is never drawn. Mirrors `autolayout.ts`.
+    var board = tree.node_type === "group";
     var rootSize = sizeFor(tree, 0);
     positions[tree.id] = { x: 0, y: 0, width: rootSize.width, height: rootSize.height };
-    var yCursor = rootSize.height;
-    tree.children.forEach(function (child) {
-      yCursor += V_GAP;
-      yCursor += placeRightward(child, ROOT_CHILD_INDENT, yCursor, 1, null);
-    });
+    if (board) {
+      var boardCursor = 0;
+      tree.children.forEach(function (child, i) {
+        if (i > 0) boardCursor += V_GAP;
+        boardCursor += placeRightward(child, 0, boardCursor, 1, { x: 0, y: 0 });
+      });
+    } else {
+      var yCursor = rootSize.height;
+      tree.children.forEach(function (child) {
+        yCursor += V_GAP;
+        yCursor += placeRightward(child, ROOT_CHILD_INDENT, yCursor, 1, null);
+      });
+    }
 
     // Every group's own box becomes the bounding box of its full subtree,
     // deepest groups first so a group-of-groups sees its nested group's
@@ -302,6 +315,11 @@ html, body { background: #ffffff; }
         height: maxY - minY + GROUP_PADDING * 2 + GROUP_TITLE_SPACE,
       };
     });
+
+    if (board) {
+      delete positions[tree.id];
+      boxEls[tree.id].style.display = "none";
+    }
 
     var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     Object.keys(positions).forEach(function (id) {
