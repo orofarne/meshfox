@@ -471,12 +471,17 @@ mod tests {
 
     #[tokio::test]
     async fn runs_under_an_explicit_interpreter() {
-        // `cat` as a stand-in "interpreter" — no assumption about python
+        // `tail -f` as a stand-in "interpreter" — no assumption about python
         // being installed, just proves a `tty` block's own `interpreter=`
-        // actually reaches the pty instead of always running under `bash`.
+        // actually reaches the pty instead of always running under `bash`
+        // (bash would only report "hello: command not found"). It prints the
+        // script file and then stays alive: a child that prints and exits at
+        // once can lose its output to a reader that has not drained the pty
+        // yet, which made this test flaky under a loaded full run. The test
+        // kills it once it has seen the text.
         let mut proc = spawn(
             "hello from a tty interpreter",
-            Some("cat"),
+            Some("tail -f"),
             None,
             no_envs(),
             None,
@@ -485,13 +490,23 @@ mod tests {
         )
         .unwrap();
         let mut collected = Vec::new();
-        while let Some(chunk) = proc.output_rx.recv().await {
-            collected.extend_from_slice(&chunk);
-            if String::from_utf8_lossy(&collected).contains("hello from a tty interpreter") {
-                break;
+        let seen = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while let Some(chunk) = proc.output_rx.recv().await {
+                collected.extend_from_slice(&chunk);
+                if String::from_utf8_lossy(&collected).contains("hello from a tty interpreter") {
+                    return true;
+                }
             }
-        }
-        assert!(String::from_utf8_lossy(&collected).contains("hello from a tty interpreter"));
+            false
+        })
+        .await
+        .unwrap_or(false);
+        let _ = proc.kill();
+        assert!(
+            seen,
+            "interpreter output never arrived: {:?}",
+            String::from_utf8_lossy(&collected)
+        );
     }
 
     #[tokio::test]
