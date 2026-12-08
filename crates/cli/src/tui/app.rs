@@ -686,7 +686,8 @@ pub struct App {
     /// pans when the selected card would otherwise leave that window.
     pub(super) spatial_viewports: HashMap<String, spatial::Viewport>,
     /// How many levels of groups the spatial map draws as frames with their
-    /// members inside (`d` cycles it); 0 is the one-level map.
+    /// members inside (`d` cycles it): `spatial::DEPTH_FULL` (the default)
+    /// opens them all, 0 is the one-level map.
     pub(super) map_depth: usize,
     /// Whether a positioned sibling set shows every extra edge or only edges of
     /// the selected node. The latter is the readable default.
@@ -1533,7 +1534,7 @@ impl App {
             tree_width_pct: ui::DEFAULT_TREE_WIDTH_PCT,
             spatial_width_pct: None,
             spatial_viewports: HashMap::new(),
-            map_depth: 0,
+            map_depth: spatial::DEPTH_FULL,
             show_all_map_edges: true,
             tree_collapsed: false,
             auto_expanded_pane: None,
@@ -4975,14 +4976,17 @@ impl App {
             return false;
         };
         let current = &self.rows[self.selected].node_id;
-        let target = if self.map_depth > 0 {
-            let root = spatial::map_root(&self.display_canvas, &parent_id);
-            let layout =
-                spatial::nested_layout(&self.display_canvas, &root, self.map_depth, current);
-            spatial::nested_neighbor(&layout, current, direction)
-        } else {
-            spatial::neighbor(&self.display_canvas, &parent_id, current, direction)
-        };
+        let root = spatial::map_root(&self.display_canvas, &parent_id);
+        let depth = spatial::effective_depth(self, &root);
+        if depth > 0 {
+            let layout = spatial::nested_layout(&self.display_canvas, &root, depth, current);
+            if let Some(id) = spatial::nested_neighbor(&layout, current, direction) {
+                // Opens the groups on the way, so a card inside a frame is a row.
+                self.jump_to_node(&id);
+            }
+            return true;
+        }
+        let target = spatial::neighbor(&self.display_canvas, &parent_id, current, direction);
         if let Some(id) = target {
             if let Some(index) = self
                 .rows
@@ -5008,16 +5012,23 @@ impl App {
         };
         let root = spatial::map_root(&self.display_canvas, &base);
         let most = spatial::max_depth(&self.display_canvas, &root);
-        self.map_depth = if self.map_depth >= most {
+        if most == 0 {
+            return;
+        }
+        // Everything open → the plain map → one level → … → everything again.
+        self.map_depth = if self.map_depth == spatial::DEPTH_FULL {
             0
+        } else if self.map_depth + 1 >= most {
+            spatial::DEPTH_FULL
         } else {
             self.map_depth + 1
         };
-        if self.map_depth == 0 {
+        let depth = spatial::effective_depth(self, &root);
+        if depth == 0 {
             return;
         }
         let selected = self.rows[self.selected].node_id.clone();
-        let layout = spatial::nested_layout(&self.display_canvas, &root, self.map_depth, &selected);
+        let layout = spatial::nested_layout(&self.display_canvas, &root, depth, &selected);
         for frame in &layout.frames {
             self.expanded.insert(frame.id.clone());
         }
@@ -5033,7 +5044,8 @@ impl App {
             return false;
         };
         // Frames first: leaving depth mode is the smaller step back.
-        if self.map_depth > 0 {
+        let root = spatial::map_root(&self.display_canvas, &group_id);
+        if spatial::effective_depth(self, &root) > 0 {
             self.map_depth = 0;
             return true;
         }
@@ -12088,7 +12100,7 @@ mod tests {
     );
 
     #[tokio::test]
-    async fn d_draws_groups_as_frames_level_by_level_and_esc_goes_back() {
+    async fn groups_open_into_frames_by_default_and_d_steps_through_the_depths() {
         let dir = std::env::temp_dir().join(format!("meshfox-map-depth-{}", uuid_like()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("canvas.canvas.md");
@@ -12097,18 +12109,13 @@ mod tests {
         let mut app = App::new(path, tx, None, None).await.unwrap();
         let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
 
-        assert_eq!(app.map_depth, 0);
-        app.on_key(key('d')).await;
-        assert_eq!(app.map_depth, 1);
-        // The groups now drawn open are expanded in the tree, so the cards
-        // inside them are rows the selection can land on.
-        assert!(app.expanded.contains("backend") && app.expanded.contains("frontend"));
-        app.on_key(key('d')).await;
-        assert_eq!(app.map_depth, 2);
-        assert!(app.expanded.contains("db"));
+        // Open all the way down from the start, with nothing pressed.
+        assert_eq!(app.map_depth, spatial::DEPTH_FULL);
+        assert_eq!(spatial::effective_depth(&app, "root"), 2);
 
-        // Moves by screen position across frames: API, down into Database's
-        // Schema, right to Migrations, right again out of the frame is none.
+        // Moves by screen position across frames, opening the groups on the
+        // way so each card is a real row: API, down into Database's Schema,
+        // right to Migrations, back up, right out of the frame.
         app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
             .await;
         assert_eq!(app.rows[app.selected].node_id, "api");
@@ -12122,15 +12129,20 @@ mod tests {
         app.on_key(key('l')).await;
         assert_eq!(app.rows[app.selected].node_id, "ui");
 
-        // Past the deepest level it goes back to the one-level map. A lone
-        // card (UI) has no plain map of its own, so `d` is for a card in a
+        // `d`: the plain map, then one level, then everything again. A lone
+        // card (UI) has no plain map of its own, so step from one in a
         // group of several.
-        app.on_key(key('d')).await;
-        assert_eq!(app.map_depth, 0);
         app.jump_to_node("api");
         app.on_key(key('d')).await;
+        assert_eq!(app.map_depth, 0);
+        app.on_key(key('d')).await;
         assert_eq!(app.map_depth, 1);
-        // Esc first drops the frames, and does not quit.
+        assert!(app.expanded.contains("backend") && app.expanded.contains("frontend"));
+        app.on_key(key('d')).await;
+        assert_eq!(app.map_depth, spatial::DEPTH_FULL);
+        assert!(app.expanded.contains("db"));
+
+        // Esc first drops the frames, and never quits.
         app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
             .await;
         assert_eq!(app.map_depth, 0);

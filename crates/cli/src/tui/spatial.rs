@@ -57,7 +57,8 @@ pub(super) fn active_spatial_parent(app: &App) -> Option<String> {
         let children = app.display_canvas.children(candidate);
         // A lone card is no map of its own, but inside a frame drawn in depth
         // mode it still belongs to one: keep the map (and `d`) reachable there.
-        let least = if app.map_depth > 0 { 1 } else { 2 };
+        let in_frame = app.map_depth > 0 && map_root(&app.display_canvas, candidate) != *candidate;
+        let least = if in_frame { 1 } else { 2 };
         if children.len() >= least && children.iter().all(|n| n.x.is_some() && n.y.is_some()) {
             return Some(candidate.clone());
         }
@@ -348,6 +349,15 @@ pub(super) struct NestedLayout {
     /// Every node under the root → the shown box that stands for it (itself,
     /// or the nearest shown ancestor; the root itself for anything above).
     pub rep: HashMap<String, String>,
+}
+
+/// `map_depth` when the map is to open every group (the default).
+pub(super) const DEPTH_FULL: usize = usize::MAX;
+
+/// The levels of frames actually drawn for `root`'s map: what `d` chose, but
+/// never more than there are.
+pub(super) fn effective_depth(app: &App, root: &str) -> usize {
+    app.map_depth.min(max_depth(&app.display_canvas, root))
 }
 
 /// Whether `id` has children that can be laid out on a map: at least one,
@@ -657,9 +667,10 @@ pub(super) fn layout(
 pub(super) fn hit_test(app: &App, area: Rect, col: u16, row: u16) -> Option<String> {
     let group_id = active_spatial_parent(app)?;
     let selected_id = &app.rows.get(app.selected)?.node_id;
-    if app.map_depth > 0 {
-        let root = map_root(&app.display_canvas, &group_id);
-        let layout = nested_layout(&app.display_canvas, &root, app.map_depth, selected_id);
+    let root = map_root(&app.display_canvas, &group_id);
+    let depth = effective_depth(app, &root);
+    if depth > 0 {
+        let layout = nested_layout(&app.display_canvas, &root, depth, selected_id);
         let (ox, oy) = app
             .spatial_viewports
             .get(&format!("{root}#nested"))

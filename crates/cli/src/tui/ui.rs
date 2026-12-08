@@ -889,7 +889,8 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
         return false;
     };
     let selected_id = selected.node_id.clone();
-    let layout = spatial::nested_layout(&app.display_canvas, &root_id, app.map_depth, &selected_id);
+    let depth = spatial::effective_depth(app, &root_id);
+    let layout = spatial::nested_layout(&app.display_canvas, &root_id, depth, &selected_id);
     let (vw, vh) = (layout.width, layout.height);
     if vw == 0
         || vh == 0
@@ -908,7 +909,7 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(pane_border(app.focus == Focus::Tree))
-        .title(format!(" {title} · depth {}/{most} ", app.map_depth))
+        .title(format!(" {title} · depth {depth}/{most} "))
         .title(fullscreen_icon_title(app, Focus::Tree));
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -1363,14 +1364,25 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
             }
         )
     };
-    let status =
-        format!(" {visible_count}/{total} nodes · ←{incoming} →{outgoing}{hidden} · {mode} ");
+    // Groups on the map can be opened into frames: say so, or `d` is invisible.
+    let frames_hint = if spatial::max_depth(
+        &app.display_canvas,
+        &spatial::map_root(&app.display_canvas, group_id),
+    ) > 0
+    {
+        " · d: nested frames"
+    } else {
+        ""
+    };
+    let status = format!(
+        " {visible_count}/{total} nodes · ←{incoming} →{outgoing}{hidden} · {mode}{frames_hint} "
+    );
     f.render_widget(
         Paragraph::new(status).style(Style::default().fg(super::theme::muted())),
         Rect::new(inner.x, inner.y + inner.height - 2, inner.width, 1),
     );
     let details = if edge_details.is_empty() {
-        " arrows/hjkl move · Esc/⌫ fold group · Enter fold ".to_string()
+        format!(" arrows/hjkl move{frames_hint} · Esc/⌫ fold group · Enter fold ")
     } else {
         format!(" labels: {} ", edge_details.join(" · "))
     };
@@ -1420,7 +1432,8 @@ fn render_tree(f: &mut Frame, area: Rect, app: &mut App) {
     }
 
     if let Some(group_id) = spatial::active_spatial_parent(app) {
-        if app.map_depth > 0 && render_nested_map(f, area, app, &group_id) {
+        let root = spatial::map_root(&app.display_canvas, &group_id);
+        if spatial::effective_depth(app, &root) > 0 && render_nested_map(f, area, app, &group_id) {
             return;
         }
         render_spatial_parent(f, area, app, &group_id);
@@ -4805,12 +4818,8 @@ mod tests {
         .unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = App::new(path, tx, None, None).await.unwrap();
-        app.on_key(crossterm::event::KeyEvent::new(
-            crossterm::event::KeyCode::Char('d'),
-            crossterm::event::KeyModifiers::NONE,
-        ))
-        .await;
-        assert_eq!(app.map_depth, 1);
+        // Open all the way down by default.
+        assert_eq!(spatial::effective_depth(&app, "root"), 1);
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal
