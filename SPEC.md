@@ -150,6 +150,26 @@ manual path, not gated by it.
   whatever nests under it structurally (no separate containment mechanism);
   a direct child's own `x`/`y` is relative to the group's, not absolute —
   see `x`/`y` above.
+  - **Nested groups.** A group may contain groups, to any depth (past H6,
+    use `parent=`). Each level adds its own anchor: a leaf's absolute
+    position is the sum of its own `x`/`y` and the anchors of every group
+    above it, and a group's frame wraps its whole subtree, inner frames
+    included. A group with no anchor of its own gives its members no
+    position to resolve, so they are placed automatically.
+  - **A group as the root (a free board).** A document whose root (the `#`
+    heading) is a `group` is an unframed canvas in the spirit of Miro or
+    Obsidian Canvas, rather than a card with a frame around everything. The
+    root's anchor is the origin even when it has no `x`/`y`, so its
+    members' `x`/`y` are plain canvas coordinates. Members without a position
+    are stacked in one column from the origin. The root's title is the
+    document's name: the web UI shows it in the toolbar, not on a card. The
+    web UI draws the root's frame (title, add-child and properties buttons)
+    only in edit mode, and it cannot be dragged: its origin stays fixed, only
+    its members move. Groups nested inside the root follow the rules above
+    and still need an anchor of their own for authored member positions.
+    A group is still empty of content, but a `meshfox:option` or a
+    `meshfox:var` declaration in its body is bookkeeping, not text, so a group
+    root can declare the document's options and variables like any other root.
 - **`file`** / **`link`** — body must start with exactly one Markdown link
   on its own line, `[label](target)`, optionally followed (after a blank
   line) by a plain-prose caption — inline formatting (bold/italic/inline

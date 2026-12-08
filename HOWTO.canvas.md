@@ -586,3 +586,16 @@ A canvas containing only its root node opens as a full-page document in the web 
 <!-- meshfox:node id="example-14" type="file" -->
 
 [examples/single-node.canvas.md](./examples/single-node.canvas.md)
+
+## A free board: a group as the root, and groups inside groups
+<!-- meshfox:node id="a-free-board-a-group-as-the-root-and-groups-inside-groups" -->
+
+[examples/board.canvas.md](./examples/board.canvas.md) — a canvas in the spirit of Miro or Obsidian Canvas, without a card around the whole document. Give the root heading `type="group"` and its members are simply placed on a board: the root's anchor is the origin, so their `x`/`y` are plain canvas coordinates, and members without a position are stacked in one column from the origin. The root's title is the document's name, shown in the web UI's toolbar; press **Edit** to see the root's frame, with its add-child and properties buttons, around everything. It is drawn only while editing and cannot be dragged.
+
+Groups nest. A group inside the board, or inside another group, adds its own anchor: a card's position on the board is its own `x`/`y` plus the anchors of every group above it, and each frame wraps its whole subtree. A group's body is always empty, so say what it is in the cards inside it. Past `######`, nest with `parent=`. SPEC.md's "Node types" has the rules.
+
+### Example
+<!-- meshfox:node id="example-16" type="file" -->
+
+[examples/board.canvas.md](./examples/board.canvas.md)
+
