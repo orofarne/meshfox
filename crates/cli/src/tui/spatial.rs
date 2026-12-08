@@ -2,6 +2,8 @@
 //! reserve room for node bodies in the browser; here the bodies live in the
 //! Document pane, so only relative columns and rows survive.
 
+use std::collections::{HashMap, HashSet};
+
 use meshfox_core::Canvas;
 use ratatui::layout::Rect;
 
@@ -53,7 +55,10 @@ pub(super) fn active_spatial_parent(app: &App) -> Option<String> {
             continue;
         }
         let children = app.display_canvas.children(candidate);
-        if children.len() >= 2 && children.iter().all(|n| n.x.is_some() && n.y.is_some()) {
+        // A lone card is no map of its own, but inside a frame drawn in depth
+        // mode it still belongs to one: keep the map (and `d`) reachable there.
+        let least = if app.map_depth > 0 { 1 } else { 2 };
+        if children.len() >= least && children.iter().all(|n| n.x.is_some() && n.y.is_some()) {
             return Some(candidate.clone());
         }
     }
@@ -307,6 +312,338 @@ pub(super) fn project(
     }
 }
 
+// -- nested frames ("depth" mode) ----------------------------------------
+//
+// The ordinary map shows one parent's direct children. In depth mode the
+// groups among them are drawn as frames with their own children inside, to a
+// chosen number of levels (plus whatever leads to the selected node), so
+// nodes under different groups sit on one map and an arrow between them can
+// be routed across the frames.
+
+/// Space between neighbouring cards of one level: wide enough for a vertical
+/// arrow channel and a stem at each end, tall enough for a bend between rows.
+const GAP_X: usize = 8;
+const GAP_Y: usize = 4;
+/// A frame's border plus one cell of clearance on every side.
+const FRAME_PAD: usize = 2;
+/// Free cells around the whole map, so an arrow can leave an outer card.
+const MAP_MARGIN: usize = 2;
+const CARD_HEIGHT: usize = 4;
+
+pub(super) struct FrameBox {
+    pub id: String,
+    pub title: String,
+    pub rect: Rect,
+}
+
+pub(super) struct NestedLayout {
+    /// Selectable boxes: leaves and groups left collapsed at this depth.
+    pub cards: Vec<MapNode>,
+    /// Expanded groups, outermost first.
+    pub frames: Vec<FrameBox>,
+    pub width: usize,
+    pub height: usize,
+    /// Every shown box (card or frame) by node id.
+    pub rects: HashMap<String, Rect>,
+    /// Every node under the root → the shown box that stands for it (itself,
+    /// or the nearest shown ancestor; the root itself for anything above).
+    pub rep: HashMap<String, String>,
+}
+
+/// Whether `id` has children that can be laid out on a map: at least one,
+/// every one with an authored position.
+pub(super) fn positioned_children(canvas: &Canvas, id: &str) -> bool {
+    let children = canvas.children(id);
+    !children.is_empty() && children.iter().all(|n| n.x.is_some() && n.y.is_some())
+}
+
+/// The outermost ancestor of `base` (or `base` itself) whose children are all
+/// positioned: the node whose map holds `base`'s map as a frame.
+pub(super) fn map_root(canvas: &Canvas, base: &str) -> String {
+    let mut current = base.to_string();
+    while let Some(parent) = canvas.node(&current).and_then(|n| n.parent.clone()) {
+        if positioned_children(canvas, &parent) {
+            current = parent;
+        } else {
+            break;
+        }
+    }
+    current
+}
+
+/// How many levels of frames `root`'s map can show: its own children being
+/// the first.
+pub(super) fn max_depth(canvas: &Canvas, root: &str) -> usize {
+    canvas
+        .children(root)
+        .into_iter()
+        .filter(|c| positioned_children(canvas, &c.id))
+        .map(|c| 1 + max_depth(canvas, &c.id))
+        .max()
+        .unwrap_or(0)
+}
+
+struct Item {
+    id: String,
+    title: String,
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+    inner: Option<Vec<Item>>,
+}
+
+fn layout_level(
+    canvas: &Canvas,
+    parent: &str,
+    level: usize,
+    depth: usize,
+    on_path: &HashSet<String>,
+) -> (Vec<Item>, usize, usize) {
+    let children = canvas.children(parent);
+    if children.is_empty() {
+        return (Vec::new(), 0, 0);
+    }
+    let (cells, cols, rows) = compact_grid(&children);
+    let mut items: Vec<Item> = children
+        .iter()
+        .map(|n| {
+            let title_width = n.title.chars().count();
+            let open =
+                positioned_children(canvas, &n.id) && (level < depth || on_path.contains(&n.id));
+            if open {
+                let (inner, inner_w, inner_h) =
+                    layout_level(canvas, &n.id, level + 1, depth, on_path);
+                Item {
+                    id: n.id.clone(),
+                    title: n.title.clone(),
+                    width: (inner_w + 2 * FRAME_PAD).max(title_width + 6),
+                    height: inner_h + 2 * FRAME_PAD,
+                    x: 0,
+                    y: 0,
+                    inner: Some(inner),
+                }
+            } else {
+                Item {
+                    id: n.id.clone(),
+                    title: n.title.clone(),
+                    width: (title_width + 4).clamp(14, 30),
+                    height: CARD_HEIGHT,
+                    x: 0,
+                    y: 0,
+                    inner: None,
+                }
+            }
+        })
+        .collect();
+    let mut col_width = vec![0usize; cols];
+    let mut row_height = vec![0usize; rows];
+    for (item, &(c, r)) in items.iter().zip(&cells) {
+        col_width[c] = col_width[c].max(item.width);
+        row_height[r] = row_height[r].max(item.height);
+    }
+    let col_x: Vec<usize> = col_width
+        .iter()
+        .scan(0, |at, w| {
+            let x = *at;
+            *at += w + GAP_X;
+            Some(x)
+        })
+        .collect();
+    let row_y: Vec<usize> = row_height
+        .iter()
+        .scan(0, |at, h| {
+            let y = *at;
+            *at += h + GAP_Y;
+            Some(y)
+        })
+        .collect();
+    for (item, &(c, r)) in items.iter_mut().zip(&cells) {
+        item.x = col_x[c];
+        item.y = row_y[r];
+    }
+    let width = col_width.iter().sum::<usize>() + GAP_X * (cols - 1);
+    let height = row_height.iter().sum::<usize>() + GAP_Y * (rows - 1);
+    (items, width, height)
+}
+
+fn place(items: &[Item], ox: usize, oy: usize, out: &mut NestedLayout) {
+    for item in items {
+        let rect = Rect::new(
+            (ox + item.x) as u16,
+            (oy + item.y) as u16,
+            item.width as u16,
+            item.height as u16,
+        );
+        out.rects.insert(item.id.clone(), rect);
+        match &item.inner {
+            Some(inner) => {
+                out.frames.push(FrameBox {
+                    id: item.id.clone(),
+                    title: item.title.clone(),
+                    rect,
+                });
+                place(inner, ox + item.x + FRAME_PAD, oy + item.y + FRAME_PAD, out);
+            }
+            None => out.cards.push(MapNode {
+                id: item.id.clone(),
+                title: item.title.clone(),
+                rect,
+            }),
+        }
+    }
+}
+
+fn subtree_ids(canvas: &Canvas, root: &str, out: &mut Vec<String>) {
+    for child in canvas.children(root) {
+        out.push(child.id.clone());
+        subtree_ids(canvas, &child.id, out);
+    }
+}
+
+/// `root`'s map with its groups opened `depth` levels down, and every group
+/// on the way to `selected` opened too so the selection is always on screen.
+pub(super) fn nested_layout(
+    canvas: &Canvas,
+    root: &str,
+    depth: usize,
+    selected: &str,
+) -> NestedLayout {
+    let mut on_path = HashSet::new();
+    let mut at = canvas.node(selected).and_then(|n| n.parent.clone());
+    while let Some(id) = at {
+        if id == root {
+            break;
+        }
+        at = canvas.node(&id).and_then(|n| n.parent.clone());
+        on_path.insert(id);
+    }
+    let (items, width, height) = layout_level(canvas, root, 0, depth, &on_path);
+    let mut out = NestedLayout {
+        cards: Vec::new(),
+        frames: Vec::new(),
+        width: if items.is_empty() {
+            0
+        } else {
+            width + 2 * MAP_MARGIN
+        },
+        height: if items.is_empty() {
+            0
+        } else {
+            height + 2 * MAP_MARGIN
+        },
+        rects: HashMap::new(),
+        rep: HashMap::new(),
+    };
+    place(&items, MAP_MARGIN, MAP_MARGIN, &mut out);
+    let mut ids = Vec::new();
+    subtree_ids(canvas, root, &mut ids);
+    for id in ids {
+        let mut at = id.clone();
+        let rep = loop {
+            if out.rects.contains_key(&at) {
+                break at;
+            }
+            match canvas.node(&at).and_then(|n| n.parent.clone()) {
+                Some(parent) if parent != root => at = parent,
+                _ => break root.to_string(),
+            }
+        };
+        out.rep.insert(id, rep);
+    }
+    out
+}
+
+/// The card to move to from `current` (a card, a frame or the root) by
+/// screen geometry: sideways stays on the same visible row, up/down prefers
+/// the same column.
+pub(super) fn nested_neighbor(
+    layout: &NestedLayout,
+    current: &str,
+    direction: Direction,
+) -> Option<String> {
+    let Some(from) = layout.rects.get(current).copied() else {
+        // Not on this map (the root itself): enter at the first or last card.
+        let reverse = matches!(direction, Direction::Up | Direction::Left);
+        let order = |c: &&MapNode| (c.rect.y, c.rect.x);
+        return if reverse {
+            layout.cards.iter().max_by_key(order)
+        } else {
+            layout.cards.iter().min_by_key(order)
+        }
+        .map(|c| c.id.clone());
+    };
+    let (fx, fy) = (from.x as i32, from.y as i32);
+    let (fr, fb) = (fx + from.width as i32, fy + from.height as i32);
+    let fcx = fx + from.width as i32 / 2;
+    layout
+        .cards
+        .iter()
+        .filter(|c| c.id != current)
+        .filter_map(|c| {
+            let (cx, cy) = (c.rect.x as i32, c.rect.y as i32);
+            let (cr, cb) = (cx + c.rect.width as i32, cy + c.rect.height as i32);
+            let ccx = cx + c.rect.width as i32 / 2;
+            let same_row = cy < fb && fy < cb;
+            let score = match direction {
+                Direction::Right if same_row && cx >= fr => cx - fr,
+                Direction::Left if same_row && cr <= fx => fx - cr,
+                Direction::Down if cy >= fb => (cy - fb) + 2 * (ccx - fcx).abs(),
+                Direction::Up if cb <= fy => (fy - cb) + 2 * (ccx - fcx).abs(),
+                _ => return None,
+            };
+            Some((c.id.clone(), score))
+        })
+        .min_by_key(|&(_, score)| score)
+        .map(|(id, _)| id)
+}
+
+/// Scrolls the map as little as needed to keep `selected`'s card in view.
+pub(super) fn nested_viewport(
+    layout: &NestedLayout,
+    selected: &str,
+    view_width: u16,
+    view_height: u16,
+    previous: (usize, usize),
+) -> (usize, usize) {
+    let fit = |origin: usize, start: usize, end: usize, view: usize, total: usize| {
+        let mut origin = origin;
+        if start < origin + MAP_MARGIN {
+            origin = start.saturating_sub(MAP_MARGIN);
+        }
+        if end + MAP_MARGIN > origin + view {
+            origin = (end + MAP_MARGIN).saturating_sub(view);
+        }
+        origin.min(total.saturating_sub(view))
+    };
+    let (mut x, mut y) = previous;
+    let (view_w, view_h) = (view_width as usize, view_height as usize);
+    x = x.min(layout.width.saturating_sub(view_w));
+    y = y.min(layout.height.saturating_sub(view_h));
+    let rect = layout
+        .rep
+        .get(selected)
+        .and_then(|id| layout.rects.get(id))
+        .or_else(|| layout.rects.get(selected));
+    if let Some(r) = rect {
+        x = fit(
+            x,
+            r.x as usize,
+            (r.x + r.width) as usize,
+            view_w,
+            layout.width,
+        );
+        y = fit(
+            y,
+            r.y as usize,
+            (r.y + r.height) as usize,
+            view_h,
+            layout.height,
+        );
+    }
+    (x, y)
+}
+
 #[cfg(test)]
 pub(super) fn layout(
     canvas: &Canvas,
@@ -320,6 +657,29 @@ pub(super) fn layout(
 pub(super) fn hit_test(app: &App, area: Rect, col: u16, row: u16) -> Option<String> {
     let group_id = active_spatial_parent(app)?;
     let selected_id = &app.rows.get(app.selected)?.node_id;
+    if app.map_depth > 0 {
+        let root = map_root(&app.display_canvas, &group_id);
+        let layout = nested_layout(&app.display_canvas, &root, app.map_depth, selected_id);
+        let (ox, oy) = app
+            .spatial_viewports
+            .get(&format!("{root}#nested"))
+            .map(|v| (v.first_col, v.first_row))
+            .unwrap_or_default();
+        let (x, y) = (
+            col as i32 - area.x as i32 + ox as i32,
+            row as i32 - area.y as i32 + oy as i32,
+        );
+        return layout
+            .cards
+            .iter()
+            .find(|c| {
+                x >= c.rect.x as i32
+                    && x < (c.rect.x + c.rect.width) as i32
+                    && y >= c.rect.y as i32
+                    && y < (c.rect.y + c.rect.height) as i32
+            })
+            .map(|c| c.id.clone());
+    }
     let previous = app
         .spatial_viewports
         .get(&group_id)
@@ -340,6 +700,105 @@ pub(super) fn hit_test(app: &App, area: Rect, col: u16, row: u16) -> Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A board of two groups, each holding a card and a nested group, with
+    /// one arrow across the groups at the top and one across two levels.
+    const NESTED: &str = concat!(
+        "<!-- meshfox:canvas -->\n# Map\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+        "## Backend\n<!-- meshfox:node id=\"backend\" type=\"group\" x=0 y=0 -->\n",
+        "### API\n<!-- meshfox:node id=\"api\" x=0 y=0 w=240 h=90 -->\n",
+        "### Database\n<!-- meshfox:node id=\"db\" type=\"group\" x=0 y=170 -->\n",
+        "#### Schema\n<!-- meshfox:node id=\"schema\" x=0 y=0 w=240 h=90 -->\n",
+        "#### Migrations\n<!-- meshfox:node id=\"migrations\" x=280 y=0 w=240 h=90 -->\n",
+        "## Frontend\n<!-- meshfox:node id=\"frontend\" type=\"group\" x=760 y=0 -->\n",
+        "### UI\n<!-- meshfox:node id=\"ui\" x=0 y=0 w=240 h=90 -->\n",
+        "<!-- meshfox:edge from=\"api\" label=\"HTTP\" -->\n",
+        "### Widgets\n<!-- meshfox:node id=\"widgets\" type=\"group\" x=0 y=170 -->\n",
+        "#### Form\n<!-- meshfox:node id=\"form\" x=0 y=0 w=240 h=90 -->\n",
+        "<!-- meshfox:edge from=\"schema\" label=\"validates\" -->\n",
+        "#### Button\n<!-- meshfox:node id=\"button\" x=280 y=0 w=200 h=90 -->\n",
+    );
+
+    fn inside(outer: Rect, inner: Rect) -> bool {
+        inner.x >= outer.x
+            && inner.y >= outer.y
+            && inner.x + inner.width <= outer.x + outer.width
+            && inner.y + inner.height <= outer.y + outer.height
+    }
+
+    #[test]
+    fn depth_opens_groups_into_frames_holding_their_members() {
+        let canvas = Canvas::from_markdown(NESTED).unwrap();
+        assert_eq!(max_depth(&canvas, "root"), 2);
+
+        let one = nested_layout(&canvas, "root", 1, "root");
+        let frames: Vec<&str> = one.frames.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(frames, ["backend", "frontend"]);
+        let cards: HashSet<&str> = one.cards.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(cards, HashSet::from(["api", "db", "ui", "widgets"]));
+        // A node inside a group left closed is drawn as that group's card.
+        assert_eq!(one.rep["schema"], "db");
+        assert_eq!(one.rep["api"], "api");
+        assert_eq!(one.rep["backend"], "backend");
+
+        let two = nested_layout(&canvas, "root", 2, "root");
+        for (member, group) in [("schema", "db"), ("db", "backend"), ("form", "widgets")] {
+            assert!(
+                inside(two.rects[group], two.rects[member]),
+                "{member} must sit inside {group}"
+            );
+        }
+        assert_eq!(two.rep["schema"], "schema");
+        assert_eq!(two.cards.len(), 6);
+    }
+
+    #[test]
+    fn the_path_to_the_selection_is_opened_even_beyond_the_depth() {
+        let canvas = Canvas::from_markdown(NESTED).unwrap();
+        let layout = nested_layout(&canvas, "root", 1, "migrations");
+        assert!(layout.frames.iter().any(|f| f.id == "db"));
+        assert!(layout.rects.contains_key("migrations"));
+        assert!(!layout.frames.iter().any(|f| f.id == "widgets"));
+    }
+
+    #[test]
+    fn the_map_root_is_the_outermost_group_with_positioned_children() {
+        let canvas = Canvas::from_markdown(NESTED).unwrap();
+        assert_eq!(map_root(&canvas, "db"), "root");
+        assert_eq!(map_root(&canvas, "backend"), "root");
+        assert_eq!(map_root(&canvas, "root"), "root");
+    }
+
+    #[test]
+    fn nested_neighbors_follow_the_screen_across_frames() {
+        let canvas = Canvas::from_markdown(NESTED).unwrap();
+        let layout = nested_layout(&canvas, "root", 2, "root");
+        let go = |from: &str, d| nested_neighbor(&layout, from, d);
+        assert_eq!(go("api", Direction::Right).as_deref(), Some("ui"));
+        assert_eq!(go("ui", Direction::Left).as_deref(), Some("api"));
+        assert_eq!(go("api", Direction::Down).as_deref(), Some("schema"));
+        assert_eq!(
+            go("schema", Direction::Right).as_deref(),
+            Some("migrations")
+        );
+        assert_eq!(go("migrations", Direction::Right).as_deref(), Some("form"));
+        assert_eq!(go("api", Direction::Up), None);
+        // Entering from the root (not itself on the map) picks the first card.
+        assert_eq!(go("root", Direction::Down).as_deref(), Some("api"));
+    }
+
+    #[test]
+    fn a_map_that_fits_does_not_scroll_and_one_that_does_follows_the_selection() {
+        let canvas = Canvas::from_markdown(NESTED).unwrap();
+        let layout = nested_layout(&canvas, "root", 2, "root");
+        assert_eq!(nested_viewport(&layout, "api", 400, 100, (0, 0)), (0, 0));
+        let (x, _) = nested_viewport(&layout, "button", 40, 20, (0, 0));
+        let button = layout.rects["button"];
+        assert!(
+            x + 40 >= (button.x + button.width) as usize,
+            "button in view: x={x}"
+        );
+    }
 
     #[test]
     fn positioned_rows_compact_body_sized_gaps() {

@@ -852,6 +852,308 @@ fn draw_map_arrow(
         .collect()
 }
 
+/// Draws `rect` as a box outline with `title` set into its top border.
+fn draw_frame_chars(grid: &mut [Vec<char>], rect: Rect, title: &str) {
+    let (x0, y0) = (rect.x as usize, rect.y as usize);
+    let (x1, y1) = (x0 + rect.width as usize - 1, y0 + rect.height as usize - 1);
+    if y1 >= grid.len() || x1 >= grid[0].len() || x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    for x in x0..=x1 {
+        grid[y0][x] = '─';
+        grid[y1][x] = '─';
+    }
+    for row in grid.iter_mut().take(y1).skip(y0 + 1) {
+        row[x0] = '│';
+        row[x1] = '│';
+    }
+    grid[y0][x0] = '┌';
+    grid[y0][x1] = '┐';
+    grid[y1][x0] = '└';
+    grid[y1][x1] = '┘';
+    let room = (x1 - x0).saturating_sub(3);
+    for (i, ch) in format!(" {title} ").chars().take(room).enumerate() {
+        grid[y0][x0 + 2 + i] = ch;
+    }
+}
+
+/// The spatial map in depth mode: groups drawn as frames with their members
+/// inside, so nodes under different groups share one map and an arrow
+/// between them is routed across the frames. Returns false when the map is
+/// too big to route, so the caller falls back to the one-level map.
+fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) -> bool {
+    use std::collections::HashSet;
+
+    let root_id = spatial::map_root(&app.display_canvas, base_id);
+    let Some(selected) = app.rows.get(app.selected) else {
+        return false;
+    };
+    let selected_id = selected.node_id.clone();
+    let layout = spatial::nested_layout(&app.display_canvas, &root_id, app.map_depth, &selected_id);
+    let (vw, vh) = (layout.width, layout.height);
+    if vw == 0
+        || vh == 0
+        || vw > u16::MAX as usize
+        || vh > u16::MAX as usize
+        || vw.saturating_mul(vh) > 1_000_000
+    {
+        return false;
+    }
+    let most = spatial::max_depth(&app.display_canvas, &root_id);
+    let title = app
+        .display_canvas
+        .node(&root_id)
+        .map(|n| n.title.as_str())
+        .unwrap_or("Map");
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(pane_border(app.focus == Focus::Tree))
+        .title(format!(" {title} · depth {}/{most} ", app.map_depth))
+        .title(fullscreen_icon_title(app, Focus::Tree));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    if inner.height < 3 || inner.width < 8 {
+        return true;
+    }
+    let map_area = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
+
+    let key = format!("{root_id}#nested");
+    let prior = app.spatial_viewports.get(&key).copied().unwrap_or_default();
+    let (ox, oy) = spatial::nested_viewport(
+        &layout,
+        &selected_id,
+        map_area.width,
+        map_area.height,
+        (prior.first_col, prior.first_row),
+    );
+    app.spatial_viewports.insert(
+        key,
+        spatial::Viewport {
+            first_col: ox,
+            first_row: oy,
+        },
+    );
+
+    // Frames first, so the router sees their borders (and prefers not to run
+    // along them); arrows are kept in their own layer afterwards.
+    let mut frame_grid = vec![vec![' '; vw]; vh];
+    for frame in &layout.frames {
+        draw_frame_chars(&mut frame_grid, frame.rect, &frame.title);
+    }
+    let mut grid = frame_grid.clone();
+    let mut arrow_grid = vec![vec![' '; vw]; vh];
+    let mut selected_grid = vec![vec![' '; vw]; vh];
+    let virtual_area = Rect::new(0, 0, vw as u16, vh as u16);
+    let obstacles: Vec<Rect> = layout.cards.iter().map(|c| c.rect).collect();
+
+    let selected_rep = layout.rep.get(&selected_id).cloned();
+    let overview = selected_id == root_id || layout.frames.iter().any(|fr| fr.id == selected_id);
+    let mut subtree = Vec::new();
+    {
+        fn collect(canvas: &meshfox_core::Canvas, id: &str, out: &mut Vec<String>) {
+            for child in canvas.children(id) {
+                out.push(child.id.clone());
+                collect(canvas, &child.id, out);
+            }
+        }
+        collect(&app.display_canvas, &root_id, &mut subtree);
+    }
+    let in_subtree: HashSet<&str> = subtree.iter().map(String::as_str).collect();
+    let title_of = |id: &str| -> String {
+        app.display_canvas
+            .node(id)
+            .map(|n| n.title.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    let mut drawn: HashSet<(String, String)> = HashSet::new();
+    let mut edge_details = Vec::new();
+    let mut incoming = 0;
+    let mut outgoing = 0;
+    for id in &subtree {
+        let Some(node) = app.display_canvas.node(id) else {
+            continue;
+        };
+        for edge in &node.extra_parents {
+            if !in_subtree.contains(edge.from.as_str()) {
+                continue;
+            }
+            let touches = edge.from == selected_id || *id == selected_id;
+            if edge.from == selected_id {
+                outgoing += 1;
+            }
+            if *id == selected_id {
+                incoming += 1;
+            }
+            if let Some(label) = &edge.label {
+                if overview || touches {
+                    let (from, to) = (title_of(&edge.from), title_of(id));
+                    edge_details.push(if overview {
+                        format!("{from} → {to}: {label}")
+                    } else if *id == selected_id {
+                        format!("← {from}: {label}")
+                    } else {
+                        format!("→ {to}: {label}")
+                    });
+                }
+            }
+            let (Some(from_rep), Some(to_rep)) = (layout.rep.get(&edge.from), layout.rep.get(id))
+            else {
+                continue;
+            };
+            if from_rep == to_rep || !drawn.insert((from_rep.clone(), to_rep.clone())) {
+                continue;
+            }
+            let (Some(&from), Some(&to)) = (layout.rects.get(from_rep), layout.rects.get(to_rep))
+            else {
+                continue;
+            };
+            // A frame and something inside it: nothing to route.
+            let contains = |outer: Rect, inner: Rect| {
+                inner.x >= outer.x
+                    && inner.y >= outer.y
+                    && inner.x + inner.width <= outer.x + outer.width
+                    && inner.y + inner.height <= outer.y + outer.height
+            };
+            if contains(from, to) || contains(to, from) {
+                continue;
+            }
+            let connected = selected_rep
+                .as_ref()
+                .is_some_and(|rep| rep == from_rep || rep == to_rep);
+            let path = draw_map_arrow(&mut grid, from, to, virtual_area, &obstacles);
+            for (x, y) in path {
+                arrow_grid[y][x] = grid[y][x];
+                if connected {
+                    selected_grid[y][x] = grid[y][x];
+                }
+            }
+        }
+    }
+
+    #[derive(PartialEq, Clone, Copy)]
+    enum Ink {
+        Selected,
+        Arrow,
+        Frame,
+        Blank,
+    }
+    let arrow_color = if app.show_all_map_edges && !overview {
+        super::theme::muted()
+    } else {
+        super::theme::border()
+    };
+    let ink_color = |ink: Ink| match ink {
+        Ink::Selected => super::theme::accent(),
+        Ink::Arrow => arrow_color,
+        Ink::Frame | Ink::Blank => super::theme::border(),
+    };
+    let show_arrows = overview || app.show_all_map_edges;
+    let lines: Vec<Line> = (0..map_area.height as usize)
+        .map(|screen_y| {
+            let mut spans = Vec::new();
+            let mut run = String::new();
+            let mut run_ink = Ink::Blank;
+            for screen_x in 0..map_area.width as usize {
+                let (vx, vy) = (ox + screen_x, oy + screen_y);
+                let at =
+                    |g: &Vec<Vec<char>>| g.get(vy).and_then(|r| r.get(vx)).copied().unwrap_or(' ');
+                let (ch, ink) = if at(&selected_grid) != ' ' {
+                    (at(&selected_grid), Ink::Selected)
+                } else if show_arrows && at(&arrow_grid) != ' ' {
+                    (at(&arrow_grid), Ink::Arrow)
+                } else if at(&frame_grid) != ' ' {
+                    (at(&frame_grid), Ink::Frame)
+                } else {
+                    (' ', Ink::Blank)
+                };
+                if ink != run_ink && !run.is_empty() {
+                    spans.push(Span::styled(
+                        std::mem::take(&mut run),
+                        Style::default().fg(ink_color(run_ink)),
+                    ));
+                }
+                run_ink = ink;
+                run.push(ch);
+            }
+            if !run.is_empty() {
+                spans.push(Span::styled(run, Style::default().fg(ink_color(run_ink))));
+            }
+            Line::from(spans)
+        })
+        .collect();
+    f.render_widget(Paragraph::new(Text::from(lines)), map_area);
+
+    let mut shown = 0;
+    for card in &layout.cards {
+        let (x, y) = (card.rect.x as usize, card.rect.y as usize);
+        let (w, h) = (card.rect.width as usize, card.rect.height as usize);
+        if x < ox
+            || y < oy
+            || x + w > ox + map_area.width as usize
+            || y + h > oy + map_area.height as usize
+        {
+            continue;
+        }
+        shown += 1;
+        let rect = Rect::new(
+            map_area.x + (x - ox) as u16,
+            map_area.y + (y - oy) as u16,
+            card.rect.width,
+            card.rect.height,
+        );
+        let selected_node = card.id == selected_id;
+        let color = app
+            .display_canvas
+            .node(&card.id)
+            .and_then(|n| tree_row_color(n.effective_color.as_deref()))
+            .unwrap_or(super::theme::map_node_fg());
+        let bg = if selected_node {
+            super::theme::map_selected_bg()
+        } else {
+            super::theme::map_node_bg()
+        };
+        let border = if selected_node {
+            super::theme::accent()
+        } else {
+            super::theme::border()
+        };
+        let text = map_title_lines(&card.title, rect.width.saturating_sub(2) as usize);
+        let outline = Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(border).bg(bg));
+        f.render_widget(
+            Paragraph::new(text)
+                .style(Style::default().fg(color).bg(bg))
+                .block(outline),
+            rect,
+        );
+    }
+
+    let status = format!(
+        " {shown}/{} nodes · ←{incoming} →{outgoing} · d: depth · a: {} arrows ",
+        layout.cards.len(),
+        if app.show_all_map_edges {
+            "all"
+        } else {
+            "selected"
+        }
+    );
+    f.render_widget(
+        Paragraph::new(status).style(Style::default().fg(super::theme::muted())),
+        Rect::new(inner.x, inner.y + inner.height - 2, inner.width, 1),
+    );
+    let details = if edge_details.is_empty() {
+        " arrows/hjkl move · d depth · Esc plain map ".to_string()
+    } else {
+        format!(" labels: {} ", edge_details.join(" · "))
+    };
+    f.render_widget(
+        Paragraph::new(details).style(Style::default().fg(super::theme::muted())),
+        Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+    );
+    true
+}
+
 fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &str) {
     let title = app
         .display_canvas
@@ -1118,6 +1420,9 @@ fn render_tree(f: &mut Frame, area: Rect, app: &mut App) {
     }
 
     if let Some(group_id) = spatial::active_spatial_parent(app) {
+        if app.map_depth > 0 && render_nested_map(f, area, app, &group_id) {
+            return;
+        }
         render_spatial_parent(f, area, app, &group_id);
         return;
     }
@@ -3648,6 +3953,7 @@ fn render_help(f: &mut Frame, area: Rect, app: &App) {
         "ctrl-w          focus console; repeat to return to the previous pane",
         "                opens a collapsed console while focused",
         "arrows / hjkl   move in spatial view",
+        "d               draw groups as nested frames, one more level",
         "esc / backspace fold spatial group",
         "j / k           select tree / scroll panes",
         "/               search all node titles/bodies (case-insensitive)",
@@ -4473,6 +4779,67 @@ mod tests {
             "other edge should be subdued"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn depth_mode_draws_frames_around_members_and_an_arrow_between_groups() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let dir = std::env::temp_dir().join(format!("meshfox-map-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("canvas.canvas.md");
+        std::fs::write(
+            &path,
+            concat!(
+            "<!-- meshfox:canvas -->\n# Map\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+            "## Backend\n<!-- meshfox:node id=\"backend\" type=\"group\" x=0 y=0 -->\n",
+            "### API\n<!-- meshfox:node id=\"api\" x=0 y=0 w=240 h=90 -->\n",
+            "### Store\n<!-- meshfox:node id=\"store\" x=0 y=170 w=240 h=90 -->\n",
+            "## Frontend\n<!-- meshfox:node id=\"frontend\" type=\"group\" x=760 y=0 -->\n",
+            "### UI\n<!-- meshfox:node id=\"ui\" x=0 y=0 w=240 h=90 -->\n",
+            "<!-- meshfox:edge from=\"api\" label=\"HTTP\" -->\n",
+            "### Page\n<!-- meshfox:node id=\"page\" x=0 y=170 w=240 h=90 -->\n",
+        ),
+        )
+        .unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(path, tx, None, None).await.unwrap();
+        app.on_key(crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('d'),
+            crossterm::event::KeyModifiers::NONE,
+        ))
+        .await;
+        assert_eq!(app.map_depth, 1);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal
+            .draw(|f| render_tree(f, Rect::new(0, 0, 80, 24), &mut app))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let rows: Vec<String> = (0..24)
+            .map(|y| {
+                (0..80)
+                    .filter_map(|x| buf.cell((x, y)))
+                    .map(|c| c.symbol())
+                    .collect()
+            })
+            .collect();
+        let screen = rows.join("\n");
+        assert!(screen.contains("depth 1/1"), "{screen}");
+        assert!(screen.contains("┌─ Backend"), "{screen}");
+        assert!(screen.contains("┌─ Frontend"), "{screen}");
+        for card in ["API", "Store", "UI", "Page"] {
+            assert!(screen.contains(card), "{card} missing:\n{screen}");
+        }
+        // The arrow leaves Backend's frame and arrives inside Frontend's.
+        let api = rows.iter().position(|r| r.contains("API")).unwrap();
+        assert!(
+            rows[api..api + 4].iter().any(|r| r.contains('→')),
+            "no arrow across the frames:\n{screen}"
+        );
+        assert!(screen.contains("API → UI: HTTP"), "{screen}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
