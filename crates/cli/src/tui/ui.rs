@@ -719,11 +719,7 @@ fn stamp_count_label(
 
 /// Map-grid cells as absolute screen cells, for those inside the visible
 /// window that starts at `origin`.
-fn screen_cells(
-    cells: &[(usize, usize)],
-    origin: (usize, usize),
-    area: Rect,
-) -> Vec<(u16, u16)> {
+fn screen_cells(cells: &[(usize, usize)], origin: (usize, usize), area: Rect) -> Vec<(u16, u16)> {
     let (ox, oy) = origin;
     cells
         .iter()
@@ -1097,10 +1093,7 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
                 .cloned()
                 .unwrap_or_default();
             if !hiders.is_empty() {
-                arrow_hits.push((
-                    screen_cells(&path, (ox, oy), map_area),
-                    hiders,
-                ));
+                arrow_hits.push((screen_cells(&path, (ox, oy), map_area), hiders));
             }
             for (x, y) in path {
                 arrow_grid[y][x] = grid[y][x];
@@ -1355,7 +1348,11 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
                     pairs.push(key);
                 }
             }
-            if to_selected && from_rep.as_ref().is_none_or(|r| !visible_ids.contains(r.as_str())) {
+            if to_selected
+                && from_rep
+                    .as_ref()
+                    .is_none_or(|r| !visible_ids.contains(r.as_str()))
+            {
                 offscreen.push(format!("← {}", title_of(&edge.from)));
             } else if from_selected && !visible_ids.contains(to_rep.as_str()) {
                 offscreen.push(format!("→ {}", title_of(id)));
@@ -1380,11 +1377,7 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
             .unwrap_or_default();
         if !hiders.is_empty() {
             arrow_hits.push((
-                screen_cells(
-                    &path,
-                    (projection.offset_x, projection.offset_y),
-                    map_area,
-                ),
+                screen_cells(&path, (projection.offset_x, projection.offset_y), map_area),
                 hiders,
             ));
         }
@@ -5025,8 +5018,14 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(screen.contains("Backend") && screen.contains("Frontend"), "{screen}");
-        assert!(!screen.contains("API"), "folded members must stay hidden:\n{screen}");
+        assert!(
+            screen.contains("Backend") && screen.contains("Frontend"),
+            "{screen}"
+        );
+        assert!(
+            !screen.contains("API"),
+            "folded members must stay hidden:\n{screen}"
+        );
         assert!(screen.contains("×2"), "no merged arrow count:\n{screen}");
         assert!(screen.contains('→'), "no arrowhead:\n{screen}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -5037,7 +5036,8 @@ mod tests {
         use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
         use ratatui::{backend::TestBackend, Terminal};
 
-        let dir = std::env::temp_dir().join(format!("meshfox-map-lift-click-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("meshfox-map-lift-click-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("canvas.canvas.md");
         std::fs::write(
@@ -5073,7 +5073,11 @@ mod tests {
         };
         terminal.draw(|f| render(f, &mut app)).unwrap();
         let rows = screen_of(&terminal);
-        assert!(!rows.iter().any(|r| r.contains("API")), "{}", rows.join("\n"));
+        assert!(
+            !rows.iter().any(|r| r.contains("API")),
+            "{}",
+            rows.join("\n")
+        );
         // The arrowhead: on a terminal this narrow it is the only cell of the
         // arrow between the two cards.
         let y = rows.iter().position(|r| r.contains('→')).expect("an arrow");
@@ -5088,7 +5092,11 @@ mod tests {
         assert!(app.expanded.contains("backend") && app.expanded.contains("frontend"));
         terminal.draw(|f| render(f, &mut app)).unwrap();
         let rows = screen_of(&terminal);
-        assert!(rows.iter().any(|r| r.contains("API")), "{}", rows.join("\n"));
+        assert!(
+            rows.iter().any(|r| r.contains("API")),
+            "{}",
+            rows.join("\n")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

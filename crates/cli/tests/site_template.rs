@@ -388,12 +388,29 @@ fn the_nested_groups_example_keeps_its_inner_groups_on_boards_in_both_templates(
     ] {
         let doc = render_with_template(&example, tag, &template);
         let root_card = Selector::parse("#node-root").unwrap();
-        assert!(doc.select(&root_card).next().is_none(), "{tag}: no root card");
+        assert!(
+            doc.select(&root_card).next().is_none(),
+            "{tag}: no root card"
+        );
         let boards = Selector::parse(".group-canvas").unwrap();
-        assert_eq!(doc.select(&boards).count(), 2, "{tag}: Database's and Widgets' boards");
+        assert_eq!(
+            doc.select(&boards).count(),
+            2,
+            "{tag}: Database's and Widgets' boards"
+        );
         let members = Selector::parse(".group-canvas > .node-row.spatial-item").unwrap();
-        assert_eq!(doc.select(&members).count(), 4, "{tag}: two members on each board");
-        for id in ["node-api", "node-schema", "node-migrations", "node-form", "node-ui"] {
+        assert_eq!(
+            doc.select(&members).count(),
+            4,
+            "{tag}: two members on each board"
+        );
+        for id in [
+            "node-api",
+            "node-schema",
+            "node-migrations",
+            "node-form",
+            "node-ui",
+        ] {
             let card = Selector::parse(&format!("#{id}")).unwrap();
             assert_eq!(doc.select(&card).count(), 1, "{tag}: {id} rendered once");
         }
