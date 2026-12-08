@@ -717,6 +717,23 @@ fn stamp_count_label(
     (0..text.len()).map(|i| (x + i, y)).collect()
 }
 
+/// Map-grid cells as absolute screen cells, for those inside the visible
+/// window that starts at `origin`.
+fn screen_cells(
+    cells: &[(usize, usize)],
+    origin: (usize, usize),
+    area: Rect,
+) -> Vec<(u16, u16)> {
+    let (ox, oy) = origin;
+    cells
+        .iter()
+        .filter(|&&(x, y)| {
+            x >= ox && y >= oy && x < ox + area.width as usize && y < oy + area.height as usize
+        })
+        .map(|&(x, y)| (area.x + (x - ox) as u16, area.y + (y - oy) as u16))
+        .collect()
+}
+
 fn draw_map_arrow(
     grid: &mut [Vec<char>],
     from: Rect,
@@ -995,6 +1012,7 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
     };
     let mut pairs: Vec<(String, String)> = Vec::new();
     let mut pair_count: HashMap<(String, String), usize> = HashMap::new();
+    let mut pair_hiders: HashMap<(String, String), Vec<String>> = HashMap::new();
     let mut edge_details = Vec::new();
     let mut incoming = 0;
     let mut outgoing = 0;
@@ -1033,6 +1051,15 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
                 continue;
             }
             let key = (from_rep.clone(), to_rep.clone());
+            for (end, rep) in [(&edge.from, from_rep), (id, to_rep)] {
+                let hiders = pair_hiders.entry(key.clone()).or_default();
+                if end != rep
+                    && spatial::positioned_children(&app.display_canvas, rep)
+                    && !hiders.contains(rep)
+                {
+                    hiders.push(rep.clone());
+                }
+            }
             let seen = pair_count.entry(key.clone()).or_insert(0);
             *seen += 1;
             if *seen == 1 {
@@ -1040,6 +1067,7 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
             }
         }
     }
+    let mut arrow_hits: Vec<(Vec<(u16, u16)>, Vec<String>)> = Vec::new();
     for (from_rep, to_rep) in &pairs {
         {
             let (Some(&from), Some(&to)) = (layout.rects.get(from_rep), layout.rects.get(to_rep))
@@ -1064,6 +1092,16 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
             if count > 1 {
                 path.extend(stamp_count_label(&mut grid, &path, count));
             }
+            let hiders = pair_hiders
+                .get(&(from_rep.clone(), to_rep.clone()))
+                .cloned()
+                .unwrap_or_default();
+            if !hiders.is_empty() {
+                arrow_hits.push((
+                    screen_cells(&path, (ox, oy), map_area),
+                    hiders,
+                ));
+            }
             for (x, y) in path {
                 arrow_grid[y][x] = grid[y][x];
                 if connected {
@@ -1072,6 +1110,8 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
             }
         }
     }
+
+    app.map_arrow_hits = arrow_hits;
 
     #[derive(PartialEq, Clone, Copy)]
     enum Ink {
@@ -1258,6 +1298,7 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
     spatial::subtree_ids(canvas, group_id, &mut ids);
     let mut pairs: Vec<(String, String)> = Vec::new();
     let mut pair_count: HashMap<(String, String), usize> = HashMap::new();
+    let mut pair_hiders: HashMap<(String, String), Vec<String>> = HashMap::new();
     for id in &ids {
         let Some(child) = canvas.node(id) else {
             continue;
@@ -1299,6 +1340,15 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
             }
             if let Some(from_rep) = &from_rep {
                 let key = (from_rep.clone(), to_rep.clone());
+                for (end, rep) in [(&edge.from, from_rep), (id, &to_rep)] {
+                    let hiders = pair_hiders.entry(key.clone()).or_default();
+                    if end != rep
+                        && spatial::positioned_children(canvas, rep)
+                        && !hiders.contains(rep)
+                    {
+                        hiders.push(rep.clone());
+                    }
+                }
                 let seen = pair_count.entry(key.clone()).or_insert(0);
                 *seen += 1;
                 if *seen == 1 {
@@ -1312,6 +1362,7 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
             }
         }
     }
+    let mut arrow_hits: Vec<(Vec<(u16, u16)>, Vec<String>)> = Vec::new();
     for (from_rep, to_rep) in &pairs {
         let (Some(&from), Some(&to)) = (rects.get(from_rep.as_str()), rects.get(to_rep.as_str()))
         else {
@@ -1323,12 +1374,27 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
         if count > 1 {
             path.extend(stamp_count_label(&mut grid, &path, count));
         }
+        let hiders = pair_hiders
+            .get(&(from_rep.clone(), to_rep.clone()))
+            .cloned()
+            .unwrap_or_default();
+        if !hiders.is_empty() {
+            arrow_hits.push((
+                screen_cells(
+                    &path,
+                    (projection.offset_x, projection.offset_y),
+                    map_area,
+                ),
+                hiders,
+            ));
+        }
         if connected {
             for (x, y) in path {
                 selected_grid[y][x] = grid[y][x];
             }
         }
     }
+    app.map_arrow_hits = arrow_hits;
     let lines: Vec<Line> = (0..map_area.height as usize)
         .map(|screen_y| {
             let mut spans = Vec::new();
@@ -1478,6 +1544,7 @@ fn with_ancestors<'a>(
 
 fn render_tree(f: &mut Frame, area: Rect, app: &mut App) {
     app.tree_click_rows.clear();
+    app.map_arrow_hits.clear();
     if app.tree_collapsed {
         // A narrow, borderless handle — no room for a title the way
         // Output's own collapsed strip shows one (that one collapses along
@@ -4962,6 +5029,66 @@ mod tests {
         assert!(!screen.contains("API"), "folded members must stay hidden:\n{screen}");
         assert!(screen.contains("×2"), "no merged arrow count:\n{screen}");
         assert!(screen.contains('→'), "no arrowhead:\n{screen}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn clicking_a_lifted_arrow_opens_the_groups_it_leads_into() {
+        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let dir = std::env::temp_dir().join(format!("meshfox-map-lift-click-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("canvas.canvas.md");
+        std::fs::write(
+            &path,
+            concat!(
+            "<!-- meshfox:canvas -->\n# Map\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+            "## Backend\n<!-- meshfox:node id=\"backend\" type=\"group\" x=0 y=0 -->\n",
+            "### API\n<!-- meshfox:node id=\"api\" x=0 y=0 w=240 h=90 -->\n",
+            "### Store\n<!-- meshfox:node id=\"store\" x=0 y=170 w=240 h=90 -->\n",
+            "## Frontend\n<!-- meshfox:node id=\"frontend\" type=\"group\" x=760 y=0 -->\n",
+            "### UI\n<!-- meshfox:node id=\"ui\" x=0 y=0 w=240 h=90 -->\n",
+            "<!-- meshfox:edge from=\"api\" -->\n",
+            "### Page\n<!-- meshfox:node id=\"page\" x=0 y=170 w=240 h=90 -->\n",
+            "<!-- meshfox:edge from=\"store\" -->\n",
+        ),
+        )
+        .unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(path, tx, None, None).await.unwrap();
+        app.expanded.clear();
+        app.rows = crate::tui::tree::flatten(&app.display_canvas, &app.expanded);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let screen_of = |terminal: &Terminal<TestBackend>| -> Vec<String> {
+            let buf = terminal.backend().buffer();
+            (0..24)
+                .map(|y| {
+                    (0..80)
+                        .filter_map(|x| buf.cell((x, y)))
+                        .map(|c| c.symbol())
+                        .collect()
+                })
+                .collect()
+        };
+        terminal.draw(|f| render(f, &mut app)).unwrap();
+        let rows = screen_of(&terminal);
+        assert!(!rows.iter().any(|r| r.contains("API")), "{}", rows.join("\n"));
+        // The arrowhead: on a terminal this narrow it is the only cell of the
+        // arrow between the two cards.
+        let y = rows.iter().position(|r| r.contains('→')).expect("an arrow");
+        let x = rows[y].chars().position(|c| c == '→').unwrap();
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x as u16,
+            row: y as u16,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.on_mouse(click).await;
+        assert!(app.expanded.contains("backend") && app.expanded.contains("frontend"));
+        terminal.draw(|f| render(f, &mut app)).unwrap();
+        let rows = screen_of(&terminal);
+        assert!(rows.iter().any(|r| r.contains("API")), "{}", rows.join("\n"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -39,6 +39,7 @@ mod mouse_form;
 mod mouse_horizontal_scroll;
 mod mouse_modals;
 mod mouse_output_pane;
+mod nested_map;
 mod mouse_resize;
 mod mouse_run_buttons;
 mod open_file;

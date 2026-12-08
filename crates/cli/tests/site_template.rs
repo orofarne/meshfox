@@ -369,3 +369,33 @@ fn the_archive_template_also_drops_the_card_of_a_group_root() {
     let rows = Selector::parse(".board-root > .group-canvas > .node-row.spatial-item").unwrap();
     assert_eq!(doc.select(&rows).count(), 2);
 }
+
+/// The shipped nested-groups example, through both bundled templates: no
+/// card around the board, and the two inner groups (Database, Widgets) keep
+/// their members on boards of their own at their authored positions. (The
+/// outer groups have no stored size, so a static page lays their members out
+/// as a flow, not on a board.)
+#[test]
+fn the_nested_groups_example_keeps_its_inner_groups_on_boards_in_both_templates() {
+    let example = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/nested-groups.canvas.md"),
+    )
+    .unwrap();
+    let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site-template-archive");
+    for (tag, template) in [
+        ("nested-default", site_template_dir()),
+        ("nested-archive", archive),
+    ] {
+        let doc = render_with_template(&example, tag, &template);
+        let root_card = Selector::parse("#node-root").unwrap();
+        assert!(doc.select(&root_card).next().is_none(), "{tag}: no root card");
+        let boards = Selector::parse(".group-canvas").unwrap();
+        assert_eq!(doc.select(&boards).count(), 2, "{tag}: Database's and Widgets' boards");
+        let members = Selector::parse(".group-canvas > .node-row.spatial-item").unwrap();
+        assert_eq!(doc.select(&members).count(), 4, "{tag}: two members on each board");
+        for id in ["node-api", "node-schema", "node-migrations", "node-form", "node-ui"] {
+            let card = Selector::parse(&format!("#{id}")).unwrap();
+            assert_eq!(doc.select(&card).count(), 1, "{tag}: {id} rendered once");
+        }
+    }
+}

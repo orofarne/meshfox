@@ -685,6 +685,9 @@ pub struct App {
     /// Last visible origin for each positioned sibling set. Navigation only
     /// pans when the selected card would otherwise leave that window.
     pub(super) spatial_viewports: HashMap<String, spatial::Viewport>,
+    /// Screen cells of every arrow on the map that ends at a folded group's
+    /// card, with the groups a click on it opens. Rebuilt on every draw.
+    pub(super) map_arrow_hits: Vec<(Vec<(u16, u16)>, Vec<String>)>,
     /// Whether a positioned sibling set shows every extra edge or only edges of
     /// the selected node. The latter is the readable default.
     pub show_all_map_edges: bool,
@@ -1532,6 +1535,7 @@ impl App {
             tree_width_pct: ui::DEFAULT_TREE_WIDTH_PCT,
             spatial_width_pct: None,
             spatial_viewports: HashMap::new(),
+            map_arrow_hits: Vec::new(),
             show_all_map_edges: true,
             tree_collapsed: false,
             auto_expanded_pane: None,
@@ -3657,6 +3661,8 @@ impl App {
                                 if is_double_click {
                                     self.trigger_run(true).await;
                                 }
+                            } else {
+                                self.open_groups_behind_arrow_at(mouse.column, mouse.row);
                             }
                         } else if let Some((rect, clicked)) = self
                             .tree_click_rows
@@ -4999,6 +5005,30 @@ impl App {
     /// `d`: open every group on the map into a frame, or, when they all are
     /// open already, fold them all. Opening is the same expansion `Enter`
     /// does one group at a time, so each card on the map is a real row.
+    /// A click on a lifted arrow (one that ends at a folded group's card)
+    /// opens the groups hiding its real ends. A cell next to the arrow counts,
+    /// since a one-cell line is easy to miss.
+    fn open_groups_behind_arrow_at(&mut self, col: u16, row: u16) {
+        let near = |&(x, y): &(u16, u16)| x.abs_diff(col) + y.abs_diff(row) <= 1;
+        let exact = |c: &(u16, u16)| *c == (col, row);
+        let hit = self
+            .map_arrow_hits
+            .iter()
+            .find(|(cells, _)| cells.iter().any(exact))
+            .or_else(|| {
+                self.map_arrow_hits
+                    .iter()
+                    .find(|(cells, _)| cells.iter().any(near))
+            });
+        let Some((_, groups)) = hit.cloned() else {
+            return;
+        };
+        let selected = self.rows[self.selected].node_id.clone();
+        self.expanded.extend(groups);
+        self.rebuild_rows();
+        self.jump_to_node(&selected);
+    }
+
     fn toggle_all_map_groups(&mut self) {
         let Some(base) = spatial::active_spatial_parent(self) else {
             return;

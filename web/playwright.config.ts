@@ -192,6 +192,8 @@ const QUICK_RUN_PORT = 4600;
 // of which has a child of its own) and port.
 const EDGE_ROUTING_PORT = 4601;
 const GROUP_EDGE_ROUTING_PORT = 4629;
+// lifted-edges.spec.ts: arrows into folded groups, its own fixture and port.
+const LIFTED_EDGES_PORT = 4660;
 // Thirteenth server + port for vars-form.spec.ts — same reasoning again,
 // its own fixture (vars-form.canvas.md, a `choices_var` chain reaching a
 // `from=`-computed variable) and port.
@@ -465,6 +467,11 @@ export default defineConfig({
       use: { ...device, viewport: VIEWPORT, baseURL: `http://127.0.0.1:${EDGE_ROUTING_PORT}` },
     },
     {
+      name: `${browser}-lifted-edges`,
+      testMatch: /(^|\/)lifted-edges\.spec\.ts$/,
+      use: { ...device, viewport: VIEWPORT, baseURL: `http://127.0.0.1:${LIFTED_EDGES_PORT}` },
+    },
+    {
       name: `${browser}-group-edge-routing`,
       testMatch: /(^|\/)group-edge-routing\.spec\.ts$/,
       use: { ...device, viewport: VIEWPORT, baseURL: `http://127.0.0.1:${GROUP_EDGE_ROUTING_PORT}` },
@@ -598,6 +605,12 @@ export default defineConfig({
     },
   ]),
   webServer: [
+    {
+      command: `${MESHFOX_VIEW} ${FIXTURES_DIR}/lifted-edges.canvas.md --port ${LIFTED_EDGES_PORT} --no-open --no-auto-exit`,
+      url: `http://127.0.0.1:${LIFTED_EDGES_PORT}/api/canvas`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
     {
       command: `${MESHFOX_VIEW} ${FIXTURES_DIR}/group-edge-routing.canvas.md --port ${GROUP_EDGE_ROUTING_PORT} --no-open --no-auto-exit`,
       url: `http://127.0.0.1:${GROUP_EDGE_ROUTING_PORT}/api/canvas`,
