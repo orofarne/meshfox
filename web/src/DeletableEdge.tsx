@@ -457,7 +457,16 @@ export function DeletableEdge({
             data-edge-id={id}
             style={{ left: labelPoint.x, top: labelPoint.y }}
             title={edgeData?.liftedTitle ?? (canOpen ? "Drag label along arrow" : undefined)}
-            onClick={edgeData?.onLiftedOpen}
+            {...(edgeData?.onLiftedOpen ? {
+              role: "button", tabIndex: 0,
+              onClick: edgeData.onLiftedOpen,
+              onKeyDown: (event: React.KeyboardEvent) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  edgeData.onLiftedOpen?.();
+                }
+              },
+            } : {})}
             onPointerDown={dragLabel}>
             {edgeData!.label}
             {edgeData!.tags?.map((t) => (
