@@ -2795,6 +2795,8 @@ export default function App() {
           // grows to fit whatever members do" model `layoutGroups` gives it.
           ...(groupParent ? { parentId: groupParent.id } : {}),
           position: { x, y },
+          // A board's origin is fixed at (0,0): only its members move.
+          ...(isGroup && !n.parent ? { draggable: false } : {}),
           width,
           height,
           // Groups are draggable like everything else (deferring to the
@@ -2825,6 +2827,7 @@ export default function App() {
             nodeType: n.type ?? "text",
             suggested,
             groupAnchored: isGroup && n.x !== undefined && n.y !== undefined,
+            board: isGroup && !n.parent,
             maxHeight,
             fixedSize,
             fixedHeight,
@@ -4063,10 +4066,22 @@ export default function App() {
     [nodes, liveTtySessions],
   );
 
+  // A group root has no card, so its title (the document's name) goes in the
+  // toolbar instead; an ordinary root shows it on its own card.
+  const boardTitle = useMemo(() => {
+    const root = canvas ? findRoot(canvas) : undefined;
+    return root?.type === "group" ? root.title : undefined;
+  }, [canvas]);
+
   const toolbar = useMemo(
     () => (
       <div className="toolbar">
         <strong>meshfox</strong>
+        {boardTitle && (
+          <span className="toolbar-board-title" title={boardTitle}>
+            {boardTitle}
+          </span>
+        )}
         {editMode && (
           <>
             <button
@@ -4213,6 +4228,7 @@ export default function App() {
       </div>
     ),
     [
+      boardTitle,
       editMode,
       sourceMode,
       documentMode,

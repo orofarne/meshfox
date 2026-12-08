@@ -318,6 +318,10 @@ export interface MeshNodeData {
    * never `suggested` (its size is always derived), so the "authored" corner
    * marker needs its own flag for groups: only the anchor counts. */
   groupAnchored?: boolean;
+  /** The document's root is a `group`: a free board whose members are just
+   * placed on the canvas. Its frame (title, "+", properties) is drawn only
+   * while editing; otherwise the node is never drawn. */
+  board?: boolean;
   /** A depth-≥2 auto-placed node's content-driven height is capped here
    * (see `autolayout.ts`) — applied directly to this component's own root
    * element (not the surrounding React Flow node wrapper `App.tsx` sizes):
@@ -3447,6 +3451,7 @@ export function MeshNode({ id, data, selected }: NodeProps & { data: MeshNodeDat
       data-type={data.nodeType}
       data-suggested={data.suggested}
       data-anchored={data.groupAnchored ?? false}
+      data-board={(data.board ?? false) && !data.editMode}
       data-folded={data.folded}
       data-focused={data.focused ?? false}
       style={{

@@ -148,6 +148,23 @@ export function computeAutoLayout({
   const rootSize = sizeFor(root, 0);
   boxes.set(root.id, { x: 0, y: 0, ...rootSize });
 
+  // A group root is a free board: its anchor is the origin and its members'
+  // x/y are plain canvas coordinates; auto-placed members stack in one
+  // column from that origin. Its frame (padding and title row, like any
+  // group's) is only drawn while editing, so the layout never depends on
+  // the mode.
+  if (root.type === "group") {
+    const origin = { x: root.x ?? 0, y: root.y ?? 0 };
+    boxes.set(root.id, { x: origin.x, y: origin.y, ...rootSize });
+    let cursor = origin.y;
+    directChildren(view, root.id).forEach((section, i) => {
+      if (i > 0) cursor += V_GAP;
+      cursor += placeRightward(view, section, origin.x, cursor, 1, origin, sizeFor, boxes, folded);
+    });
+    layoutGroupBox(view, root, boxes);
+    return boxes;
+  }
+
   let yCursor = rootSize.height;
   for (const section of directChildren(view, root.id)) {
     yCursor += V_GAP;
@@ -156,10 +173,6 @@ export function computeAutoLayout({
     yCursor += placeRightward(view, section, ROOT_CHILD_INDENT, yCursor, 1, null, sizeFor, boxes, folded);
   }
 
-  // `placeRightward` resolves group frames as it unwinds so each caller can
-  // reserve the frame's actual height before placing the next sibling. The
-  // root is normally a text node; handle a group root as well.
-  if (root.type === "group") layoutGroupBox(view, root, boxes);
   return boxes;
 }
 

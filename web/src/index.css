@@ -243,6 +243,21 @@ a {
   white-space: nowrap;
 }
 
+/* The title of a board (group root), after the brand; long ones are cut so
+ * they never push the buttons off a narrow bar. */
+.toolbar > .toolbar-board-title {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.75;
+}
+
+.toolbar > .toolbar-board-title::before {
+  content: "· ";
+}
+
 .toolbar .error {
   color: #d33;
   font-size: 0.85rem;
@@ -1276,6 +1291,12 @@ button > .mesh-node-running-spinner {
    * Re-enabled on the title bar below so the group itself stays selectable/
    * draggable by grabbing its title. */
   pointer-events: none;
+}
+
+/* A group root is a free board: its members sit directly on the canvas, so
+ * the node that wraps them is never drawn (and, hidden, never hit-tested). */
+.mesh-node[data-board="true"] {
+  visibility: hidden;
 }
 
 .mesh-node[data-type="group"] .mesh-node-title {

@@ -35,3 +35,21 @@ test("short content, explicit height and folded nodes keep their own height", ()
   assert.equal(folded.height, FOLDED_HEIGHT);
   assert.equal(folded.maxHeight, undefined);
 });
+
+test("a group root is a free board: anchored at the origin, one column", () => {
+  const board = { nodes: [
+    { id: "root", title: "Board", level: 1, type: "group" },
+    { id: "a", title: "A", level: 2, parent: "root" },
+    { id: "b", title: "B", level: 2, parent: "root" },
+    { id: "c", title: "C", level: 2, parent: "root", x: 500, y: 300 },
+  ] };
+  const boxes = computeAutoLayout({ canvas: board, viewportWidth: 1000, viewportHeight: 800,
+    measuredHeight: () => 100 });
+  const a = boxes.get("a"), b = boxes.get("b"), c = boxes.get("c"), root = boxes.get("root");
+  assert.deepEqual([a.x, a.y], [0, 0], "members start at the origin, not inside a padded frame");
+  assert.deepEqual([b.x, b.y], [0, a.height + 25]);
+  assert.deepEqual([c.x, c.y], [500, 300], "authored x/y are plain canvas coordinates");
+  assert.equal([root.anchorX, root.anchorY].join(), "0,0");
+  assert.ok(root.x < 0 && root.y < 0, "the frame wraps the members with padding and a title row");
+  assert.ok(root.x + root.width > c.x + c.width && root.y + root.height > c.y + c.height);
+});
