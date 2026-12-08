@@ -2,6 +2,15 @@
    instead live inside its own board, using authored coordinates relative to
    that group. The row is the positioned object; the paper remains in flow. #}
 {% macro node(n, spatial) -%}
+{% if n.depth == 0 and n.node_type == "group" -%}
+{#- A group root is a free board: no paper of its own around the document
+    (its title is already the page header), just its members — on the cork
+    directly, at their authored coordinates when all of them have one. -#}
+<div class="node-row board-root">
+  {% if n.spatial_children %}<div class="group-canvas board-canvas">{% for child in n.children %}{{ self::node(n=child, spatial=true) }}{% endfor %}</div>
+  {% elif n.children %}<div class="node-children" data-parent-depth="0">{% for child in n.children %}{{ self::node(n=child, spatial=false) }}{% endfor %}</div>{% endif %}
+</div>
+{% else -%}
 <div class="node-row{% if spatial and n.authored_position %} spatial-item{% elif n.position and n.depth > 0 %} authored-item{% endif %}"
      {% if spatial and n.authored_position %}style="left:{{ n.authored_position.x }}px; top:{{ n.authored_position.y }}px;"
      {% elif n.position and n.depth > 0 %}style="left:{{ n.position.x }}px; top:{{ n.position.y }}px;"{% endif %}>
@@ -32,4 +41,5 @@
   <div class="node-children{% if n.depth == 0 %} root-children{% endif %}" data-parent-depth="{{ n.depth }}">{% for child in n.children %}{{ self::node(n=child, spatial=false) }}{% endfor %}</div>
   {% endif %}
 </div>
+{% endif -%}
 {%- endmacro node %}

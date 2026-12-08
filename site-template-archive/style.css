@@ -94,6 +94,8 @@ summary.node-title:focus-visible { outline:none; }
 .group-sheet .node-title { color:#5e3e31; text-transform:uppercase; letter-spacing:.08em; font-size:.9rem; }
 .node.group-sheet.spatial-group { width:max-content; max-width:none; min-width:420px; padding:.9rem; }
 .group-canvas { position:relative; min-width:360px; min-height:180px; background-color:#3b3029; background-image:radial-gradient(#b4956d3d 1px,transparent 1px); background-size:6px 6px; border:4px solid #80664d; box-shadow:inset 0 3px 12px #0009; }
+/* A group root's board sits straight on the cork: no frame of its own. */
+.group-canvas.board-canvas { background:none; border:0; box-shadow:none; min-width:0; min-height:0; }
 .group-canvas > .node-row.spatial-item { position:absolute; margin:0; display:block; }
 .group-canvas > .node-row.spatial-item > .node { transform:none; max-width:none; overflow:visible; }
 /* Straight threads sit behind the paper; labels stay above it. */

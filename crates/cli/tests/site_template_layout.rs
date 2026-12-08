@@ -867,3 +867,144 @@ await browser.close();
     let _ = std::fs::remove_dir_all(&out_dir);
     let _ = std::fs::remove_dir_all(canvas_path.parent().unwrap());
 }
+
+/// Regression: a group whose members all have an authored box used to place
+/// them with `position: absolute` against the nearest positioned ancestor
+/// (a `.node-row`, not the page), so they landed far from their coordinates,
+/// and nothing gave the page the height to hold them — the cards were
+/// clipped by the footer. They now sit on the group's own board.
+const POSITIONED_GROUP_CANVAS: &str = concat!(
+    "<!-- meshfox:canvas -->\n",
+    "# Root\n",
+    "<!-- meshfox:node id=\"root\" -->\n",
+    "<!-- meshfox:option name=\"unfold\" -->\n",
+    "\n",
+    "## Frame\n",
+    "<!-- meshfox:node id=\"frame\" type=\"group\" x=0 y=0 -->\n",
+    "\n",
+    "### One\n",
+    "<!-- meshfox:node id=\"one\" x=40 y=40 w=300 h=120 -->\n",
+    "\n",
+    "first\n",
+    "\n",
+    "### Two\n",
+    "<!-- meshfox:node id=\"two\" x=420 y=100 w=300 h=120 -->\n",
+    "\n",
+    "second\n",
+);
+
+#[test]
+fn a_positioned_groups_members_sit_at_their_coordinates_on_its_board_and_are_not_clipped() {
+    if playwright_core_entry().is_none() {
+        eprintln!(
+            "skipping: web/node_modules isn't installed locally (run `cd web && npm install` once to enable this test)"
+        );
+        return;
+    }
+
+    let kv = build_and_inspect(
+        "group-board",
+        POSITIONED_GROUP_CANVAS,
+        r#"(() => {
+          const r = id => document.getElementById(id).getBoundingClientRect();
+          const board = document.querySelector(".group-canvas").getBoundingClientRect();
+          const wrap = document.querySelector(".canvas-wrap").getBoundingClientRect();
+          const footer = document.querySelector("footer, .site-footer")?.getBoundingClientRect();
+          return {
+            oneDx: r("node-one").left - board.left,
+            oneDy: r("node-one").top - board.top,
+            twoDx: r("node-two").left - board.left,
+            twoDy: r("node-two").top - board.top,
+            twoBottom: r("node-two").bottom,
+            boardBottom: board.bottom,
+            wrapBottom: wrap.bottom,
+            footerTop: footer ? footer.top : -1,
+          };
+        })()"#,
+    );
+    let get = |k: &str| -> f64 {
+        kv.get(k)
+            .unwrap_or_else(|| panic!("missing {k}"))
+            .parse()
+            .unwrap()
+    };
+
+    // Each member at its own authored offset from the board's corner (the
+    // group's own x/y is not added in).
+    assert!((get("oneDx") - 40.0).abs() < 1.5, "oneDx={}", get("oneDx"));
+    assert!((get("oneDy") - 40.0).abs() < 1.5, "oneDy={}", get("oneDy"));
+    assert!((get("twoDx") - 420.0).abs() < 1.5, "twoDx={}", get("twoDx"));
+    assert!((get("twoDy") - 100.0).abs() < 1.5, "twoDy={}", get("twoDy"));
+
+    // The page is tall enough to hold the lowest card: it is not cut off by
+    // the scroll container, and does not run into the footer below it.
+    assert!(
+        get("twoBottom") <= get("boardBottom") + 1.5,
+        "the board must be tall enough for its members"
+    );
+    assert!(
+        get("twoBottom") <= get("wrapBottom") + 1.5,
+        "the lowest card must not be clipped by the page: card bottom={} page bottom={}",
+        get("twoBottom"),
+        get("wrapBottom")
+    );
+    if get("footerTop") >= 0.0 {
+        assert!(
+            get("twoBottom") <= get("footerTop") + 1.5,
+            "card overlaps the footer"
+        );
+    }
+}
+
+#[test]
+fn a_group_roots_members_sit_at_their_coordinates_from_the_pages_origin() {
+    if playwright_core_entry().is_none() {
+        eprintln!(
+            "skipping: web/node_modules isn't installed locally (run `cd web && npm install` once to enable this test)"
+        );
+        return;
+    }
+
+    let kv = build_and_inspect(
+        "board-root",
+        concat!(
+            "<!-- meshfox:canvas -->\n",
+            "# Board\n",
+            "<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+            "\n",
+            "## One\n",
+            "<!-- meshfox:node id=\"one\" x=40 y=40 w=300 h=120 -->\n",
+            "\n",
+            "first\n",
+            "\n",
+            "## Two\n",
+            "<!-- meshfox:node id=\"two\" x=420 y=100 w=300 h=120 -->\n",
+            "\n",
+            "second\n",
+        ),
+        r#"(() => {
+          const tree = document.querySelector(".tree").getBoundingClientRect();
+          const r = id => document.getElementById(id).getBoundingClientRect();
+          return {
+            hasRootCard: document.getElementById("node-root") !== null,
+            oneDx: r("node-one").left - tree.left,
+            oneDy: r("node-one").top - tree.top,
+            twoDx: r("node-two").left - tree.left,
+            twoDy: r("node-two").top - tree.top,
+          };
+        })()"#,
+    );
+    let get = |k: &str| -> f64 {
+        kv.get(k)
+            .unwrap_or_else(|| panic!("missing {k}"))
+            .parse()
+            .unwrap()
+    };
+    assert_eq!(kv.get("hasRootCard").map(String::as_str), Some("false"));
+    // The root's anchor is the page's origin, so these are the plain
+    // authored coordinates.
+    assert!((get("oneDx") - 40.0).abs() < 1.5, "oneDx={}", get("oneDx"));
+    assert!((get("oneDy") - 40.0).abs() < 1.5, "oneDy={}", get("oneDy"));
+    assert!((get("twoDx") - 420.0).abs() < 1.5, "twoDx={}", get("twoDx"));
+    assert!((get("twoDy") - 100.0).abs() < 1.5, "twoDy={}", get("twoDy"));
+}

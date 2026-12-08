@@ -394,7 +394,34 @@ a {
    with no `open` attribute at all, but per `NodeView::foldable`'s own
    invariant it never has a `.node-children` sibling to hide either, so
    this selector simply never matches one. */
-.node-row > .node:not([open]) ~ .node-children {
+.node-row > .node:not([open]) ~ .node-children,
+.node-row > .node:not([open]) ~ .group-canvas {
+  display: none;
+}
+
+/* A spatial group's board (see `_macros.html.tera`'s `board`): its members sit
+   at their authored coordinates relative to it, so it is the one positioned
+   box they anchor to. Each member row is an absolutely placed block, and the
+   board's own size (set inline) is what gives the page its scroll height. */
+.group-canvas {
+  position: relative;
+  flex: none;
+  border: 1px dashed color-mix(in srgb, var(--accent-default) 32%, transparent);
+}
+.group-canvas > .node-row.spatial-item {
+  position: absolute;
+  display: block;
+  margin: 0;
+}
+
+/* A group root is a free board with no card of its own: nothing for a
+   structural connector to hang from, so its members draw none, and the board
+   itself needs no frame. */
+.board-root > .group-canvas {
+  border: 0;
+}
+.board-root > .node-children > .node-row::before,
+.board-root > .node-children > .node-row::after {
   display: none;
 }
 

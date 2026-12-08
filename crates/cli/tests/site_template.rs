@@ -55,6 +55,10 @@ fn site_template_dir() -> PathBuf {
 }
 
 fn render(canvas_md: &str, tag: &str) -> Html {
+    render_with_template(canvas_md, tag, &site_template_dir())
+}
+
+fn render_with_template(canvas_md: &str, tag: &str, template: &Path) -> Html {
     let canvas_path = unique_dir(&format!("canvas-{tag}")).join("doc.canvas.md");
     write_file(&canvas_path, canvas_md);
     let out_dir = unique_dir(&format!("out-{tag}"));
@@ -63,7 +67,7 @@ fn render(canvas_md: &str, tag: &str) -> Html {
         .arg("static")
         .arg(&canvas_path)
         .arg("--template")
-        .arg(site_template_dir())
+        .arg(template)
         .arg("--out")
         .arg(&out_dir)
         .status()
@@ -232,4 +236,136 @@ fn shallow_and_deep_width_tier_classes_match_depth() {
     assert!(class_of(&doc, "sibling").contains("shallow"));
     assert!(class_of(&doc, "section").contains("deep"));
     assert!(class_of(&doc, "leaf").contains("deep"));
+}
+
+/// A group whose members all have an authored box. They are laid out on the
+/// group's own board, at coordinates relative to the group — not as
+/// absolutely-positioned cards inside the flowing tree, where the offset was
+/// measured from whatever positioned `.node-row` happened to be nearest, and
+/// the page's own height never grew to hold them (the cards ended up clipped
+/// by the footer).
+const POSITIONED_GROUP_CANVAS: &str = concat!(
+    "<!-- meshfox:canvas -->\n",
+    "# Root\n",
+    "<!-- meshfox:node id=\"root\" -->\n",
+    "<!-- meshfox:option name=\"unfold\" -->\n",
+    "\n",
+    "## Frame\n",
+    "<!-- meshfox:node id=\"frame\" type=\"group\" x=500 y=500 -->\n",
+    "\n",
+    "### One\n",
+    "<!-- meshfox:node id=\"one\" x=40 y=30 w=300 h=120 -->\n",
+    "\n",
+    "first\n",
+    "\n",
+    "### Two\n",
+    "<!-- meshfox:node id=\"two\" x=420 y=100 w=300 h=120 -->\n",
+    "\n",
+    "second\n",
+);
+
+#[test]
+fn a_positioned_groups_members_live_on_its_own_board_at_group_relative_coordinates() {
+    let doc = render(POSITIONED_GROUP_CANVAS, "group-board");
+
+    let board_sel = Selector::parse(".node-row > .group-canvas").unwrap();
+    let boards: Vec<_> = doc.select(&board_sel).collect();
+    assert_eq!(boards.len(), 1, "one board, for the one spatial group");
+    let board = boards[0];
+    // Sized to hold every member: 420 + 300 wide, 100 + 120 tall.
+    let style = board.value().attr("style").unwrap();
+    assert!(style.contains("width: 720px"), "{style}");
+    assert!(style.contains("height: 220px"), "{style}");
+
+    let rows_sel = Selector::parse(":scope > .node-row.spatial-item").unwrap();
+    let rows: Vec<_> = board.select(&rows_sel).collect();
+    assert_eq!(rows.len(), 2);
+    // The authored x/y of the group's members, not the group's own 500/500
+    // added in: the board is the origin they are relative to.
+    assert_eq!(
+        rows[0].value().attr("style"),
+        Some("left: 40px; top: 30px;")
+    );
+    assert_eq!(
+        rows[1].value().attr("style"),
+        Some("left: 420px; top: 100px;")
+    );
+
+    // No member is absolutely positioned against the page's own origin.
+    let card_sel = Selector::parse(".node-row > .group-canvas .node").unwrap();
+    for card in doc.select(&card_sel) {
+        let style = card.value().attr("style").unwrap_or("");
+        assert!(!style.contains("position: absolute"), "{style}");
+        assert!(style.contains("width: 300px"), "{style}");
+    }
+}
+
+/// A `group` root is a free board: no card of its own around the document
+/// (its title is already the page header), just its members.
+const BOARD_ROOT_CANVAS: &str = concat!(
+    "<!-- meshfox:canvas -->\n",
+    "# Board\n",
+    "<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+    "\n",
+    "## One\n",
+    "<!-- meshfox:node id=\"one\" x=40 y=40 w=300 h=120 -->\n",
+    "\n",
+    "first\n",
+    "\n",
+    "## Two\n",
+    "<!-- meshfox:node id=\"two\" x=420 y=100 w=300 h=120 -->\n",
+    "\n",
+    "second\n",
+);
+
+#[test]
+fn a_group_root_has_no_card_and_its_members_sit_straight_on_the_board() {
+    let doc = render(BOARD_ROOT_CANVAS, "board-root");
+
+    let root_card = Selector::parse("#node-root").unwrap();
+    assert!(doc.select(&root_card).next().is_none(), "no root card");
+    let rows = Selector::parse(".board-root > .group-canvas > .node-row.spatial-item").unwrap();
+    assert_eq!(doc.select(&rows).count(), 2);
+    let connectors = Selector::parse(".root-children").unwrap();
+    assert!(doc.select(&connectors).next().is_none());
+}
+
+#[test]
+fn a_group_root_without_positions_stacks_its_members_without_a_card_or_connectors() {
+    let doc = render(
+        concat!(
+            "<!-- meshfox:canvas -->\n",
+            "# Board\n",
+            "<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+            "\n",
+            "## One\n",
+            "<!-- meshfox:node id=\"one\" -->\n",
+            "\n",
+            "first\n",
+            "\n",
+            "## Two\n",
+            "<!-- meshfox:node id=\"two\" -->\n",
+            "\n",
+            "second\n",
+        ),
+        "board-root-flow",
+    );
+    let root_card = Selector::parse("#node-root").unwrap();
+    assert!(doc.select(&root_card).next().is_none());
+    let cards = Selector::parse(".board-root > .node-children > .node-row > .node").unwrap();
+    let ids: Vec<_> = doc
+        .select(&cards)
+        .map(|n| n.value().attr("id").unwrap().to_string())
+        .collect();
+    assert_eq!(ids, vec!["node-one", "node-two"]);
+}
+
+#[test]
+fn the_archive_template_also_drops_the_card_of_a_group_root() {
+    let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site-template-archive");
+    let doc = render_with_template(BOARD_ROOT_CANVAS, "board-root-archive", &template);
+    let root_card = Selector::parse("#node-root").unwrap();
+    assert!(doc.select(&root_card).next().is_none(), "no root card");
+    let rows = Selector::parse(".board-root > .group-canvas > .node-row.spatial-item").unwrap();
+    assert_eq!(doc.select(&rows).count(), 2);
 }

@@ -105,7 +105,7 @@ test them with `is defined` or `{% if %}`.
 | `title` | string | The node title, plain text. |
 | `level` | integer | The Markdown heading level the node was written at. It can differ from `depth`. |
 | `depth` | integer | Real depth in the tree; the root is `0`. |
-| `node_type` | string | `"text"`, `"file"`, `"link"` or `"group"`. (`"include"` only appears for a canvas that was never resolved, which `meshfox static` always does first.) |
+| `node_type` | string | `"text"`, `"file"`, `"link"` or `"group"`. (`"include"` only appears for a canvas that was never resolved, which `meshfox static` always does first.) A root (`depth` 0) of type `group` is a free board: the page header already shows its title, so the shipped templates draw no card for it, only its members. |
 | `position` | `Position`, optional | Present only when the node has all of `x`, `y`, `width` and `height` authored. Render at exactly these pixels; a node without it is plain flowed HTML and the browser sizes it. `x`/`y` are absolute: for a member of a `group` they are its group-relative coordinates resolved against the group's. Absent when a group above the node has no position of its own to resolve against. |
 | `authored_position` | `Position`, optional | The same four values exactly as written on the node, before a group's relative positions are resolved. A group can lay its children out on its own local board with these. |
 | `spatial_children` | boolean | Every direct child has an authored box, so the template may draw them on a coordinate board inside this node. |
