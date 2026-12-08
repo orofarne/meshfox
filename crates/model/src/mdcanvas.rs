@@ -466,7 +466,19 @@ pub fn parse(markdown: &str) -> Result<Canvas, ParseError> {
             .to_string();
         let (target, caption) = match node_type {
             NodeType::Group => {
-                if !body.is_empty() {
+                // A group root (a free board) is still the document's root, the
+                // node a `meshfox:option` and the document's variables are
+                // declared in; those declarations are bookkeeping, not
+                // content, so they do not count as a body.
+                let content = body
+                    .lines()
+                    .filter(|line| {
+                        crate::options::parse_option_comment(line).is_none()
+                            && crate::attrs::parse_var_comment(line).is_none()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !content.trim().is_empty() {
                     return Err(ParseError::GroupHasBody(id.clone()));
                 }
                 (None, None)
@@ -4628,6 +4640,33 @@ Reused from Tests as well.
         assert_eq!(
             parse(doc).unwrap_err(),
             ParseError::InvalidLinkBody("diagram".to_string(), "file")
+        );
+    }
+
+    #[test]
+    fn a_group_may_declare_a_variable_but_still_has_no_body() {
+        let ok = "# Board\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n<!-- meshfox:var name=\"NAME\" default=\"world\" -->\n\n## A\n<!-- meshfox:node id=\"a\" -->\n\nbody\n";
+        let c = parse(ok).unwrap();
+        assert!(c.node("root").unwrap().text.contains("meshfox:var"));
+        let bad = "# Board\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n<!-- meshfox:var name=\"NAME\" default=\"world\" -->\n\nprose\n";
+        assert_eq!(
+            parse(bad).unwrap_err(),
+            ParseError::GroupHasBody("root".to_string())
+        );
+    }
+
+    #[test]
+    fn a_group_root_may_declare_an_option_but_still_has_no_body() {
+        let ok = "# Board\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n<!-- meshfox:option name=\"unfold\" -->\n\n## A\n<!-- meshfox:node id=\"a\" -->\n\nbody\n";
+        let c = parse(ok).unwrap();
+        assert_eq!(
+            crate::options::declared_options(&c).unwrap(),
+            vec!["unfold".to_string()]
+        );
+        let bad = "# Board\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n<!-- meshfox:option name=\"unfold\" -->\n\nprose\n";
+        assert_eq!(
+            parse(bad).unwrap_err(),
+            ParseError::GroupHasBody("root".to_string())
         );
     }
 

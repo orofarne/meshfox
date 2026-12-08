@@ -679,7 +679,8 @@ impl Canvas {
     /// node that isn't nested under a group at all.
     ///
     /// `None` if `id` itself has no stored `x`/`y`, or any `group` ancestor
-    /// in the chain has no anchor of its own (never dragged) — an
+    /// in the chain has no anchor of its own (never dragged; a root group is
+    /// the exception, see `group_anchor`) — an
     /// intentional "no heuristic" answer: `layout`/the web client's own
     /// auto-layout supply their own synthetic fallback for this case,
     /// `staticgen` treats `None` as "not really positioned" (flows via
@@ -693,11 +694,24 @@ impl Canvas {
             if parent.node_type != NodeType::Group {
                 break;
             }
-            x += parent.x?;
-            y += parent.y?;
+            let (px, py) = Self::group_anchor(parent)?;
+            x += px;
+            y += py;
             current = parent.parent.as_deref();
         }
         Some((x, y))
+    }
+
+    /// A group's own anchor. A group that is the document's root is a free
+    /// board with no frame of its own: its anchor is the origin, authored
+    /// or not, so its members' `x`/`y` are plain canvas coordinates. Any
+    /// other group without an anchor has none to give (`None`).
+    fn group_anchor(group: &Node) -> Option<(f64, f64)> {
+        if group.parent.is_none() {
+            Some((group.x.unwrap_or(0.0), group.y.unwrap_or(0.0)))
+        } else {
+            Some((group.x?, group.y?))
+        }
     }
 
     /// Inverse of `resolve_absolute_position`: converts an absolute
@@ -717,8 +731,9 @@ impl Canvas {
             if parent.node_type != NodeType::Group {
                 break;
             }
-            x -= parent.x?;
-            y -= parent.y?;
+            let (px, py) = Self::group_anchor(parent)?;
+            x -= px;
+            y -= py;
             current = parent.parent.as_deref();
         }
         Some((x, y))
@@ -781,6 +796,24 @@ mod tests {
         let doc = "# Root\n\n## Frame\n<!-- meshfox:node type=\"group\" -->\n\n### Member\n<!-- meshfox:node x=20 y=20 -->\n\nbody\n";
         let canvas = parse(doc).unwrap();
         assert_eq!(canvas.resolve_absolute_position("member"), None);
+    }
+
+    #[test]
+    fn a_root_group_is_a_board_whose_anchor_is_the_origin() {
+        let doc = "# Board\n<!-- meshfox:node type=\"group\" -->\n\n## Card\n<!-- meshfox:node x=20 y=30 -->\n\nbody\n";
+        let canvas = parse(doc).unwrap();
+        assert_eq!(canvas.resolve_absolute_position("card"), Some((20.0, 30.0)));
+        assert_eq!(
+            canvas.absolute_to_local("card", 20.0, 30.0),
+            Some((20.0, 30.0))
+        );
+    }
+
+    #[test]
+    fn a_group_nested_in_a_root_group_still_needs_its_own_anchor() {
+        let doc = "# Board\n<!-- meshfox:node type=\"group\" -->\n\n## Frame\n<!-- meshfox:node type=\"group\" -->\n\n### Card\n<!-- meshfox:node x=5 y=5 -->\n\nbody\n";
+        let canvas = parse(doc).unwrap();
+        assert_eq!(canvas.resolve_absolute_position("card"), None);
     }
 
     #[test]

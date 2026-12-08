@@ -2227,6 +2227,23 @@ mod tests {
     }
 
     #[test]
+    fn a_group_root_declares_variables_like_any_root() {
+        let doc = concat!(
+            "# Board\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n",
+            "<!-- meshfox:var name=\"NAME\" default=\"world\" -->\n\n",
+            "## Hello\n<!-- meshfox:node id=\"hello\" x=0 y=0 w=100 h=80 -->\n\n",
+            "```bash name=\"hello\"\necho hi\n```\n",
+        );
+        let decls = declared_vars(&canvas(doc)).unwrap();
+        assert_eq!(decls.len(), 1);
+        assert_eq!(decls[0].name, "NAME");
+        assert!(
+            !decls[0].session,
+            "declared in the root, so it is cached like any root variable"
+        );
+    }
+
+    #[test]
     fn declared_vars_allows_a_declaration_outside_the_root() {
         let doc = concat!(
             "# Root\n\n",
