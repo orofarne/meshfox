@@ -849,6 +849,23 @@ fn resolve_default_fold(
     (folded, foldable)
 }
 
+/// The ids a viewer starts with expanded: every node that has children and is
+/// not folded by default (`fold="false"`, the `unfold` option, an explicit
+/// size, or the root). The terminal UI uses it as its initial expansion, so
+/// it opens the same groups the web UI and a static export do.
+pub fn default_expanded_ids(canvas: &Canvas) -> std::collections::HashSet<String> {
+    let Ok(root) = canvas.root() else {
+        return std::collections::HashSet::new();
+    };
+    let (folded, _) = resolve_default_fold(canvas, &root.id);
+    canvas
+        .nodes
+        .iter()
+        .filter(|n| !canvas.children(&n.id).is_empty() && !folded.contains(&n.id))
+        .map(|n| n.id.clone())
+        .collect()
+}
+
 /// A node/edge `color` as something CSS accepts: one of the six numbered
 /// presets (`1` red … `6` purple, see `AGENT_HELP.md`) becomes the hex value
 /// the web UI's swatch picker uses for it (`resolveNodeColor` in
@@ -2526,6 +2543,34 @@ mod tests {
         let c = canvas("# Root\n<!-- meshfox:node id=\"root\" x=10 y=20 -->\n");
         let site = build_site(&c);
         assert!(site.find("root").unwrap().position.is_none());
+    }
+
+    #[test]
+    fn default_expansion_follows_the_fold_rules_of_the_web_ui() {
+        let plain = Canvas::from_markdown(concat!(
+            "# Root\n<!-- meshfox:node id=\"root\" -->\n",
+            "## A\n<!-- meshfox:node id=\"a\" type=\"group\" -->\n",
+            "### Leaf\n<!-- meshfox:node id=\"leaf\" -->\n\nbody\n",
+            "## B\n<!-- meshfox:node id=\"b\" type=\"group\" fold=\"false\" -->\n",
+            "### Leaf 2\n<!-- meshfox:node id=\"leaf2\" -->\n\nbody\n",
+        ))
+        .unwrap();
+        let open = default_expanded_ids(&plain);
+        // The root never folds, a group folds unless it says `fold="false"`.
+        assert!(open.contains("root") && open.contains("b"));
+        assert!(!open.contains("a"));
+
+        let unfolded = Canvas::from_markdown(concat!(
+            "# Root\n<!-- meshfox:node id=\"root\" -->\n<!-- meshfox:option name=\"unfold\" -->\n",
+            "## A\n<!-- meshfox:node id=\"a\" type=\"group\" -->\n",
+            "### Leaf\n<!-- meshfox:node id=\"leaf\" -->\n\nbody\n",
+            "## C\n<!-- meshfox:node id=\"c\" type=\"group\" fold=\"true\" -->\n",
+            "### Leaf 2\n<!-- meshfox:node id=\"leaf2\" -->\n\nbody\n",
+        ))
+        .unwrap();
+        let open = default_expanded_ids(&unfolded);
+        assert!(open.contains("a"), "`unfold` opens everything");
+        assert!(!open.contains("c"), "an explicit fold=\"true\" still wins");
     }
 
     #[test]

@@ -877,20 +877,21 @@ fn draw_frame_chars(grid: &mut [Vec<char>], rect: Rect, title: &str) {
     }
 }
 
-/// The spatial map in depth mode: groups drawn as frames with their members
-/// inside, so nodes under different groups share one map and an arrow
-/// between them is routed across the frames. Returns false when the map is
-/// too big to route, so the caller falls back to the one-level map.
+/// The spatial map with its expanded groups drawn as frames holding their
+/// members, so nodes under different groups share one map and an arrow
+/// between them is routed across the frames. Returns false when no group is
+/// open, or the map is too big to route: the caller then draws the one-level
+/// map.
 fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) -> bool {
     use std::collections::HashSet;
 
-    let root_id = spatial::map_root(&app.display_canvas, base_id);
+    let Some((root_id, layout)) = spatial::nested_for(app, base_id) else {
+        return false;
+    };
     let Some(selected) = app.rows.get(app.selected) else {
         return false;
     };
     let selected_id = selected.node_id.clone();
-    let depth = spatial::effective_depth(app, &root_id);
-    let layout = spatial::nested_layout(&app.display_canvas, &root_id, depth, &selected_id);
     let (vw, vh) = (layout.width, layout.height);
     if vw == 0
         || vh == 0
@@ -900,7 +901,6 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
     {
         return false;
     }
-    let most = spatial::max_depth(&app.display_canvas, &root_id);
     let title = app
         .display_canvas
         .node(&root_id)
@@ -909,7 +909,7 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(pane_border(app.focus == Focus::Tree))
-        .title(format!(" {title} · depth {depth}/{most} "))
+        .title(format!(" {title} "))
         .title(fullscreen_icon_title(app, Focus::Tree));
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -1131,7 +1131,7 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
     }
 
     let status = format!(
-        " {shown}/{} nodes · ←{incoming} →{outgoing} · d: depth · a: {} arrows ",
+        " {shown}/{} nodes · ←{incoming} →{outgoing} · d: fold groups · a: {} arrows ",
         layout.cards.len(),
         if app.show_all_map_edges {
             "all"
@@ -1144,7 +1144,7 @@ fn render_nested_map(f: &mut Frame, area: Rect, app: &mut App, base_id: &str) ->
         Rect::new(inner.x, inner.y + inner.height - 2, inner.width, 1),
     );
     let details = if edge_details.is_empty() {
-        " arrows/hjkl move · d depth · Esc plain map ".to_string()
+        " arrows/hjkl move · Enter fold/open group · d fold all · Esc fold group ".to_string()
     } else {
         format!(" labels: {} ", edge_details.join(" · "))
     };
@@ -1365,14 +1365,15 @@ fn render_spatial_parent(f: &mut Frame, area: Rect, app: &mut App, group_id: &st
         )
     };
     // Groups on the map can be opened into frames: say so, or `d` is invisible.
-    let frames_hint = if spatial::max_depth(
+    let frames_hint = if spatial::openable_groups(
         &app.display_canvas,
         &spatial::map_root(&app.display_canvas, group_id),
-    ) > 0
+    )
+    .is_empty()
     {
-        " · d: nested frames"
-    } else {
         ""
+    } else {
+        " · d: open groups"
     };
     let status = format!(
         " {visible_count}/{total} nodes · ←{incoming} →{outgoing}{hidden} · {mode}{frames_hint} "
@@ -1432,8 +1433,7 @@ fn render_tree(f: &mut Frame, area: Rect, app: &mut App) {
     }
 
     if let Some(group_id) = spatial::active_spatial_parent(app) {
-        let root = spatial::map_root(&app.display_canvas, &group_id);
-        if spatial::effective_depth(app, &root) > 0 && render_nested_map(f, area, app, &group_id) {
+        if render_nested_map(f, area, app, &group_id) {
             return;
         }
         render_spatial_parent(f, area, app, &group_id);
@@ -3966,7 +3966,7 @@ fn render_help(f: &mut Frame, area: Rect, app: &App) {
         "ctrl-w          focus console; repeat to return to the previous pane",
         "                opens a collapsed console while focused",
         "arrows / hjkl   move in spatial view",
-        "d               draw groups as nested frames, one more level",
+        "d               open every group on the map into a frame, or fold them all",
         "esc / backspace fold spatial group",
         "j / k           select tree / scroll panes",
         "/               search all node titles/bodies (case-insensitive)",
@@ -4795,7 +4795,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn depth_mode_draws_frames_around_members_and_an_arrow_between_groups() {
+    async fn expanded_groups_are_drawn_as_frames_with_an_arrow_between_them() {
         use ratatui::backend::TestBackend;
         use ratatui::Terminal;
 
@@ -4818,8 +4818,10 @@ mod tests {
         .unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = App::new(path, tx, None, None).await.unwrap();
-        // Open all the way down by default.
-        assert_eq!(spatial::effective_depth(&app, "root"), 1);
+        // Both groups expanded: they are drawn as frames.
+        app.expanded.insert("backend".into());
+        app.expanded.insert("frontend".into());
+        app.rows = crate::tui::tree::flatten(&app.display_canvas, &app.expanded);
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal
@@ -4835,7 +4837,6 @@ mod tests {
             })
             .collect();
         let screen = rows.join("\n");
-        assert!(screen.contains("depth 1/1"), "{screen}");
         assert!(screen.contains("┌─ Backend"), "{screen}");
         assert!(screen.contains("┌─ Frontend"), "{screen}");
         for card in ["API", "Store", "UI", "Page"] {

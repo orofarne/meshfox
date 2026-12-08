@@ -57,7 +57,7 @@ pub(super) fn active_spatial_parent(app: &App) -> Option<String> {
         let children = app.display_canvas.children(candidate);
         // A lone card is no map of its own, but inside a frame drawn in depth
         // mode it still belongs to one: keep the map (and `d`) reachable there.
-        let in_frame = app.map_depth > 0 && map_root(&app.display_canvas, candidate) != *candidate;
+        let in_frame = map_root(&app.display_canvas, candidate) != *candidate;
         let least = if in_frame { 1 } else { 2 };
         if children.len() >= least && children.iter().all(|n| n.x.is_some() && n.y.is_some()) {
             return Some(candidate.clone());
@@ -313,11 +313,11 @@ pub(super) fn project(
     }
 }
 
-// -- nested frames ("depth" mode) ----------------------------------------
+// -- nested frames (expanded groups) ----------------------------------------
 //
-// The ordinary map shows one parent's direct children. In depth mode the
-// groups among them are drawn as frames with their own children inside, to a
-// chosen number of levels (plus whatever leads to the selected node), so
+// The ordinary map shows one parent's direct children. Groups that are
+// expanded in the tree are instead drawn as frames with their own children
+// inside (plus whatever leads to the selected node), so
 // nodes under different groups sit on one map and an arrow between them can
 // be routed across the frames.
 
@@ -351,15 +351,6 @@ pub(super) struct NestedLayout {
     pub rep: HashMap<String, String>,
 }
 
-/// `map_depth` when the map is to open every group (the default).
-pub(super) const DEPTH_FULL: usize = usize::MAX;
-
-/// The levels of frames actually drawn for `root`'s map: what `d` chose, but
-/// never more than there are.
-pub(super) fn effective_depth(app: &App, root: &str) -> usize {
-    app.map_depth.min(max_depth(&app.display_canvas, root))
-}
-
 /// Whether `id` has children that can be laid out on a map: at least one,
 /// every one with an authored position.
 pub(super) fn positioned_children(canvas: &Canvas, id: &str) -> bool {
@@ -381,16 +372,23 @@ pub(super) fn map_root(canvas: &Canvas, base: &str) -> String {
     current
 }
 
-/// How many levels of frames `root`'s map can show: its own children being
-/// the first.
-pub(super) fn max_depth(canvas: &Canvas, root: &str) -> usize {
-    canvas
-        .children(root)
-        .into_iter()
-        .filter(|c| positioned_children(canvas, &c.id))
-        .map(|c| 1 + max_depth(canvas, &c.id))
-        .max()
-        .unwrap_or(0)
+/// Every group under `root`, at any depth, whose children can be laid out as a
+/// frame: what opening all the groups would open.
+pub(super) fn openable_groups(canvas: &Canvas, root: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    subtree_ids(canvas, root, &mut ids);
+    ids.retain(|id| positioned_children(canvas, id));
+    ids
+}
+
+/// The map of the outermost group around `base`, with every group that is
+/// expanded in the tree opened into a frame, or `None` when none is (the
+/// plain one-level map then shows `base` itself).
+pub(super) fn nested_for(app: &App, base: &str) -> Option<(String, NestedLayout)> {
+    let root = map_root(&app.display_canvas, base);
+    let selected = &app.rows.get(app.selected)?.node_id;
+    let layout = nested_layout(&app.display_canvas, &root, &app.expanded, selected);
+    (!layout.frames.is_empty()).then_some((root, layout))
 }
 
 struct Item {
@@ -406,8 +404,7 @@ struct Item {
 fn layout_level(
     canvas: &Canvas,
     parent: &str,
-    level: usize,
-    depth: usize,
+    expanded: &HashSet<String>,
     on_path: &HashSet<String>,
 ) -> (Vec<Item>, usize, usize) {
     let children = canvas.children(parent);
@@ -419,11 +416,10 @@ fn layout_level(
         .iter()
         .map(|n| {
             let title_width = n.title.chars().count();
-            let open =
-                positioned_children(canvas, &n.id) && (level < depth || on_path.contains(&n.id));
+            let open = positioned_children(canvas, &n.id)
+                && (expanded.contains(&n.id) || on_path.contains(&n.id));
             if open {
-                let (inner, inner_w, inner_h) =
-                    layout_level(canvas, &n.id, level + 1, depth, on_path);
+                let (inner, inner_w, inner_h) = layout_level(canvas, &n.id, expanded, on_path);
                 Item {
                     id: n.id.clone(),
                     title: n.title.clone(),
@@ -511,12 +507,13 @@ fn subtree_ids(canvas: &Canvas, root: &str, out: &mut Vec<String>) {
     }
 }
 
-/// `root`'s map with its groups opened `depth` levels down, and every group
-/// on the way to `selected` opened too so the selection is always on screen.
+/// `root`'s map with every group in `expanded` opened into a frame, and every
+/// group on the way to `selected` opened too so the selection is always on
+/// screen.
 pub(super) fn nested_layout(
     canvas: &Canvas,
     root: &str,
-    depth: usize,
+    expanded: &HashSet<String>,
     selected: &str,
 ) -> NestedLayout {
     let mut on_path = HashSet::new();
@@ -528,7 +525,7 @@ pub(super) fn nested_layout(
         at = canvas.node(&id).and_then(|n| n.parent.clone());
         on_path.insert(id);
     }
-    let (items, width, height) = layout_level(canvas, root, 0, depth, &on_path);
+    let (items, width, height) = layout_level(canvas, root, expanded, &on_path);
     let mut out = NestedLayout {
         cards: Vec::new(),
         frames: Vec::new(),
@@ -667,10 +664,7 @@ pub(super) fn layout(
 pub(super) fn hit_test(app: &App, area: Rect, col: u16, row: u16) -> Option<String> {
     let group_id = active_spatial_parent(app)?;
     let selected_id = &app.rows.get(app.selected)?.node_id;
-    let root = map_root(&app.display_canvas, &group_id);
-    let depth = effective_depth(app, &root);
-    if depth > 0 {
-        let layout = nested_layout(&app.display_canvas, &root, depth, selected_id);
+    if let Some((root, layout)) = nested_for(app, &group_id) {
         let (ox, oy) = app
             .spatial_viewports
             .get(&format!("{root}#nested"))
@@ -737,12 +731,18 @@ mod tests {
             && inner.y + inner.height <= outer.y + outer.height
     }
 
-    #[test]
-    fn depth_opens_groups_into_frames_holding_their_members() {
-        let canvas = Canvas::from_markdown(NESTED).unwrap();
-        assert_eq!(max_depth(&canvas, "root"), 2);
+    fn open(ids: &[&str]) -> HashSet<String> {
+        ids.iter().map(|id| id.to_string()).collect()
+    }
 
-        let one = nested_layout(&canvas, "root", 1, "root");
+    #[test]
+    fn expanded_groups_open_into_frames_holding_their_members() {
+        let canvas = Canvas::from_markdown(NESTED).unwrap();
+        let mut groups = openable_groups(&canvas, "root");
+        groups.sort();
+        assert_eq!(groups, ["backend", "db", "frontend", "widgets"]);
+
+        let one = nested_layout(&canvas, "root", &open(&["backend", "frontend"]), "root");
         let frames: Vec<&str> = one.frames.iter().map(|f| f.id.as_str()).collect();
         assert_eq!(frames, ["backend", "frontend"]);
         let cards: HashSet<&str> = one.cards.iter().map(|c| c.id.as_str()).collect();
@@ -752,7 +752,8 @@ mod tests {
         assert_eq!(one.rep["api"], "api");
         assert_eq!(one.rep["backend"], "backend");
 
-        let two = nested_layout(&canvas, "root", 2, "root");
+        let all = open(&["backend", "frontend", "db", "widgets"]);
+        let two = nested_layout(&canvas, "root", &all, "root");
         for (member, group) in [("schema", "db"), ("db", "backend"), ("form", "widgets")] {
             assert!(
                 inside(two.rects[group], two.rects[member]),
@@ -761,12 +762,22 @@ mod tests {
         }
         assert_eq!(two.rep["schema"], "schema");
         assert_eq!(two.cards.len(), 6);
+
+        // Nothing expanded: no frame, so the plain map is drawn instead.
+        assert!(nested_layout(&canvas, "root", &open(&[]), "root")
+            .frames
+            .is_empty());
     }
 
     #[test]
-    fn the_path_to_the_selection_is_opened_even_beyond_the_depth() {
+    fn the_path_to_the_selection_is_opened_even_when_not_expanded() {
         let canvas = Canvas::from_markdown(NESTED).unwrap();
-        let layout = nested_layout(&canvas, "root", 1, "migrations");
+        let layout = nested_layout(
+            &canvas,
+            "root",
+            &open(&["backend", "frontend"]),
+            "migrations",
+        );
         assert!(layout.frames.iter().any(|f| f.id == "db"));
         assert!(layout.rects.contains_key("migrations"));
         assert!(!layout.frames.iter().any(|f| f.id == "widgets"));
@@ -783,7 +794,12 @@ mod tests {
     #[test]
     fn nested_neighbors_follow_the_screen_across_frames() {
         let canvas = Canvas::from_markdown(NESTED).unwrap();
-        let layout = nested_layout(&canvas, "root", 2, "root");
+        let layout = nested_layout(
+            &canvas,
+            "root",
+            &open(&["backend", "frontend", "db", "widgets"]),
+            "root",
+        );
         let go = |from: &str, d| nested_neighbor(&layout, from, d);
         assert_eq!(go("api", Direction::Right).as_deref(), Some("ui"));
         assert_eq!(go("ui", Direction::Left).as_deref(), Some("api"));
@@ -801,7 +817,12 @@ mod tests {
     #[test]
     fn a_map_that_fits_does_not_scroll_and_one_that_does_follows_the_selection() {
         let canvas = Canvas::from_markdown(NESTED).unwrap();
-        let layout = nested_layout(&canvas, "root", 2, "root");
+        let layout = nested_layout(
+            &canvas,
+            "root",
+            &open(&["backend", "frontend", "db", "widgets"]),
+            "root",
+        );
         assert_eq!(nested_viewport(&layout, "api", 400, 100, (0, 0)), (0, 0));
         let (x, _) = nested_viewport(&layout, "button", 40, 20, (0, 0));
         let button = layout.rects["button"];
