@@ -29,6 +29,15 @@ pub(super) struct Projection {
     pub offset_y: usize,
 }
 
+/// A `group` that is the document's root is a free board: the tree already
+/// shows the root expanded, so its positioned members are always the map and
+/// there is no folded state to return to.
+pub(super) fn is_board_root(app: &App, id: &str) -> bool {
+    app.display_canvas
+        .node(id)
+        .is_some_and(|n| n.parent.is_none() && n.node_type == meshfox_core::NodeType::Group)
+}
+
 /// The spatial projection replaces the tree's rows while a parent with
 /// positioned direct children (or one of those children) is selected. The
 /// parent's type is irrelevant: ordinary text nodes can own spatial graphs.
@@ -40,7 +49,7 @@ pub(super) fn active_spatial_parent(app: &App) -> Option<String> {
     }
     let node = app.display_canvas.node(&row.node_id)?;
     for candidate in [Some(&node.id), node.parent.as_ref()].into_iter().flatten() {
-        if !app.expanded.contains(candidate) {
+        if !app.expanded.contains(candidate) && !is_board_root(app, candidate) {
             continue;
         }
         let children = app.display_canvas.children(candidate);

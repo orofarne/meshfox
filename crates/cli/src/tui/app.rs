@@ -4989,6 +4989,10 @@ impl App {
         let Some(group_id) = spatial::active_spatial_parent(self) else {
             return false;
         };
+        // A board root cannot be folded: there is no row to fall back to.
+        if spatial::is_board_root(self, &group_id) {
+            return false;
+        }
         self.expanded.remove(&group_id);
         self.rebuild_rows();
         self.jump_to_node(&group_id);
@@ -12020,6 +12024,45 @@ mod tests {
             .await;
         assert_eq!(app.rows[app.selected].node_id, "target");
         assert!(app.rows[app.selected].reference.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_group_root_is_always_a_spatial_board_that_esc_cannot_fold() {
+        let dir = std::env::temp_dir().join(format!("meshfox-board-root-{}", uuid_like()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("canvas.canvas.md");
+        std::fs::write(
+            &path,
+            concat!(
+                "# Board\n<!-- meshfox:node id=\"root\" type=\"group\" -->\n\n",
+                "## Left\n<!-- meshfox:node id=\"left\" x=0 y=0 w=100 h=80 -->\n",
+                "## Right\n<!-- meshfox:node id=\"right\" x=200 y=0 w=100 h=80 -->\n",
+            ),
+        )
+        .unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(path, tx, None, None).await.unwrap();
+        // Nothing was expanded by hand: the root is a board, so it is a map.
+        assert!(!app.expanded.contains("root"));
+        assert_eq!(
+            spatial::active_spatial_parent(&app).as_deref(),
+            Some("root")
+        );
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await;
+        assert_eq!(app.rows[app.selected].node_id, "left");
+        app.on_key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE))
+            .await;
+        assert_eq!(app.rows[app.selected].node_id, "right");
+        app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+            .await;
+        assert_eq!(
+            spatial::active_spatial_parent(&app).as_deref(),
+            Some("root"),
+            "a board root has no folded state to return to"
+        );
+        assert!(!app.should_quit);
         let _ = std::fs::remove_dir_all(dir);
     }
 
