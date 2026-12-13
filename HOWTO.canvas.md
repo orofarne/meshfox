@@ -599,3 +599,21 @@ Groups nest. A group inside the board, or inside another group, adds its own anc
 
 [examples/nested-groups.canvas.md](./examples/nested-groups.canvas.md)
 
+## Showing a map (GeoJSON)
+<!-- meshfox:node id="showing-a-map-geojson" -->
+
+[examples/geo.canvas.md](./examples/geo.canvas.md) — a map is just another SVG
+picture, so there is no map renderer in meshfox: a block runs a tool that
+prints an SVG and `output="image"` shows it (see "Showing a diagram, formula or
+chart (SVG)" above). The example draws a small GeoJSON file with mapshaper
+(which also simplifies and reprojects it), maps the result of a DuckDB
+`spatial` query, puts a Natural Earth basemap under the data as just another
+layer, and draws bubbles sized by a value with Vega-Lite. Colors follow the
+light/dark theme through `var(--mf-fg, …)`. The tools are not bundled; each
+block says so if its tool is missing.
+
+### Example
+<!-- meshfox:node id="example-17" type="file" -->
+
+[examples/geo.canvas.md](./examples/geo.canvas.md)
+

@@ -1,0 +1,237 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Lisbon",
+    "metro_millions": 3.0
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -9.14,
+     38.72
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Madrid",
+    "metro_millions": 6.8
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -3.7,
+     40.42
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Paris",
+    "metro_millions": 11.1
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.35,
+     48.86
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "London",
+    "metro_millions": 9.6
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -0.13,
+     51.51
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Rome",
+    "metro_millions": 4.3
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     12.5,
+     41.9
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Berlin",
+    "metro_millions": 4.5
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     13.4,
+     52.52
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Warsaw",
+    "metro_millions": 3.1
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     21.01,
+     52.23
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Istanbul",
+    "metro_millions": 15.6
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     28.98,
+     41.01
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Kyiv",
+    "metro_millions": 3.0
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     30.52,
+     50.45
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Moscow",
+    "metro_millions": 12.7
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     37.62,
+     55.75
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Stockholm",
+    "metro_millions": 2.4
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     18.07,
+     59.33
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Athens",
+    "metro_millions": 3.2
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     23.73,
+     37.98
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Paris–Moscow route"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      2.35,
+      48.86
+     ],
+     [
+      13.4,
+      52.52
+     ],
+     [
+      21.01,
+      52.23
+     ],
+     [
+      30.52,
+      50.45
+     ],
+     [
+      37.62,
+      55.75
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Study area"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -10,
+       36
+      ],
+      [
+       40,
+       36
+      ],
+      [
+       40,
+       60
+      ],
+      [
+       -10,
+       60
+      ],
+      [
+       -10,
+       36
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}
