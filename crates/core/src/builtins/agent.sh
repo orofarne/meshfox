@@ -15,7 +15,7 @@
 #
 # `[ -t 1 ]` tells the two run shapes apart without meshfox itself having
 # to know or care which one it's in — a `tty` block hands this script a
-# real inherited terminal (`crates/cli/src/main.rs`'s `run_tty_block`, the
+# real inherited terminal (`crates/app/src/main.rs`'s `run_tty_block`, the
 # TUI's own copy, `pty_exec`'s real pty), while a plain (non-`tty`) block
 # always has its stdout piped for capture (`stream_exec::spawn_interpreter`)
 # — the same "is my output a real terminal" check countless other CLI

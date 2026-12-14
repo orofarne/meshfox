@@ -751,7 +751,7 @@ pub fn in_output_region(ranges: &[Range<usize>], pos: usize) -> bool {
 /// fence's own info string — the vocabulary `unknown_fence_attr` (below,
 /// `meshfox validate`-only, see `attrs::UnknownAttrError`'s own doc
 /// comment) diffs a fence's own attribute keys against. Also what
-/// `crates/cli/src/tui/source_editor.rs`'s `Ctrl-p` popup mirrors as
+/// `crates/app/src/tui/source_editor.rs`'s `Ctrl-p` popup mirrors as
 /// `FENCE_VALUE_ATTRS`/`FENCE_FLAG_ATTRS` (split there only because the
 /// popup needs to know which shape to insert — irrelevant here, where
 /// every key is just a key).

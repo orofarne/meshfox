@@ -47,7 +47,7 @@ Enabled beyond bare CommonMark, before any of meshfox's own additions:
 `pulldown-cmark`'s task-list/footnote support introduces its own event
 kinds (`Event::TaskListMarker`, `Event::FootnoteReference`,
 `Tag::FootnoteDefinition`) that TUI's hand-rolled renderer
-(`crates/cli/src/tui/markdown.rs` — hand-rolled over the event stream
+(`crates/app/src/tui/markdown.rs` — hand-rolled over the event stream
 rather than a ready-made "Markdown to terminal" crate, see its own module
 doc) needed explicit handling for; the two `Options` flags stayed off
 until that handling existed, since turning them on without it would have
@@ -193,7 +193,7 @@ write the block form when the document is read in both. A lone `$` is text
 in the TUI (`costs $5 and $6`), but `remark-math` may pair two of them —
 escape a literal dollar as `\$` to be safe.
 
-Code: `crates/math` (RaTeX typesetting and `$$` joining, shared), `crates/cli/src/tui/markdown.rs` (TUI), `crates/export/src/lib.rs` (static/PDF), `web/src/mathPlugins.ts` (web).
+Code: `crates/math` (RaTeX typesetting and `$$` joining, shared), `crates/app/src/tui/markdown.rs` (TUI), `crates/export/src/lib.rs` (static/PDF), `web/src/mathPlugins.ts` (web).
 
 ### GFM alert blockquotes (`> [!NOTE]`/...)
 

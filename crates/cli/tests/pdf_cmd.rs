@@ -1,6 +1,6 @@
 //! End-to-end test for `meshfox pdf`: invokes the built binary against small,
 //! self-contained canvas fixtures and checks the PDF bytes it produces — the
-//! parts a unit test inside `crates/cli/src/pdf/render.rs` can't reach (CLI
+//! parts a unit test inside `crates/app/src/pdf/render.rs` can't reach (CLI
 //! arg parsing, the `--out`/`--force` clobber guard, and driving a real
 //! browser end to end).
 //!

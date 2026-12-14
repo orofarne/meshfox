@@ -1,0 +1,10 @@
+[package]
+name = "meshfox-webui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Only embeds `web/dist`. Kept free of every other workspace crate so it is
+# the one thing that rebuilds when the frontend changes.
+[dependencies]
+rust-embed = "8"

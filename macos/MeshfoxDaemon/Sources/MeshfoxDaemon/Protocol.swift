@@ -106,7 +106,7 @@ extension WatcherMessage: Decodable {
     /// Parses one already-trimmed newline-delimited-JSON line — `nil`
     /// (not thrown) for anything malformed, matching the Rust watcher's
     /// own "a bad line is just dropped, nothing meaningful to reply with
-    /// over this one-way protocol" stance (`crates/cli/src/watcher.rs`'s
+    /// over this one-way protocol" stance (`crates/app/src/watcher.rs`'s
     /// `handle_connection`).
     static func parse(line: String) -> WatcherMessage? {
         guard let data = line.data(using: .utf8) else { return nil }

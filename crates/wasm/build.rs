@@ -2,7 +2,7 @@
 //! time, so `version()` can report exactly what was built instead of just the
 //! crate version, which stays "0.1.0" across releases.
 //!
-//! The same script as `crates/cli/build.rs` (which gives `meshfox --version`
+//! The same script as `crates/app/build.rs` (which gives `meshfox --version`
 //! this label): the editor in the browser reports the same kind of version as
 //! the program. Keep the two in step.
 

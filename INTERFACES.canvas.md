@@ -150,7 +150,7 @@ Both the document pane's own highlighting and `e`'s full-screen editor share one
 
 Regenerate that HTML page with the block below. It depends on the theme files and the page template, and on the release binary (which `inputs=` ties to the `release-build` block, so a changed theme rebuilds the binary first), and it skips when none of them changed:
 
-```bash name="theme-preview-html" inputs="target/release/meshfox,crates/core/src/themes/*.toml,crates/cli/src/templates/theme_preview.html" outputs="site-template-archive/tui-editor-themes.html"
+```bash name="theme-preview-html" inputs="target/release/meshfox,crates/core/src/themes/*.toml,crates/app/src/templates/theme_preview.html" outputs="site-template-archive/tui-editor-themes.html"
 target/release/meshfox theme-preview --html -o site-template-archive/tui-editor-themes.html
 ```
 
@@ -309,7 +309,7 @@ mcp-inspector meshfox mcp
 ## VS Code extension
 <!-- meshfox:node id="vs-code-extension-experimental" -->
 
-[`editors/vscode/`](./editors/vscode/) — opens `.canvas.md` files (and any other `.md` whose first line is the `<!-- meshfox:canvas -->` marker — this document included) as the same interactive node canvas the browser UI shows, embedded directly in an editor tab instead of a browser one. The extension acts as its own private coordinator (mirroring `crates/cli/src/watcher.rs`'s own role, reimplemented in TypeScript over the same `meshfox_server::watcher_protocol` wire protocol the macOS daemon above also speaks): it spawns a `meshfox view --watcher-socket` worker per open canvas and points that tab's webview at its local port. Read-only from VS Code's own perspective, same as the browser UI itself — click "Edit" inside the canvas to unlock dragging/resizing/saving layout.
+[`editors/vscode/`](./editors/vscode/) — opens `.canvas.md` files (and any other `.md` whose first line is the `<!-- meshfox:canvas -->` marker — this document included) as the same interactive node canvas the browser UI shows, embedded directly in an editor tab instead of a browser one. The extension acts as its own private coordinator (mirroring `crates/app/src/watcher.rs`'s own role, reimplemented in TypeScript over the same `meshfox_server::watcher_protocol` wire protocol the macOS daemon above also speaks): it spawns a `meshfox view --watcher-socket` worker per open canvas and points that tab's webview at its local port. Read-only from VS Code's own perspective, same as the browser UI itself — click "Edit" inside the canvas to unlock dragging/resizing/saving layout.
 
 Also ships a small TextMate injection grammar that highlights meshfox's own bookkeeping comments (`meshfox:node`/`meshfox:edge`/`meshfox:var`/...) wherever the raw file is shown as plain text instead of through the canvas editor — git diffs/blame, "Open With... → Text Editor".
 

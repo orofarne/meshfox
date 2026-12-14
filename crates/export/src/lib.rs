@@ -75,7 +75,7 @@
 //!     escape hatch for "this needs to resolve against wherever the source
 //!     lives" instead — distinct from the site's own `base_url`
 //!     (`TemplateConfig::base_url`/`--sitemap`'s own `<loc>` prefix in
-//!     `crates/cli/src/main.rs`, which never reaches this module at all):
+//!     `crates/app/src/main.rs`, which never reaches this module at all):
 //!     the two can differ, e.g. this repo's own canvases publish as plain
 //!     Markdown on GitHub, not alongside the static site built from them.
 

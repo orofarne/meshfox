@@ -36,7 +36,7 @@ func resolveMeshfoxPath() -> String? {
 /// socket path a Rust-side `server_socket` setting in `~/.meshfox/config.toml`
 /// (`crates/core/src/config.rs`) points at to connect here directly instead
 /// of any `meshfox view`/`tui`/`run`/`node <op>`/`mcp` invocation spawning
-/// its own worker (see `crates/cli/src/coordinator.rs`) — no bootstrap-race
+/// its own worker (see `crates/app/src/coordinator.rs`) — no bootstrap-race
 /// needed since this app itself is the only thing that ever creates it.
 /// `Application Support` (not `Caches`/`../tmp`) since this is meant to be
 /// long-lived for as long as the daemon runs, same idiom any other

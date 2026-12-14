@@ -4,7 +4,7 @@ import { clickFitViewAndWait, selectNode, toolbarButton, viewportTransform } fro
 // Drives web/e2e/fixtures/keyboard-nav.canvas.md, in the default read-only
 // mode except for the one guard test that needs Edit mode — j/k/h/l/Enter
 // canvas navigation is available either way (see App.tsx's keydown
-// effect), modeled on the TUI's own key scheme (crates/cli/src/tui/app.rs).
+// effect), modeled on the TUI's own key scheme (crates/app/src/tui/app.rs).
 
 function node(page: Page, id: string) {
   return page.locator(`.react-flow__node[data-id="${id}"]`);

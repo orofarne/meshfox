@@ -9,7 +9,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // Drives a real, installed VS Code through `editors/vscode`'s own Extension
 // Development Host, exactly like `paste.spec.ts` — but this suite's own
-// point is `crates/cli/src/coordinator.ts`'s new `server_socket`-routed
+// point is `crates/app/src/coordinator.ts`'s new `server_socket`-routed
 // path: a real macOS daemon (`macos/MeshfoxDaemon`, built by this repo's own
 // `swift build`) get-or-spawns this canvas's worker over the real
 // `watcher_protocol::Message::GetPort` wire, not the extension's own

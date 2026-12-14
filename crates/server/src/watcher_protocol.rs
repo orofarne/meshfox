@@ -1,6 +1,6 @@
 //! Wire protocol between a `meshfox view` worker and whichever process is
 //! coordinating it — the private, per-invocation watcher a top-level
-//! `meshfox view <path>` spawns (see `crates/cli/src/watcher.rs`), or a
+//! `meshfox view <path>` spawns (see `crates/app/src/watcher.rs`), or a
 //! persistent GUI daemon (the macOS menu-bar app, `macos/MeshfoxDaemon`;
 //! quite possibly not even Rust — see TODO.canvas.md's "Ссылки и навигация
 //! между канвасами"). Deliberately a plain newline-delimited JSON message
@@ -45,7 +45,7 @@
 //!   VS Code extension's coordinator) without the worker itself knowing or
 //!   caring which one it's talking to.
 //! - [`Message::GetPort`] — sent not by a worker but by any *other* client
-//!   (`tui`, `run`, `node <op>`, MCP — see `crates/cli/src/coordinator.rs`,
+//!   (`tui`, `run`, `node <op>`, MCP — see `crates/app/src/coordinator.rs`,
 //!   and the VS Code extension) that wants to become an HTTP/WS client of
 //!   whichever worker the coordinator manages for a canvas, without opening
 //!   a browser tab for it. After get-or-spawning a worker exactly like
@@ -199,7 +199,7 @@ pub enum PortResponse {
 
 /// The one JSON line a coordinator writes back after a [`Message::Open`]/
 /// [`Message::OpenFile`] — `{}` on success, `{"error": "..."}` on failure.
-/// `pub` so `crates/cli/src/watcher.rs` (a coordinator implementation
+/// `pub` so `crates/app/src/watcher.rs` (a coordinator implementation
 /// itself, not just a client of one) can construct and serialize this
 /// directly rather than duplicating the shape. `Error` is declared before
 /// `Ok` deliberately: `#[serde(untagged)]` tries variants in declared
@@ -382,7 +382,7 @@ const COORDINATOR_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::fr
 /// reply at all within [`COORDINATOR_REQUEST_TIMEOUT`] as
 /// `io::ErrorKind::TimedOut` — a coordinator that's completely wedged (not
 /// just slow) shouldn't be able to hang every client that ever asks it for
-/// a port forever. Used by `crates/cli/src/coordinator.rs` whenever
+/// a port forever. Used by `crates/app/src/coordinator.rs` whenever
 /// `server_socket` is configured — see that module for why every other
 /// core-launch operation (`tui`, `run`, `node <op>`, MCP) goes through this
 /// instead of `worker_lock`.

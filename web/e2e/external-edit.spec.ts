@@ -9,7 +9,7 @@ import fs from "node:fs";
 // `fs.writeFileSync` straight to the file `meshfox view` is already
 // serving, nothing else. No `/api/*` call, no `meshfox node <op>`, no MCP
 // `node_*` tool — those all route through the running worker's own HTTP
-// API (or, for MCP, `coordinator::discover` — see `crates/cli/src/
+// API (or, for MCP, `coordinator::discover` — see `crates/app/src/
 // coordinator.rs`) and would update the server's in-memory state directly,
 // which proves nothing about the *file-watching* path specifically.
 //

@@ -3,7 +3,7 @@
 meshfox's own bundled TextMate grammars for languages `syntect` (TUI)
 doesn't ship by default. Compiled into the CLI binary at build time, not
 read from disk at runtime (`include_str!`, see
-`crates/cli/src/syntax_registry.rs`) — this is a first-class,
+`crates/app/src/syntax_registry.rs`) — this is a first-class,
 meshfox-maintained set, not the user-supplied `.meshfox/syntax/`
 repository (see README.md's "Syntax grammars" section for that one).
 
@@ -51,7 +51,7 @@ below (chosen from that set) are the ones actually pulled in so far — same
 reasoning as Elixir throughout:
 **every one of these is already bundled by Shiki natively**, so none of
 them are referenced anywhere on the web side (`web/src/shiki.ts`) — only
-`crates/cli/src/syntax_registry.rs`'s `BUNDLED_POOL_ADDITIONS` loads them,
+`crates/app/src/syntax_registry.rs`'s `BUNDLED_POOL_ADDITIONS` loads them,
 TUI-only. Upstream source/license for each was checked against the actual
 GitHub repo (via `sources-grammars.ts` in
 [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes),

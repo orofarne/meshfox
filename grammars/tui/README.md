@@ -5,7 +5,7 @@ that doesn't load into `syntect` as-is — the *built-in* equivalent of
 `.meshfox/syntax/tui/`'s own override mechanism (see
 `meshfox_core::syntax_dirs::tui_syntax_dir`'s doc comment for the general
 idea), same `<dir>/tui/<name>` shape, just for meshfox's own bundled pool
-rather than a user-supplied grammar — see `crates/cli/src/
+rather than a user-supplied grammar — see `crates/app/src/
 syntax_registry.rs` for where each side's own copy actually gets loaded
 from (`include_str!`, not read from disk at runtime). `vscode-textmate`
 (the web side's engine) never shares the `\G` limitation that makes these
@@ -44,7 +44,7 @@ all; only `syntect_tmlanguage::load` ever sees these patched copies.
   occurrences are the first (only meaningful) pattern tried at that
   position anyway, so dropping the anchor changes nothing for well-formed
   JSDoc — verified against real code, not just "does it load"
-  (`crates/cli/src/syntax_registry.rs`'s
+  (`crates/app/src/syntax_registry.rs`'s
   `the_g_anchor_patched_grammars_still_highlight_real_code` test). Core
   TS/TSX/JSX language parsing (outside doc-comment internals) is
   untouched.

@@ -11,7 +11,7 @@ export const MIN_MESHFOX_VERSION = "v0.17.1";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/orofarne/meshfox/main/scripts/install.sh | sh";
 
 /** Mirrors `check_updates`'s own `is_release_tag` check in
- * crates/cli/src/main.rs — a `v<digit>...` label means this build was cut
+ * crates/app/src/main.rs — a `v<digit>...` label means this build was cut
  * from a release tag and has a real version to compare; anything else
  * (`commit <hash> (<date>)`, a local/dev build) has nothing to compare
  * against, same as the CLI's own no-op case. */
@@ -147,7 +147,7 @@ export async function maybeCheckForUpdatesOnStartup(
  * `meshfox check-updates -y` itself skips its own interactive confirm
  * (`--yes` is required here in the first place: this is spawned with no
  * TTY on stdin, and the CLI refuses to prompt without one — see
- * `check_updates` in crates/cli/src/main.rs). */
+ * `check_updates` in crates/app/src/main.rs). */
 export async function runInteractiveUpdate(exe: string, output: vscode.OutputChannel): Promise<void> {
   const confirmed = await vscode.window.showWarningMessage(
     "This checks github.com/orofarne/meshfox's releases and, if a newer one exists, downloads it and replaces " +

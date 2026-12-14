@@ -3517,7 +3517,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "meshfox-cli"
+name = "meshfox-app"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -3561,6 +3561,30 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "toml",
  "unicode_names2",
+ "uuid",
+ "vt100",
+]
+
+[[package]]
+name = "meshfox-cli"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "headless_chrome",
+ "image",
+ "libc",
+ "lopdf",
+ "meshfox-app",
+ "meshfox-core",
+ "meshfox-server",
+ "meshfox-webui",
+ "portable-pty",
+ "rmcp",
+ "scraper",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
  "uuid",
  "vt100",
 ]
@@ -3650,7 +3674,6 @@ dependencies = [
  "portable-pty",
  "reqwest",
  "rusqlite",
- "rust-embed",
  "rustls",
  "scraper",
  "serde",
@@ -3673,6 +3696,13 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "meshfox-webui"
+version = "0.1.0"
+dependencies = [
+ "rust-embed",
 ]
 
 [[package]]

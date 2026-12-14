@@ -115,7 +115,7 @@ The injection itself is attached to the `markdown` *language*, not to the filety
 | `test/colors.lua` | color-span attribute highlight checks, including inline-code exclusion |
 | `test/check.lua` | the headless pass over the repo's canvases that this document's `test` block runs |
 
-The language server itself is not in this directory: it is the `meshfox lsp` subcommand (`crates/cli/src/lsp/`), built on `meshfox_core::suggest` (`crates/core/src/suggest.rs`), which the TUI's source editor shares for `Ctrl-p`.
+The language server itself is not in this directory: it is the `meshfox lsp` subcommand (`crates/app/src/lsp/`), built on `meshfox_core::suggest` (`crates/core/src/suggest.rs`), which the TUI's source editor shares for `Ctrl-p`.
 
 The parser's sources live in `grammar/`, not at the plugin root, because the `tree-sitter` CLI would otherwise try to load `queries/markdown/injections.scm` as the grammar's own injections.
 

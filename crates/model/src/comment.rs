@@ -16,7 +16,7 @@
 //! `Node::text` gets this for free. See SPEC.md's "Comments" for the
 //! intended use (context meant only for someone reading the raw file
 //! outside meshfox — `meshfox create`'s own template uses it for exactly
-//! that, see `crates/cli/src/main.rs::write_canvas_template`).
+//! that, see `crates/app/src/main.rs::write_canvas_template`).
 
 use crate::fence::fenced_byte_ranges;
 use std::ops::Range;

@@ -382,7 +382,7 @@ pub async fn create_node(
 }
 
 /// POST `/api/nodes/:id/reparent` — the same `mdcanvas::reparent_node`
-/// primitive `apply_node_mv`'s own direct-file path (`crates/cli/src/main.rs`)
+/// primitive `apply_node_mv`'s own direct-file path (`crates/app/src/main.rs`)
 /// calls, including the position-frame conversion it does server-side
 /// (see that endpoint's own doc comment) — this client never needs to
 /// replicate that math itself. `newParentId` must already be one of the
@@ -2413,7 +2413,7 @@ pub async fn run_stream(
 }
 
 /// Same as [`run_stream`], but with `persist: true` — the CLI's own
-/// `run_via_worker` (`crates/cli/src/main.rs`) needs this so a `cache`
+/// `run_via_worker` (`crates/app/src/main.rs`) needs this so a `cache`
 /// block's output actually lands back in the file the way `meshfox run`
 /// has always guaranteed, in-process or not; TUI's own `run_stream` calls
 /// stay on the persist-`false` default above (a TUI run is closer to the

@@ -1,4 +1,4 @@
-//! End-to-end suite for the TUI (`crates/cli/src/tui/`) — spawns the real
+//! End-to-end suite for the TUI (`crates/app/src/tui/`) — spawns the real
 //! compiled `meshfox` binary inside a real pty (`portable-pty`, the same
 //! crate `crates/server/src/pty_exec.rs` already uses for `tty` blocks)
 //! and drives it with real keystrokes/mouse escape sequences, asserting on

@@ -24,7 +24,6 @@ use meshfox_core::{
     mdcanvas, merge3, worker_lock, Canvas, ExecOutput, FileDisplay, Merge, MergeConflict, NodeMeta,
     NodeType, RunError, VarCache,
 };
-use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
@@ -107,9 +106,9 @@ mod undo_log;
 /// wire types without duplicating them.
 pub mod watcher_protocol;
 
-#[derive(RustEmbed)]
-#[folder = "../../web/dist"]
-struct WebAssets;
+mod web_assets;
+pub use web_assets::{set_web_assets, AssetSource, DirAssets};
+use web_assets::{web_asset, web_asset_paths};
 
 /// Finds the first embedded `web/dist` asset whose own filename starts with
 /// `prefix` and ends with `suffix` — `pub` so `meshfox-cli`'s `pdf` command
@@ -122,7 +121,7 @@ struct WebAssets;
 ///
 /// `None` either because nothing matches, or because the web UI hasn't
 /// been built into this binary yet (`web/dist` empty — the exact same gap
-/// `serve_embedded`'s own `WebAssets::get("index.html")` fallback already
+/// `serve_embedded`'s own `index.html` fallback already
 /// handles) — a caller embedding a font this way should degrade
 /// gracefully (skip that `@font-face`, let the page's own CSS fallback
 /// stack take over) rather than treat this as an error: `cargo build
@@ -130,13 +129,14 @@ struct WebAssets;
 /// supported workflow (see this crate's own module doc comment) that
 /// shouldn't break `meshfox pdf` just because of that.
 pub fn find_web_asset(prefix: &str, suffix: &str) -> Option<Vec<u8>> {
-    WebAssets::iter()
+    web_asset_paths()
+        .into_iter()
         .find(|path| {
             let name = path.rsplit('/').next().unwrap_or(path);
             name.starts_with(prefix) && name.ends_with(suffix)
         })
-        .and_then(|path| WebAssets::get(&path))
-        .map(|file| file.data.into_owned())
+        .and_then(|path| web_asset(&path))
+        .map(|data| data.into_owned())
 }
 
 /// The explanatory text of a `form` block, joined — the detail a
@@ -3961,7 +3961,7 @@ fn validate_var_overrides(
 /// `GET /api/vars/configure` — every declared `meshfox:var` in the whole
 /// document, in declaration order, regardless of which (if any) block's
 /// `env=` actually references it. The browser counterpart to
-/// `meshfox configure` (see `crates/cli/src/main.rs`'s `configure`, and
+/// `meshfox configure` (see `crates/app/src/main.rs`'s `configure`, and
 /// the TUI's `c` key): unlike `GET /api/vars`, this is never scoped to one
 /// block's chain. A `secret` declaration is included only when
 /// `secret_store = "keychain"` (with the plaintext store, configure would
@@ -10208,7 +10208,7 @@ async fn force_start_service(
 }
 
 /// Default `debug_send` timeout — mirrors `crate::mcp`'s own
-/// `DEFAULT_SEND_TIMEOUT_MS` (`crates/cli/src/mcp.rs`) exactly, since a
+/// `DEFAULT_SEND_TIMEOUT_MS` (`crates/app/src/mcp.rs`) exactly, since a
 /// `coordinator`-routed `debug_send` should behave identically to the
 /// in-process one it replaces.
 const DEFAULT_DEBUG_SEND_TIMEOUT_MS: u64 = 60_000;
@@ -11253,11 +11253,11 @@ async fn serve_embedded(State(state): State<Arc<AppState>>, uri: Uri) -> Respons
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
 
-    if let Some(file) = WebAssets::get(path) {
+    if let Some(data) = web_asset(path) {
         let mime = mime_guess::from_path(path).first_or_octet_stream();
         return (
             [(header::CONTENT_TYPE, mime.as_ref().to_string())],
-            file.data,
+            data.into_owned(),
         )
             .into_response();
     }
@@ -11272,8 +11272,8 @@ async fn serve_embedded(State(state): State<Arc<AppState>>, uri: Uri) -> Respons
         return file_response;
     }
 
-    match WebAssets::get("index.html") {
-        Some(file) => ([(header::CONTENT_TYPE, "text/html")], file.data).into_response(),
+    match web_asset("index.html") {
+        Some(data) => ([(header::CONTENT_TYPE, "text/html")], data.into_owned()).into_response(),
         None => (
             StatusCode::NOT_FOUND,
             "web UI assets not built into this binary — run `cd web && npm install && npm run build` \
@@ -11623,7 +11623,7 @@ fn build_app(state: Arc<AppState>) -> Router {
 /// caller that embeds this as a background worker inside some other
 /// terminal UI of its own (the TUI, spawning this unconditionally at
 /// startup so CLI/MCP/webui have something real to discover — see
-/// `crates/cli/src/tui/mod.rs::run`) rather than being the whole process,
+/// `crates/app/src/tui/mod.rs::run`) rather than being the whole process,
 /// where a stray write to the shared stdout would corrupt its own
 /// rendering. `meshfox view`'s own worker (`view_worker`, `main.rs`) passes
 /// `false`, unchanged from before this parameter existed.
@@ -11684,7 +11684,7 @@ pub async fn run(
 
 /// Actually binds and serves `canvas_path`, given a `worker_lock` decision
 /// the caller already made (`run`'s own `try_acquire` match, above, or the
-/// TUI's identical one at startup — see `crates/cli/src/tui/mod.rs::run`).
+/// TUI's identical one at startup — see `crates/app/src/tui/mod.rs::run`).
 /// `lock_guard` proves that this caller owns the file. Holding it for this
 /// future's lifetime prevents a second worker from serving the same canvas.
 ///

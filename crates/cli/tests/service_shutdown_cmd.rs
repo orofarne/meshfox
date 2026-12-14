@@ -7,7 +7,7 @@
 //! the worker the same way that coordinator does — `meshfox view <path>
 //! --watcher-socket <socket>` directly, not a bare `meshfox view <path>`
 //! (which instead becomes a *watcher* that spawns its own worker child —
-//! see `crates/cli/src/watcher.rs`'s own doc comment — a different process
+//! see `crates/app/src/watcher.rs`'s own doc comment — a different process
 //! entirely, and not what's under test here).
 
 use std::io::{BufRead, BufReader, Read, Write};

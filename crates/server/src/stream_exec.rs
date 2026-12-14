@@ -1,7 +1,7 @@
 //! The one actual runner behind every block a person can watch run live
 //! and kill: `meshfox view`'s streaming/Kill button, `meshfox run`'s own
-//! live terminal output (`crates/cli/src/main.rs`'s `run_async`), and the
-//! TUI (`crates/cli/src/tui/app.rs`). `meshfox_core::exec` handles the
+//! live terminal output (`crates/app/src/main.rs`'s `run_async`), and the
+//! TUI (`crates/app/src/tui/app.rs`). `meshfox_core::exec` handles the
 //! `interpreter=` parsing/resolution these spawns build their commands
 //! around, but doesn't spawn anything itself — `tokio` stays out of that
 //! crate (deliberately light, runtime-agnostic) by keeping the actual

@@ -1,6 +1,6 @@
 //! A persistent `bash` shell kept alive across separate calls — the
 //! primitive behind MCP's `debug_start`/`debug_send`/`debug_stop` tools
-//! (`crates/cli/src/mcp.rs`). Lives here, not in `crates/cli`, so this
+//! (`crates/app/src/mcp.rs`). Lives here, not in `crates/cli`, so this
 //! process (a `meshfox view`/daemon-managed worker) can own instances of it
 //! too, reachable over `/api/debug/*` by a *different* process
 //! (`crate::coordinator`-routed MCP/CLI) than the one that started them —

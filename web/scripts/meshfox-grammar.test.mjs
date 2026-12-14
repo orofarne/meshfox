@@ -5,7 +5,7 @@ import { createHighlighter } from "shiki";
 
 const grammars = [
   ["web/Monaco", "../src/grammars/meshfox.tmLanguage.json", "markdown"],
-  ["TUI source grammar", "../../crates/cli/src/grammars/meshfox.tmLanguage.json", "meshfox-markdown"],
+  ["TUI source grammar", "../../crates/app/src/grammars/meshfox.tmLanguage.json", "meshfox-markdown"],
   ["VS Code", "../../editors/vscode/syntaxes/meshfox-marker.injection.json", "markdown"],
 ];
 

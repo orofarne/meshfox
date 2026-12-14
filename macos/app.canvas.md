@@ -22,7 +22,7 @@ server_socket = "/Users/<you>/Library/Application Support/meshfox/daemon.sock"
 
 (the exact path `MeshfoxDaemon/Sources/MeshfoxDaemon/main.swift`'s own
 `defaultSocketPath()` uses — see `crates/core/src/config.rs`'s
-`server_socket` and `crates/cli/src/coordinator.rs` on the Rust side for
+`server_socket` and `crates/app/src/coordinator.rs` on the Rust side for
 what reads this).
 
 **A daemon-spawned worker inherits launchd's own minimal environment**, not
@@ -66,7 +66,7 @@ not `Network.framework`, see its own doc comment; also where
 `launch_activate_socket` inherits a launchd-bound socket when this app runs
 under its own LaunchAgent, see `setup-user-agent.sh`),
 `SessionStore.swift` (spawns/tracks/kills `meshfox view --watcher-socket`
-workers, the daemon's own counterpart to `crates/cli/src/watcher.rs`'s
+workers, the daemon's own counterpart to `crates/app/src/watcher.rs`'s
 `Registry`), `AppDelegate.swift` (the tray menu + Finder's
 `application(_:open:)`), `main.swift` (resolves the `meshfox` binary, sets
 up `SIGTERM`/`SIGINT` handling, starts the run loop). `CLaunch/` is a tiny

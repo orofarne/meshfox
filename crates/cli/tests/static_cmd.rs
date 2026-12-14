@@ -290,7 +290,7 @@ fn refuses_to_clobber_a_non_empty_out_dir_without_force() {
 // TODO.canvas.md: "Опция sitemap.xml (+ даты обновления из git)" —
 // `--sitemap`'s own end-to-end behavior (unit coverage lives in
 // `meshfox_export` for everything upstream of the CLI; `sitemap.xml`
-// itself is generated entirely in `crates/cli/src/main.rs`, so it only has
+// itself is generated entirely in `crates/app/src/main.rs`, so it only has
 // a CLI-level test to exercise it at all).
 #[test]
 fn sitemap_lists_the_rendered_page_with_an_absolute_url() {

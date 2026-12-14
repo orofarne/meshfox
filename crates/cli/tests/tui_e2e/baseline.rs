@@ -1,9 +1,9 @@
 //! Regression coverage for the one path in this repo with zero real-
 //! terminal coverage before this suite existed: a key actually typed into
 //! a real terminal, going through the real `crossterm::event::read()`
-//! loop in `crates/cli/src/tui/mod.rs::run`, running a real process, and
+//! loop in `crates/app/src/tui/mod.rs::run`, running a real process, and
 //! the real output coming back through the real terminal. Every existing
-//! TUI test (`crates/cli/src/tui/{app,ui}.rs`) calls `App::on_key`/renders
+//! TUI test (`crates/app/src/tui/{app,ui}.rs`) calls `App::on_key`/renders
 //! via `TestBackend` directly — none of them touch that real path.
 
 use std::time::Duration;

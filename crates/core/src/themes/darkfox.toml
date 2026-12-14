@@ -1,5 +1,5 @@
 # Built-in default TUI theme. Mirrors the web UI's dark theme; colors the
-# TUI used to hardcode in `crates/cli/src/tui/` keep their ANSI names so the
+# TUI used to hardcode in `crates/app/src/tui/` keep their ANSI names so the
 # terminal's own palette still decides their exact shade.
 #
 # Color syntax: "#rrggbb" | "ansi:<name>" | "ansi:<0-255>" | "default".

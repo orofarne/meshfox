@@ -18,7 +18,7 @@
 //! Used to let independent `meshfox view <path>` invocations (separate
 //! watcher processes — see `crates/server/src/run_ledger.rs` for the
 //! unrelated per-`service`/`tty`/plain-run conflict-detection table, and
-//! `crates/cli/src/watcher.rs` for what a worker actually is) on the same
+//! `crates/app/src/watcher.rs` for what a worker actually is) on the same
 //! canvas file discover and reuse whichever one of them is already serving
 //! it, instead of each spawning its own worker/server pair.
 

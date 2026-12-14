@@ -1097,7 +1097,7 @@ export default function App() {
 
   // The "console" — a rolling transcript of the most recent run's output,
   // aggregated across every block it touches, independent of which node
-  // happens to be visible/selected. The TUI equivalent (`crates/cli/src/tui`'s
+  // happens to be visible/selected. The TUI equivalent (`crates/app/src/tui`'s
   // Output pane) keeps the same shape and the same collapse/auto-expand
   // policy — see that pane's own doc comments for the parity this mirrors.
   // Not persisted anywhere (a plain `useState`, gone on reload) — same "just

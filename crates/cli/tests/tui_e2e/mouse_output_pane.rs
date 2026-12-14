@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::fixtures;
 use crate::harness::TuiSession;
 
-/// Mirrors `crates/cli/src/tui/theme.rs::ACCENT` — kept as a plain literal
+/// Mirrors `crates/app/src/tui/theme.rs::ACCENT` — kept as a plain literal
 /// here rather than importing it, since `crates/cli` has no `[lib]`
 /// target for an integration test to link against (only `[[bin]]`); if
 /// `theme::ACCENT` is ever retuned, update this too.

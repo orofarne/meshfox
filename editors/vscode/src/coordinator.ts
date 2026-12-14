@@ -31,7 +31,7 @@ function canonical(p: string): string {
 }
 
 /**
- * Acts as the coordinator role `crates/cli/src/watcher.rs` documents —
+ * Acts as the coordinator role `crates/app/src/watcher.rs` documents —
  * reimplemented here in TypeScript per `meshfox_server::watcher_protocol`'s
  * own stated design goal (a plain, language-agnostic wire protocol so
  * *something else* can stand in for meshfox's own watcher). One instance
@@ -48,7 +48,7 @@ function canonical(p: string): string {
  * one when `server_socket` is configured, falling back to this class's own
  * private spawn-and-track behavior otherwise — the same `Us`/`Other`
  * decision every other meshfox frontend now makes via
- * `crates/cli/src/coordinator.rs::resolve` on the Rust side.
+ * `crates/app/src/coordinator.rs::resolve` on the Rust side.
  *
  * Unix-socket only — same known gap as meshfox's own watcher (see
  * TODO.canvas.md's "Полноценная поддержка Windows"), so `start()` refuses
@@ -183,7 +183,7 @@ export class Coordinator implements vscode.Disposable {
    *
    * If `server_socket` is configured (`config.ts`'s own local-wins-over-
    * global load, same as every other core-launch operation now checks —
-   * see `crates/cli/src/coordinator.rs`'s own doc comment on the Rust
+   * see `crates/app/src/coordinator.rs`'s own doc comment on the Rust
    * side), this *always* routes through that external coordinator instead
    * — get-or-spawn becomes its job, this extension never binds a worker of
    * its own for that canvas. A configured-but-unreachable coordinator is a

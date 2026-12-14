@@ -219,7 +219,7 @@ fn run_stays_attached_streams_output_and_ctrl_c_stops_the_service() {
 /// realistic shape of the scenario, not a contrived one) gets a
 /// `RunEvent::LockConflict` on its very first run — piped (non-tty) stdin
 /// must refuse the kill-and-retry outright rather than hang forever
-/// waiting for an answer nobody can type. See `crates/cli/src/main.rs`'s
+/// waiting for an answer nobody can type. See `crates/app/src/main.rs`'s
 /// `confirm_kill_and_retry`.
 #[test]
 fn lock_conflict_on_worker_routed_run_refuses_non_interactively() {

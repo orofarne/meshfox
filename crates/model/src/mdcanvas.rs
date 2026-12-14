@@ -283,7 +283,7 @@ pub fn parse_fold_override(raw: &str) -> Result<Option<bool>, String> {
 /// comment (`NodeMeta`'s own fields plus the explicit `parent=` override)
 /// — the canonical vocabulary `unknown_node_edge_attr` (below, `validate`-
 /// only) diffs a comment's own attribute keys against. Also what
-/// `crates/cli/src/tui/source_editor.rs`'s `Ctrl-p` popup mirrors, for the
+/// `crates/app/src/tui/source_editor.rs`'s `Ctrl-p` popup mirrors, for the
 /// same reason that file's own copy explains: no single list survived
 /// there to import before this one existed to import from.
 pub const NODE_ATTRS: &[&str] = &[

@@ -1,5 +1,5 @@
 //! Where a canvas's custom syntax-highlighting grammars live — shared by
-//! `meshfox-cli`'s TUI (`crates/cli/src/syntax_registry.rs`, which actually
+//! `meshfox-cli`'s TUI (`crates/app/src/syntax_registry.rs`, which actually
 //! loads them into a `syntect::parsing::SyntaxSet`) and `meshfox-server`'s
 //! `/api/syntax` (which just lists/serves the raw files to the browser).
 //! Neither directory's existence is required — both are simply absent for
@@ -47,7 +47,7 @@ pub fn local_syntax_dir(canvas_root: &Path) -> PathBuf {
 /// hand-rewritten to use only constructs `syntect` actually supports
 /// (typically `include`-ing `syntect`'s own already-loaded, independently-
 /// authored default for the same language — see
-/// `crates/cli/src/grammars/meshfox.tmLanguage.json` for the built-in
+/// `crates/app/src/grammars/meshfox.tmLanguage.json` for the built-in
 /// example, which does exactly this for Markdown). Loaded *after* the
 /// plain shared grammars in `syntax_registry::build_syntax_set`, so it
 /// wins the TUI's own name/scope resolution — the web side never reads

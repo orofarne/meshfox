@@ -4,7 +4,7 @@ fn main() {
     // leaving a newly built meshfox binary serving the previous frontend
     // bundle.
     //
-    // A debug build doesn't embed it (`debug-embed` is off): the server reads
+    // A debug build doesn't embed it (`debug-embed` is off): rust-embed reads
     // web/dist from disk on every request, so a frontend-only change needs no
     // Rust rebuild — and watching the directory there would relink the whole
     // binary after every `npm run build` (the e2e suite's `pretest:e2e`).

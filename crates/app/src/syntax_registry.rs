@@ -29,7 +29,7 @@ use syntect::parsing::{SyntaxSet, SyntaxSetBuilder};
 /// costs microseconds however many spans it holds. Because `edtui` hands the
 /// highlighter one line at a time, nothing here can depend on earlier lines —
 /// a fenced block's body is not highlighted as its language (it never was).
-/// See `crates/cli/src/grammars/meshfox.tmLanguage.json`, and TODO.canvas.md's
+/// See `crates/app/src/grammars/meshfox.tmLanguage.json`, and TODO.canvas.md's
 /// "Единая база языков подсветки" for why this *isn't* the same file the web
 /// side's injection grammar uses (real VS Code TextMate injections aren't
 /// something `syntect` supports at all).
@@ -37,7 +37,7 @@ const MESHFOX_GRAMMAR: &str = include_str!("grammars/meshfox.tmLanguage.json");
 
 /// The `find_syntax_by_name` token `ui.rs`'s full-screen source editor
 /// resolves to pick this grammar — see
-/// `crates/cli/src/grammars/meshfox.tmLanguage.json`'s own `"name"`.
+/// `crates/app/src/grammars/meshfox.tmLanguage.json`'s own `"name"`.
 pub const MESHFOX_MARKDOWN_SYNTAX_NAME: &str = "meshfox-markdown";
 
 /// meshfox's own bundled grammar *pool* (repo-root `grammars/`, not
@@ -681,7 +681,7 @@ mod meshfox_grammar_tests {
         );
     }
 
-    /// The whole point of `crates/cli/src/grammars/meshfox.tmLanguage.json`
+    /// The whole point of `crates/app/src/grammars/meshfox.tmLanguage.json`
     /// existing at all: a real `<!-- meshfox:... -->` marker comment, run
     /// through the actual production `build_syntax_set` + `with_meshfox_
     /// scope_colors`, must come out with the keyword/attribute-name/

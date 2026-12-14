@@ -13,7 +13,7 @@ import { nextFrames, selectNode, toolbarButton } from "./helpers";
 // same rendering path the canvas view does, so checking it there is
 // checking the real fix, not a mock of it.
 
-// A 1x1 transparent PNG — same fixture bytes `crates/cli/src/tui/app.rs`'s
+// A 1x1 transparent PNG — same fixture bytes `crates/app/src/tui/app.rs`'s
 // own `decode_data_url_image` tests use, kept in sync deliberately so a
 // screenshot of "does meshfox handle a real minimal PNG" is answered
 // identically on both sides.

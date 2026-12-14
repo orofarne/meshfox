@@ -187,7 +187,7 @@ impl TuiSession {
                         }
                         parser_for_thread.lock().unwrap().process(chunk);
                         // `Picker::from_query_stdio` (see `App::new`'s own
-                        // startup, `crates/cli/src/tui/app.rs::build_picker`)
+                        // startup, `crates/app/src/tui/app.rs::build_picker`)
                         // probes the real terminal for its image-protocol/
                         // cell-size capabilities, ending every probe with a
                         // Device Status Report (`ESC [ 5 n`) specifically
@@ -475,7 +475,7 @@ impl TuiSession {
 
     /// The foreground color vt100 recorded for the cell at 0-indexed
     /// `(row, col)` — `None` if nothing's been drawn there yet. For
-    /// asserting a focus/accent highlight (`crates/cli/src/tui/theme.rs`)
+    /// asserting a focus/accent highlight (`crates/app/src/tui/theme.rs`)
     /// actually landed on the pane a click targeted, where a text-only
     /// assertion can't tell (the text is the same either way — only its
     /// color changes).

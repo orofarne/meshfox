@@ -13,7 +13,7 @@ import CLaunch
 private let launchSocketName = "Listener"
 
 /// A persistent, well-known Unix domain socket listener — the daemon's own
-/// counterpart to `crates/cli/src/watcher.rs`'s private per-invocation one.
+/// counterpart to `crates/app/src/watcher.rs`'s private per-invocation one.
 /// Plain POSIX `socket`/`bind`/`listen`/`accept`, not `Network.framework`'s
 /// higher-level API: this is the one piece everything else depends on
 /// working correctly, so it's built on the C sockets API directly rather

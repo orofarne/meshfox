@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// Whether a browser tab should be opened for a session the moment its
-/// port becomes known — mirrors `crates/cli/src/watcher.rs`'s own
+/// port becomes known — mirrors `crates/app/src/watcher.rs`'s own
 /// `Entry.pending_open: Option<Option<String>>` (outer "wanted at all",
 /// inner "with this fragment").
 enum PendingOpen {
@@ -88,7 +88,7 @@ final class SessionStore {
     /// Caps how much of a failed worker's own stderr gets kept (and
     /// relayed back over the socket as an `AckReply`/`PortReply` error) —
     /// same value and reasoning as the Rust watcher's own
-    /// `CAPTURED_STDERR_LIMIT` (`crates/cli/src/watcher.rs`): enough for
+    /// `CAPTURED_STDERR_LIMIT` (`crates/app/src/watcher.rs`): enough for
     /// the one line that actually matters without an unbounded/adversarial
     /// worker turning a JSON reply line into a multi-megabyte one.
     private let capturedStderrLimit = 4096

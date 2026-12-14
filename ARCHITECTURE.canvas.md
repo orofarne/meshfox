@@ -18,13 +18,17 @@ crates/
             tree derivation, Markdown fence scanning, output-block
             rewriting, executors (bash, ...), auto-layout
   server/   library crate: axum HTTP backend (load/save a canvas file,
-            execute a block) + the built web/ UI, embedded at compile time
-            via rust-embed. No [[bin]] of its own — meshfox-cli links it.
-  cli/      the only binary: `meshfox`. `run` uses crates/core
-            directly; `view` starts crates/server's backend (with the UI
-            baked in) on localhost, read-only until the browser's "Edit"
-            button is clicked. One executable, no separate server process
-            to install or start.
+            execute a block). Serves the built web/ UI it is handed at
+            startup (`AssetSource`), or a directory named by MESHFOX_WEB_DIR.
+  app/      library crate: the whole CLI (subcommands, TUI, MCP, ...) as
+            `run_with_assets`. `run` uses crates/core directly; `view`
+            starts crates/server's backend on localhost, read-only until
+            the browser's "Edit" button is clicked.
+  webui/    library crate: embeds web/dist at compile time via rust-embed
+            (nothing else — so a frontend-only change rebuilds only this).
+  cli/      the only binary: `meshfox`, a few lines of main.rs wiring
+            crates/webui into crates/app, plus the integration tests. One
+            executable, no separate server process to install or start.
 web/        React + React Flow editor: renders the node/edge graph,
             in-node Markdown editing, run buttons wired to the server API.
             Built once (`npm run build`) and embedded into the `meshfox`
@@ -44,7 +48,7 @@ web/        React + React Flow editor: renders the node/edge graph,
 ### TUI
 <!-- meshfox:node id="tui" x=430 y=0 w=380 h=230 -->
 
-`crates/cli/src/tui/`: `meshfox tui`, a real terminal frontend (ratatui). Never touches the canvas file itself — every read/mutation goes through `worker_client` to whichever worker owns the file.
+`crates/app/src/tui/`: `meshfox tui`, a real terminal frontend (ratatui). Never touches the canvas file itself — every read/mutation goes through `worker_client` to whichever worker owns the file.
 
 ### MCP root
 <!-- meshfox:node id="mcp-root" x=860 y=0 w=380 h=210 -->
@@ -62,7 +66,7 @@ web/        React + React Flow editor: renders the node/edge graph,
 <!-- meshfox:edge from="cli-one-shot-ops" -->
 <!-- meshfox:edge from="mcp-root" -->
 
-`crates/cli/src/coordinator.rs`: the one function every frontend calls to decide "who is *the* worker for this file" — tried in order, a configured `server_socket` daemon, then the per-file `worker_lock`. `get_or_spawn` embeds a new worker (in-process, `tokio::spawn`) when this call wins the lock.
+`crates/app/src/coordinator.rs`: the one function every frontend calls to decide "who is *the* worker for this file" — tried in order, a configured `server_socket` daemon, then the per-file `worker_lock`. `get_or_spawn` embeds a new worker (in-process, `tokio::spawn`) when this call wins the lock.
 
 ### worker_lock
 <!-- meshfox:node id="worker-lock" x=900 y=585 w=380 h=230 -->
@@ -83,7 +87,7 @@ web/        React + React Flow editor: renders the node/edge graph,
 ### web/dist bundle
 <!-- meshfox:node id="web-dist-bundle" x=1290 y=950 w=380 h=210 -->
 
-Built React app, embedded into the `meshfox` binary at compile time via `rust-embed` (`meshfox_server::WebAssets`). Not shipped or loaded separately at runtime.
+Built React app, embedded into the `meshfox` binary at compile time via `rust-embed` (`crates/webui`, handed to the server as a `meshfox_server::AssetSource`). Not shipped or loaded separately at runtime.
 
 ### core (meshfox-core)
 <!-- meshfox:node id="core-meshfox-core" x=215 y=1290 w=380 h=210 -->

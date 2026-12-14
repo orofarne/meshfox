@@ -51,7 +51,7 @@ and persisting a cached block's output — see the root README's "Concept".
 
 **Platform support: macOS/Linux only for now.** The extension talks to
 `meshfox view --watcher-socket <path>` over a Unix domain socket, the same
-protocol `crates/cli/src/watcher.rs` speaks — a known gap tracked in the
+protocol `crates/app/src/watcher.rs` speaks — a known gap tracked in the
 repo's `TODO.canvas.md` under "Полноценная поддержка Windows".
 
 ## Syntax highlighting for raw `.md`/`.canvas.md` text
