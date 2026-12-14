@@ -5891,8 +5891,13 @@ mod tests {
                         } else {
                             assert_eq!(actual.symbol(), expected.symbol(), "{kind:?} skip={skip}");
                         }
-                        assert_eq!(actual.fg, expected.fg, "{kind:?} skip={skip}");
-                        assert_eq!(actual.bg, expected.bg, "{kind:?} skip={skip}");
+                        if kind != ProtocolType::Kitty {
+                            // Kitty encodes its random image id in the cell's
+                            // foreground colour (ratatui-image >= 11.1), so two
+                            // independently built protocols differ there.
+                            assert_eq!(actual.fg, expected.fg, "{kind:?} skip={skip}");
+                            assert_eq!(actual.bg, expected.bg, "{kind:?} skip={skip}");
+                        }
                         assert_eq!(
                             actual.diff_option, expected.diff_option,
                             "{kind:?} skip={skip}"

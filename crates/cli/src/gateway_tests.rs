@@ -180,7 +180,7 @@ fn temp_root(name: &str) -> PathBuf {
 /// The binary installs the process-wide rustls provider in `main`; tests build
 /// reqwest clients without going through it.
 fn ensure_crypto() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = meshfox_server::install_crypto_provider();
 }
 
 async fn harness(name: &str, token: Option<&str>, loopback: bool, allowed: &[&str]) -> Harness {

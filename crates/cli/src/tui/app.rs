@@ -11008,7 +11008,7 @@ mod tests {
 
     #[tokio::test]
     async fn configure_submits_only_from_the_explicit_button() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         for mouse in [false, true] {
             let mut app = app_with_blocks("configure-button", "").await;
             let statuses = serde_json::from_value(serde_json::json!([
@@ -11413,7 +11413,7 @@ mod tests {
     #[tokio::test]
     async fn open_uses_worker_action_without_reading_the_returned_path() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         for body in [
             r#"{"error":"missing.txt: No such file or directory"}"#,
             r#"{"action":"done"}"#,
@@ -12754,7 +12754,7 @@ mod tests {
     /// A real embedded worker for `path` (never the user's daemon: the lock
     /// is taken directly, no `server_socket` lookup) and an `App` talking to it.
     async fn app_with_real_worker(path: PathBuf) -> App {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         let canonical = path.canonicalize().unwrap();
         let guard = match meshfox_core::worker_lock::try_acquire(&canonical).unwrap() {
             meshfox_core::worker_lock::Acquired::Us(guard) => guard,
@@ -13124,7 +13124,7 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = App::new(path, tx, None, None).await.unwrap();
         // `main` installs the rustls provider reqwest needs; a test has to.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         let (port, request) = stub_worker().await;
         app.worker_port = Some(port);
 

@@ -216,7 +216,7 @@ mod tests {
     use std::time::Instant;
 
     async fn fixture(body: &str) -> Arc<AppState> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let dir = std::env::temp_dir().join(format!("mfx-lifecycle-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doc.md");

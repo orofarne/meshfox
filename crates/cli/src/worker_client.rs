@@ -3054,7 +3054,7 @@ mod tests {
     /// within the limit.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_worker_that_never_answers_ends_the_call_with_a_timeout_error() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         // Accepts and keeps the sockets open, never answering.
@@ -3091,7 +3091,7 @@ mod tests {
     #[tokio::test]
     async fn tui_image_protocol_reads_config_from_worker_and_accepts_older_workers() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         for (body, expected) in [
             (
                 r#"{"tuiImageProtocol":"sixel"}"#,
@@ -3121,7 +3121,7 @@ mod tests {
     #[tokio::test]
     async fn tui_image_colors_reads_config_from_worker_and_accepts_older_workers() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         for (body, expected) in [
             (r#"{"tuiImageColors":"256"}"#, Ok(Some("256".to_string()))),
             (r#"{"readOnly":false}"#, Ok(None)),
@@ -3149,7 +3149,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_that_is_gone_says_it_could_not_be_reached() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         // A port nothing listens on any more.
         let port = {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3199,7 +3199,7 @@ mod tests {
         std::env::set_var("MESHFOX_SERVER_SOCKET", "");
         // `main` installs the process-wide TLS provider reqwest needs; a
         // unit test never runs `main`.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = meshfox_server::install_crypto_provider();
         let dir = std::env::temp_dir().join(format!(
             "meshfox-put-raw-conflict-test-{}",
             uuid::Uuid::new_v4()

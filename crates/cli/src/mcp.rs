@@ -37,7 +37,7 @@ use futures_util::FutureExt;
 use meshfox_core::Canvas;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ServerCapabilities, ServerInfo};
+use rmcp::model::{CallToolResult, ServerCapabilities, ServerConfig};
 use rmcp::{tool, tool_handler, tool_router, ErrorData, ServerHandler, ServiceExt};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -3235,8 +3235,8 @@ impl ServerHandler for MeshfoxMcpRoot {
         self.tool_router.call(tcc).await
     }
 
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
             "Multi-canvas meshfox MCP server. Every canvas-scoped tool requires a canvas_id from \
              canvas_open first — there is no implicit 'current' canvas. canvas_open/canvas_close/ \
              canvas_list manage a registry of canvases, each served \

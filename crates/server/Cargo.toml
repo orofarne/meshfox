@@ -23,7 +23,8 @@ anyhow = "1.0.104"
 # "rustls-no-provider" (not "rustls") so reqwest doesn't force its default
 # crypto backend (aws-lc-rs, a slow C/asm build) — the binary already needs
 # rustls's "ring" backend for headless_chrome/self_update's ureq, and
-# installing that as the process-wide default (meshfox-cli's `main`) covers
+# installing that as the process-wide default (`install_crypto_provider`, called from
+# meshfox-cli's `main`) covers
 # reqwest too, without compiling two crypto libraries into one binary.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

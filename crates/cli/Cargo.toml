@@ -79,13 +79,6 @@ libc = "0.2"
 # Calendar picker for `date`/`datetime` variables (`tui::date_picker`) — the
 # same 0.3 `meshfox-core` already uses for its RFC3339 handling.
 time = "0.3"
-# Only for `main`'s `rustls::crypto::ring::default_provider().install_default()`
-# call — reqwest (via meshfox-server) uses rustls's "rustls-no-provider"
-# feature so it doesn't force the aws-lc-rs backend (a slow C/asm build);
-# `ring` is already compiled in either way (headless_chrome's `fetch` and
-# self_update both pull it in through ureq), this just makes it the one
-# process-wide default so reqwest has a provider to use at all.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 # `worker_client` — routes a `node <op>`/MCP mutation through an already-
 # running `meshfox view` worker's own `/api/nodes*` instead of editing the
 # canvas file directly (see that module's own doc comment). Already a real

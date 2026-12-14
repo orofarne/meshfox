@@ -1610,9 +1610,10 @@ fn main() {
     // connection happens. `ring` (not aws-lc-rs) so the binary only ever
     // compiles the one crypto backend headless_chrome/self_update already
     // need via ureq.
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .expect("no default rustls CryptoProvider installed yet");
+    assert!(
+        meshfox_server::install_crypto_provider(),
+        "a default rustls CryptoProvider was already installed"
+    );
 
     let args = splice_leading_canvas(std::env::args().collect());
 

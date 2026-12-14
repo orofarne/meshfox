@@ -71,11 +71,15 @@ fn overlapping_edits_open_a_comparison_and_take_theirs_discards_the_buffer() {
     session
         .wait_for("overlap changes made elsewhere", Duration::from_secs(10))
         .unwrap_or_else(|e| panic!("{e}"));
+    // The status line lands a frame before the comparison's footer; wait for
+    // the footer too instead of reading the screen in between.
+    session
+        .wait_for("take theirs", Duration::from_secs(10))
+        .unwrap_or_else(|e| panic!("{e}"));
     let screen = session.screen_text();
     assert!(screen.contains("THEIRS-LINE"), "screen:\n{screen}");
     assert!(screen.contains("MINE-LINE"), "screen:\n{screen}");
     assert!(screen.contains("theirs"), "screen:\n{screen}");
-    assert!(screen.contains("take theirs"), "screen:\n{screen}");
     // Nothing was written.
     let disk = on_disk(&canvas_path);
     assert!(disk.contains("THEIRS-LINE") && !disk.contains("MINE-LINE"));

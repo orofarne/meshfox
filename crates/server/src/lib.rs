@@ -36,6 +36,20 @@ use std::time::Duration;
 use tokio::sync::{broadcast, oneshot};
 use tower_http::cors::CorsLayer;
 
+/// Installs `ring` as the process-wide rustls crypto provider (reqwest is built
+/// with `rustls-no-provider`, so it has none of its own). Returns `false` if a
+/// provider was already installed. rustls deprecated this constructor because
+/// `ring` has no post-quantum key exchange; the connections made here (link
+/// previews, update checks, Chrome download) do not need it, and `aws-lc-rs`
+/// would add a second, slow-to-build crypto backend. Every call site goes
+/// through this one function so the allow lives in one place.
+#[allow(deprecated)]
+pub fn install_crypto_provider() -> bool {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .is_ok()
+}
+
 mod canvas_call;
 /// Sequenced broadcast log backing `/api/watch` — see its own module doc
 /// comment.
@@ -13474,7 +13488,7 @@ mod node_op_broadcast_tests {
         tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
 
         let pong = client
@@ -16527,7 +16541,7 @@ mod ws_tests {
 
         // Well inside the dependency's `sleep 1`.
         tokio::time::sleep(Duration::from_millis(400)).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let canvas: serde_json::Value = serde_json::from_str(
             &client
@@ -17356,7 +17370,7 @@ mod run_file_tests {
         let (status, body) = post_with(addr, "/api/nodes/f/open-folder", (name, &value)).await;
         assert_eq!(status, 503, "{body}");
 
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let info = |remote: bool| {
             let mut req = client.get(format!("http://{addr}/api/info"));
@@ -17817,7 +17831,7 @@ mod run_block_ws_tests {
 
         // Well inside the block's `sleep 1`, long after the run has started.
         tokio::time::sleep(Duration::from_millis(400)).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         // The revision a client would have read for `b` along with its body.
         let canvas: serde_json::Value = serde_json::from_str(
@@ -17898,7 +17912,7 @@ mod run_block_ws_tests {
             .unwrap()
             .contains("<!-- meshfox:output name=\"job\""));
 
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let history: serde_json::Value = serde_json::from_str(
             &client
@@ -18371,7 +18385,7 @@ mod session_skip_tests {
         let root = path.parent().unwrap().canonicalize().unwrap();
         std::fs::create_dir_all(root.join("inner")).unwrap();
         let addr = spawn_test_server(path).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let list = |requested: String, via_gateway: bool| {
             let query = {
@@ -19298,7 +19312,7 @@ echo merged
             "echo dep-ran-again",
             1,
         );
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let put = reqwest::Client::new()
             .put(format!("http://{addr}/api/canvas/raw"))
             // The revision of the file as `run_target` left it on disk.
@@ -19611,7 +19625,7 @@ mod vars_endpoint_tests {
             "```button name=\"launch\" deps=\"terminal[lang=hy]\"\nRun\n```\n",
         ));
         let addr = spawn_test_server(canvas_path.clone()).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let url = format!("http://{addr}/api/args");
         let initial = client
@@ -23877,7 +23891,7 @@ mod read_only_tests {
     async fn every_edit_is_refused_with_403_and_the_file_stays_as_it_was() {
         let (dir, canvas_path) = canvas_in_own_dir();
         let addr = spawn_read_only_server(canvas_path.clone()).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let base = format!("http://{addr}");
         let json = |body: serde_json::Value| body.to_string();
@@ -23915,7 +23929,7 @@ mod read_only_tests {
         let (dir, canvas_path) = canvas_in_own_dir();
         let read_only = spawn_read_only_server(canvas_path.clone()).await;
         let editable = spawn_test_server(canvas_path).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         for (addr, expected) in [(read_only, true), (editable, false)] {
             let body = client
@@ -24062,7 +24076,7 @@ mod confirmation_tests {
             std::fs::read_to_string(&effect).unwrap(),
             "cleanup\ntarget\n"
         );
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let prepared = reqwest::Client::new()
             .post(format!("http://{addr}/api/args"))
             .header("content-type", "application/json")
@@ -24189,7 +24203,7 @@ mod table_endpoint_tests {
         }
         let (dir, canvas_path) = canvas_with_csv();
         let addr = spawn_test_server(canvas_path).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let base = format!("http://{addr}");
 
@@ -24245,7 +24259,7 @@ mod table_endpoint_tests {
         )
         .unwrap();
         let addr = spawn_test_server(canvas_path).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let (status, meta) = get_json(&client, format!("http://{addr}/api/nodes/data/table")).await;
         assert_eq!(status, 200, "{meta}");
@@ -24382,7 +24396,7 @@ mod configured_file_access_tests {
         let config = dir.join(".meshfox/config.toml");
         std::fs::write(&config, "[files]\nallow = []\n").unwrap();
         let addr = spawn_test_server(path.clone()).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let asset = |file: &str| {
             let mut url = reqwest::Url::parse(&format!("http://{addr}/api/asset")).unwrap();
@@ -24568,7 +24582,7 @@ mod capability_tests {
     // fixture would otherwise run it.
     #[tokio::test]
     async fn no_exec_leaves_dynamic_choices_unresolved_without_running_the_producer() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         for (caps, expect_run) in [
             (Capabilities::NO_EXEC, false),
             (Capabilities::UNRESTRICTED, true),
@@ -24659,7 +24673,7 @@ mod capability_tests {
     async fn a_no_exec_worker_refuses_to_run_but_still_edits_and_reports_it() {
         let (dir, canvas_path) = canvas_in_own_dir();
         let (_state, addr) = spawn_server(canvas_path, Capabilities::NO_EXEC).await;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::install_crypto_provider();
         let client = reqwest::Client::new();
         let base = format!("http://{addr}");
 
