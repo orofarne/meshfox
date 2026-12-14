@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 type Rgb = (u8, u8, u8);
 
 static COLORS: OnceLock<(Option<Rgb>, Option<Rgb>)> = OnceLock::new();
+static TRUECOLOR: OnceLock<Option<bool>> = OnceLock::new();
 
 /// The terminal's default foreground, if it told us.
 pub fn fg() -> Option<Rgb> {
@@ -24,6 +25,13 @@ pub fn fg() -> Option<Rgb> {
 /// The terminal's default background, if it told us.
 pub fn bg() -> Option<Rgb> {
     COLORS.get().and_then(|c| c.1)
+}
+
+/// The terminal's own answer to the 24-bit color probe: `Some(true)` it keeps
+/// a 24-bit color it was given, `Some(false)` it says it does not, `None` it
+/// did not answer (or the probe was not sent: tmux, not a terminal).
+pub fn truecolor_probe() -> Option<bool> {
+    TRUECOLOR.get().copied().flatten()
 }
 
 /// `rgb:RRRR/GGGG/BBBB` (1–4 hex digits per channel, scaled to 8 bits) or
@@ -60,8 +68,21 @@ pub fn parse_color(spec: &str) -> Option<Rgb> {
 pub struct Replies {
     pub fg: Option<Rgb>,
     pub bg: Option<Rgb>,
+    /// The DECRQSS reply to the 24-bit probe, when there was one.
+    pub truecolor: Option<bool>,
     /// The DA1 reply (`ESC [ ? … c`) arrived: nothing more is coming.
     pub complete: bool,
+}
+
+/// Whether `payload` (the SGR setting a terminal reports back, `0;38:2::1:2:3`
+/// or `38;2;1;2;3`, separators varying) holds the probe's color 38;2;1;2;3.
+fn is_probe_color(payload: &str) -> bool {
+    let numbers: Vec<&str> = payload
+        .trim_end_matches('m')
+        .split([';', ':'])
+        .filter(|s| !s.is_empty())
+        .collect();
+    numbers.windows(5).any(|w| w == ["38", "2", "1", "2", "3"])
 }
 
 pub fn parse_replies(buf: &[u8]) -> Replies {
@@ -77,6 +98,14 @@ pub fn parse_replies(buf: &[u8]) -> Replies {
                 replies.fg = parse_color(spec);
             } else if let Some(spec) = body[..end].strip_prefix("11;") {
                 replies.bg = parse_color(spec);
+            }
+        } else if let Some(body) = rest.strip_prefix('P') {
+            // DCS: the reply to DECRQSS, `1$r<setting>m` or `0$r` (not valid).
+            let end = body.find(['\x07', '\x1b']).unwrap_or(body.len());
+            if let Some(setting) = body[..end].strip_prefix("1$r") {
+                replies.truecolor = Some(is_probe_color(setting));
+            } else if body[..end].starts_with("0$r") {
+                replies.truecolor = Some(false);
             }
         } else if let Some(body) = rest.strip_prefix("[?") {
             if body
@@ -99,26 +128,30 @@ pub fn query() {
         if std::env::var_os("TMUX").is_some() || std::env::var_os("STY").is_some() {
             return;
         }
-        let _ = COLORS.set(query_unix());
+        let (fg, bg, truecolor) = query_unix();
+        let _ = COLORS.set((fg, bg));
+        let _ = TRUECOLOR.set(truecolor);
     }
 }
 
 #[cfg(unix)]
-fn query_unix() -> (Option<Rgb>, Option<Rgb>) {
+fn query_unix() -> (Option<Rgb>, Option<Rgb>, Option<bool>) {
     use std::io::Write;
     use std::time::{Duration, Instant};
 
     // SAFETY: isatty only inspects the descriptors.
     if unsafe { libc::isatty(0) == 0 || libc::isatty(1) == 0 } {
-        return (None, None);
+        return (None, None, None);
     }
     let mut out = std::io::stdout();
     if out
-        .write_all(b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c")
+        // Colors, then the 24-bit probe (set 38;2;1;2;3, ask for the setting
+        // back, reset), then DA1 last as the "that was all".
+        .write_all(b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[38;2;1;2;3m\x1bP$qm\x1b\\\x1b[0m\x1b[c")
         .and_then(|_| out.flush())
         .is_err()
     {
-        return (None, None);
+        return (None, None, None);
     }
     let deadline = Instant::now() + Duration::from_millis(300);
     let mut buf: Vec<u8> = Vec::new();
@@ -149,7 +182,7 @@ fn query_unix() -> (Option<Rgb>, Option<Rgb>) {
         }
     }
     let replies = parse_replies(&buf);
-    (replies.fg, replies.bg)
+    (replies.fg, replies.bg, replies.truecolor)
 }
 
 #[cfg(test)]
@@ -183,6 +216,7 @@ mod tests {
             Replies {
                 fg: Some((229, 229, 229)),
                 bg: Some((39, 40, 34)),
+                truecolor: None,
                 complete: true
             }
         );
@@ -192,10 +226,32 @@ mod tests {
             Replies {
                 fg: None,
                 bg: None,
+                truecolor: None,
                 complete: true
             }
         );
         // Partial input is not complete.
         assert!(!parse_replies(b"\x1b]11;rgb:0000/0000/00").complete);
+    }
+
+    #[test]
+    fn reads_the_24_bit_probe_reply_in_the_formats_terminals_use() {
+        // xterm and friends: colon-separated with an empty color-space slot.
+        let xterm = parse_replies(b"\x1bP1$r0;38:2::1:2:3m\x1b\\\x1b[?62c");
+        assert_eq!(xterm.truecolor, Some(true));
+        assert!(xterm.complete);
+        // Semicolons, no leading 0.
+        assert_eq!(
+            parse_replies(b"\x1bP1$r38;2;1;2;3m\x1b\\").truecolor,
+            Some(true)
+        );
+        // The terminal knows the request but kept a different color (256).
+        assert_eq!(
+            parse_replies(b"\x1bP1$r0;38;5;16m\x1b\\").truecolor,
+            Some(false)
+        );
+        // "Not a valid request", and no answer at all.
+        assert_eq!(parse_replies(b"\x1bP0$r\x1b\\").truecolor, Some(false));
+        assert_eq!(parse_replies(b"\x1b[?1;2c").truecolor, None);
     }
 }

@@ -4201,6 +4201,14 @@ capability detection. The client fetches the public setting from `/api/info`
 when no env override is present. Invalid protocol values are reported at TUI
 startup. Nested canvases inherit the existing terminal Picker.
 
+The colors pictures may use in the Braille mode are `[tui] image_colors`, read
+from the same two files: `auto` (default), `truecolor` (or `24bit`), `256` or
+`16` (a bare `256` / `16` works too). `MESHFOX_IMAGE_COLORS` overrides it for
+one invocation; the worker reports the public setting (and a complaint about an
+invalid one, `tuiImageColorsError`) in `/api/info`, as for the protocol. `auto`
+works the depth out from `COLORTERM`/`TERM`, `TERM_PROGRAM` and a startup probe
+(see INTERFACES, "Image colors"). Older workers omit the field, which is `auto`.
+
 
 ## Run-scoped services and cleanup
 

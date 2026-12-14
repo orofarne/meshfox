@@ -264,6 +264,31 @@ fn tui_image_protocol_from_table(table: &toml::Table) -> Result<Option<String>, 
     }
 }
 
+/// Configured `[tui] image_colors`: how many colors the TUI may use for
+/// pictures (`auto`, `truecolor`/`24bit`, `256`, `16`; a bare `256` or `16` is
+/// accepted too). `None` means unset, which is `auto`. As with the protocol,
+/// the environment override belongs to the terminal client.
+pub fn tui_image_colors(canvas_root: &Path) -> Result<Option<String>, String> {
+    tui_image_colors_from_table(&load(canvas_root))
+}
+
+fn tui_image_colors_from_table(table: &toml::Table) -> Result<Option<String>, String> {
+    let Some(value) = table.get("tui").and_then(|tui| tui.get("image_colors")) else {
+        return Ok(None);
+    };
+    let text = match value {
+        toml::Value::String(s) => s.clone(),
+        toml::Value::Integer(n) => n.to_string(),
+        _ => return Err("tui.image_colors must be a string: auto, truecolor, 256, or 16".into()),
+    };
+    match text.as_str() {
+        "auto" | "truecolor" | "24bit" | "256" | "16" => Ok(Some(text)),
+        _ => Err(format!(
+            "invalid tui.image_colors={text:?}; expected auto, truecolor, 256, or 16"
+        )),
+    }
+}
+
 /// Configured `[tui] output_height_pct`: the Output pane's initial height as a
 /// percentage of the terminal. Anything but an integer in `1..=90` is ignored,
 /// so the TUI falls back to its own default instead of refusing to start.
@@ -636,6 +661,42 @@ mod tests {
         assert_eq!(pct("-5"), None);
         assert_eq!(pct("\"20\""), None);
         assert_eq!(tui_output_height_pct_from_table(&toml::Table::new()), None);
+    }
+
+    #[test]
+    fn tui_image_colors_uses_merged_config_and_validates_values() {
+        let table = |s: &str| s.parse::<toml::Table>().unwrap();
+        assert_eq!(tui_image_colors_from_table(&toml::Table::new()), Ok(None));
+        for (value, expected) in [
+            ("\"auto\"", "auto"),
+            ("\"truecolor\"", "truecolor"),
+            ("\"24bit\"", "24bit"),
+            ("\"256\"", "256"),
+            ("256", "256"),
+            ("16", "16"),
+        ] {
+            assert_eq!(
+                tui_image_colors_from_table(&table(&format!("[tui]\nimage_colors = {value}")))
+                    .unwrap()
+                    .as_deref(),
+                Some(expected),
+                "{value}"
+            );
+        }
+        // Local config wins over global like every other [tui] key.
+        let mut global = table("[tui]\nimage_colors = \"256\"\nimage_protocol = \"braille\"");
+        deep_merge(&mut global, table("[tui]\nimage_colors = \"truecolor\""));
+        assert_eq!(
+            tui_image_colors_from_table(&global).unwrap().as_deref(),
+            Some("truecolor")
+        );
+        assert_eq!(global["tui"]["image_protocol"].as_str(), Some("braille"));
+        for invalid in ["true", "8", "\"rgb\"", "2.5"] {
+            let err =
+                tui_image_colors_from_table(&table(&format!("[tui]\nimage_colors = {invalid}")))
+                    .unwrap_err();
+            assert!(err.contains("tui.image_colors"), "{err}");
+        }
     }
 
     #[test]

@@ -1414,6 +1414,14 @@ impl App {
         } else {
             None
         };
+        if std::env::var_os("MESHFOX_IMAGE_COLORS").is_none() {
+            if let Some(port) = worker_port {
+                let colors = crate::worker_client::tui_image_colors(port)
+                    .await
+                    .map_err(io::Error::other)?;
+                super::color_depth::set_configured(colors.as_deref());
+            }
+        }
         Self::new_with_picker(
             canvas_path,
             background_tx,
@@ -9724,6 +9732,8 @@ fn is_svg_path(path: &Path) -> bool {
 /// our cell-based image sizing (Sixel pixels can differ from reported cell
 /// metrics on Retina displays).
 fn build_picker(configured: Option<&str>) -> io::Result<Picker> {
+    super::color_depth::check_override()
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     let override_value = match std::env::var("MESHFOX_IMAGE_PROTOCOL") {
         Ok(value) => Some(value),
         Err(std::env::VarError::NotPresent) => None,
@@ -10041,8 +10051,13 @@ pub(super) fn prepared_image(
         None => pixels,
     };
     if super::image_render::braille_enabled() {
-        let grid =
-            super::braille::to_grid(&pixels, size.width, size.height, super::theme::surface_bg());
+        let grid = super::braille::to_grid(
+            &pixels,
+            size.width,
+            size.height,
+            super::theme::surface_bg(),
+            super::color_depth::current(),
+        );
         return Some(DocumentImage::cells(grid));
     }
     match picker.protocol_type() {

@@ -2109,9 +2109,15 @@ async fn api_info(
             Ok(protocol) => (protocol, None),
             Err(error) => (None, Some(error)),
         };
+    let (image_colors, image_colors_error) =
+        match meshfox_core::config::tui_image_colors(canvas_root_dir(&state.canvas_path)) {
+            Ok(colors) => (colors, None),
+            Err(error) => (None, Some(error)),
+        };
     Json(
         serde_json::json!({ "readOnly": state.read_only, "noExec": state.no_exec, "remote": gateway_root(&headers).is_some(), "secretStore": if keychain { "keychain" } else { "plaintext" },
-        "tuiImageProtocol": image_protocol, "tuiImageProtocolError": image_protocol_error }),
+        "tuiImageProtocol": image_protocol, "tuiImageProtocolError": image_protocol_error,
+        "tuiImageColors": image_colors, "tuiImageColorsError": image_colors_error }),
     )
 }
 
@@ -24332,16 +24338,23 @@ mod tui_image_config_tests {
         let config = dir.join(".meshfox/config.toml");
         std::fs::write(
             &config,
-            "private_setting = \"not-for-clients\"\n[tui]\nimage_protocol = \"sixel\"",
+            "private_setting = \"not-for-clients\"\n[tui]\nimage_protocol = \"sixel\"\nimage_colors = 256",
         )
         .unwrap();
         let state = build_state(path, false, None).await.unwrap();
         let Json(info) = api_info(State(state.clone()), axum::http::HeaderMap::new()).await;
         assert_eq!(info["tuiImageProtocol"], "sixel");
         assert!(info["tuiImageProtocolError"].is_null());
+        assert_eq!(info["tuiImageColors"], "256");
+        assert!(info["tuiImageColorsError"].is_null());
         assert!(!info.to_string().contains("not-for-clients"));
-        std::fs::write(&config, "[tui]\nimage_protocol = 7").unwrap();
+        std::fs::write(&config, "[tui]\nimage_protocol = 7\nimage_colors = \"rgb\"").unwrap();
         let Json(info) = api_info(State(state), axum::http::HeaderMap::new()).await;
+        assert!(info["tuiImageColors"].is_null());
+        assert!(info["tuiImageColorsError"]
+            .as_str()
+            .unwrap()
+            .contains("tui.image_colors"));
         assert!(info["tuiImageProtocol"].is_null());
         assert!(info["tuiImageProtocolError"]
             .as_str()

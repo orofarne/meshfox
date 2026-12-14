@@ -14,6 +14,7 @@ mod app;
 mod backend;
 mod braille;
 mod clipboard;
+mod color_depth;
 mod date_picker;
 mod document_layout;
 mod external_editor;

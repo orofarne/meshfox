@@ -830,6 +830,17 @@ pub async fn info(port: u16) -> WorkerInfo {
 /// Only the public image setting is exposed; the client never reads config files.
 /// Older workers omit the field and retain automatic protocol detection.
 pub async fn tui_image_protocol(port: u16) -> Result<Option<String>, String> {
+    tui_info_setting(port, "tuiImageProtocol").await
+}
+
+/// The configured `[tui] image_colors` (see `tui_image_protocol`).
+pub async fn tui_image_colors(port: u16) -> Result<Option<String>, String> {
+    tui_info_setting(port, "tuiImageColors").await
+}
+
+/// One public TUI setting of `/api/info`, or the worker's complaint about it
+/// (`<name>Error`).
+async fn tui_info_setting(port: u16, name: &str) -> Result<Option<String>, String> {
     let response = client()
         .get(format!("{}/api/info", base_url(port)))
         .timeout(time_limit(QUICK))
@@ -839,10 +850,10 @@ pub async fn tui_image_protocol(port: u16) -> Result<Option<String>, String> {
         .error_for_status()
         .map_err(|e| describe(&e))?;
     let info: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
-    if let Some(error) = info["tuiImageProtocolError"].as_str() {
+    if let Some(error) = info[format!("{name}Error")].as_str() {
         return Err(error.to_owned());
     }
-    Ok(info["tuiImageProtocol"].as_str().map(str::to_owned))
+    Ok(info[name].as_str().map(str::to_owned))
 }
 
 /// One region of a whole-file write that overlapped a concurrent change:
@@ -3103,6 +3114,35 @@ mod tests {
                 socket.write_all(response.as_bytes()).await.unwrap();
             });
             assert_eq!(tui_image_protocol(port).await, expected);
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn tui_image_colors_reads_config_from_worker_and_accepts_older_workers() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        for (body, expected) in [
+            (r#"{"tuiImageColors":"256"}"#, Ok(Some("256".to_string()))),
+            (r#"{"readOnly":false}"#, Ok(None)),
+            (
+                r#"{"tuiImageColorsError":"bad tui.image_colors"}"#,
+                Err("bad tui.image_colors".to_string()),
+            ),
+            // Another setting's complaint is not this one's.
+            (r#"{"tuiImageProtocolError":"bad protocol"}"#, Ok(None)),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 2048];
+                let count = socket.read(&mut request).await.unwrap();
+                assert!(String::from_utf8_lossy(&request[..count]).starts_with("GET /api/info "));
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                socket.write_all(response.as_bytes()).await.unwrap();
+            });
+            assert_eq!(tui_image_colors(port).await, expected);
             server.await.unwrap();
         }
     }
