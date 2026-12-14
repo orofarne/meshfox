@@ -221,9 +221,8 @@ a {
   gap: 0.75rem;
   padding: 0.5rem 1rem;
   border-bottom: 1px solid var(--node-border);
-  /* More buttons than a narrow screen has room for: the bar scrolls sideways
-   * on its own (a finger, or the wheel), instead of making the whole page
-   * wider than the screen and pushing the canvas out of view. */
+  /* Intermediate desktop widths may still overflow locally. The mobile
+   * toolbar switches secondary actions to a disclosure below. */
   overflow-x: auto;
   min-width: 0;
   flex-shrink: 0;
@@ -245,7 +244,7 @@ a {
 
 /* The title of a board (group root), after the brand; long ones are cut so
  * they never push the buttons off a narrow bar. */
-.toolbar > .toolbar-board-title {
+.toolbar .toolbar-board-title {
   flex: 0 1 auto;
   min-width: 3ch;
   max-width: 28ch;
@@ -254,7 +253,7 @@ a {
   opacity: 0.75;
 }
 
-.toolbar > .toolbar-board-title::before {
+.toolbar .toolbar-board-title::before {
   content: "· ";
 }
 
@@ -264,7 +263,7 @@ a {
 }
 
 /* Both app bars share the activity strip's compact button style. */
-.toolbar > button,
+.toolbar button,
 .activity-bar button {
   background: transparent;
   color: inherit;
@@ -276,12 +275,12 @@ a {
   opacity: 1;
 }
 
-.toolbar > button:hover,
+.toolbar button:hover,
 .activity-bar button:hover {
   background: var(--node-bg);
 }
 
-.toolbar > button:disabled,
+.toolbar button:disabled,
 .activity-bar button:disabled {
   opacity: 0.6;
   cursor: wait;
@@ -1797,9 +1796,8 @@ button > .mesh-node-running-spinner {
   padding: 0.5rem 0.75rem;
 }
 
-/* A narrow screen cannot hold two columns of text: the editor takes the
- * whole screen and the preview goes under the source instead of beside it
- * (the source gets the larger share: it is what is being typed into). */
+/* A narrow screen uses the full viewport; Source/Preview switch below
+ * instead of competing for the same editing space. */
 @media (max-width: 700px) {
   .mesh-text-editor {
     width: 100vw;
@@ -1808,15 +1806,6 @@ button > .mesh-node-running-spinner {
     border: 0;
   }
 
-  .mesh-text-editor-panes {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
-  }
-
-  .mesh-text-editor-source {
-    border-right: 0;
-    border-bottom: 1px solid var(--node-border);
-  }
 }
 
 /* Shown over the panes when the node's body was changed elsewhere while
@@ -4069,12 +4058,6 @@ button > .mesh-node-running-spinner {
 .activity-idle { opacity: 0.75; }
 .activity-list { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--node-border); background: var(--node-bg); max-height: 35vh; overflow-y: auto; }
 .activity-list .activity-row + .activity-row { margin-top: 0.75rem; }
-@media (max-width: 600px) {
-  .app-with-activity { --activity-height: 104px; }
-  .activity-main { height: 103px; flex-wrap: wrap; align-content: center; }
-  .activity-row { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
-  .activity-current { flex-basis: 100%; }
-}
 /* Portaled terminal pills must not cover the strip's Stop/Console buttons. */
 :root:has(.app-with-activity) .mesh-tty-pill { bottom: 60px; }
 
@@ -4087,11 +4070,6 @@ button > .mesh-node-running-spinner {
 .activity-bar .activity-failed { color: var(--fail); }
 @media (max-width: 800px) {
   .activity-actions .activity-control-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
-@media (max-width: 600px) {
-  .activity-summary { flex-basis: 100%; }
-  .activity-actions { width: 100%; justify-content: flex-end; }
-  :root:has(.app-with-activity) .mesh-tty-pill { bottom: 120px; }
 }
 
 /* ChoiceSelect.tsx — a `select` variable's filterable list (the browser
@@ -4194,4 +4172,58 @@ button > .mesh-node-running-spinner {
 .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+/* Preserve desktop ordering; narrow screens show only reading/search/done. */
+.responsive-toolbar > .toolbar-visible,
+.responsive-toolbar > .toolbar-feedback,
+.responsive-toolbar > .toolbar-overflow { display: contents; }
+.responsive-toolbar .toolbar-more { display: none; }
+@media (max-width: 700px) {
+  .responsive-toolbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; overflow-y:auto; overflow-x:hidden; max-height:60dvh; }
+  .responsive-toolbar > .toolbar-visible { display:contents; }
+  .responsive-toolbar > .toolbar-visible:has(strong) { display:block; flex:1; min-width:0; }
+  .responsive-toolbar .toolbar-board-title { display:none; }
+  .responsive-toolbar > .toolbar-overflow { display:none; }
+  .responsive-toolbar > .toolbar-feedback { display:block; order:1; flex-basis:100%; white-space:normal; overflow-wrap:anywhere; }
+  .responsive-toolbar.toolbar-expanded > .toolbar-overflow { display:block; order:2; flex-basis:100%; white-space:normal; }
+  .responsive-toolbar.toolbar-expanded > .toolbar-overflow button { width:100%; text-align:left; }
+  .responsive-toolbar .toolbar-more { display:block; width:44px; }
+  .responsive-toolbar button { min-height:44px; }
+  .responsive-toolbar .toolbar-search { font-size:0; width:44px; padding:8px; }
+  .responsive-toolbar .toolbar-search::after { content:"⌕"; font-size:24px; }
+  .activity-main { height:auto; min-height:59px; padding:7px 12px; flex-wrap:wrap; gap:6px; }
+  .activity-summary { flex:1; flex-basis:auto; }
+  .activity-actions { width:auto; margin-left:auto; flex-wrap:wrap; }
+  .activity-row { flex-wrap:wrap; gap:4px 8px; }
+  .activity-bar button { min-height:44px; min-width:44px; }
+  .activity-bar .activity-current { min-width:0; text-align:left; }
+  .activity-current { flex-basis:100%; }
+  .activity-actions:empty { display:none; }
+  :root[data-meshfox-editor] .activity-summary:has(> .activity-idle:not([role])) { display:none; }
+  :root[data-meshfox-editor] .activity-main:has(.activity-actions:empty):has(.activity-idle:not([role])) { display:none; }
+  :root:has(.app-with-activity) .mesh-tty-pill { bottom:calc(var(--wasm-pill-h, 0px) + 80px); }
+  .history-panel-list { min-width:0; }
+}
+@media (pointer:coarse) {
+  .mesh-node-icon-button, .mesh-node-add-child, .react-flow__controls-button,
+  .console-panel-close, .launcher button { min-width:44px; min-height:44px; }
+  .mesh-node-title button { min-width:44px; min-height:44px; }
+}
+
+.responsive-toolbar button { flex-shrink:0; white-space:nowrap; }
+.mesh-text-editor-mobile-tabs { display:none; }
+@media (max-width:700px) {
+  .mesh-text-editor-mobile-tabs { display:flex; gap:8px; padding:8px 12px; }
+  .mesh-text-editor-mobile-tabs button { min-height:44px; padding:8px 12px; font:inherit; color:var(--fg); background:var(--node-bg); border:1px solid var(--node-border); border-radius:5px; }
+  .mesh-text-editor-mobile-tabs button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+  .mesh-text-editor-panes { display:flex; }
+  .mesh-text-editor-source { flex:1; border-right:0; }
+  .mesh-text-editor-preview { display:none; }
+  .mesh-text-editor-mobile-preview .mesh-text-editor-source { display:none; }
+  .mesh-text-editor-mobile-preview .mesh-text-editor-preview { display:block; flex:1; }
+  .mesh-text-editor-actions { flex-wrap:wrap; padding-bottom:max(8px, env(safe-area-inset-bottom)); }
+  .mesh-text-editor-actions > span { flex-basis:100%; }
+  .mesh-text-editor-actions button, .mesh-source-editor-actions button, .vars-modal button { min-height:44px; }
+  .mesh-text-editor-header { flex-shrink:0; }
 }

@@ -35,6 +35,12 @@ function repoFolder(...rel: string[]): string {
   return dir;
 }
 
+async function enterEditMode(page: Page) {
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
+  if (!await edit.isVisible()) await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await edit.click();
+}
+
 const ROOT = '# Root\n<!-- meshfox:node id="root" -->\n\nThe root.\n\n';
 const INCLUDE = '## Notes\n<!-- meshfox:node id="notes" type="include" -->\n\n[notes](./notes.md)\n';
 
@@ -258,6 +264,7 @@ test("\"open another\" in the pill goes back to the launcher", async ({ page }) 
   await page.goto("/");
   await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
   await expect(page.getByText("The root.")).toBeVisible();
+  await page.locator("#wasm-pill summary").click();
   await page.locator("#wasm-pill").getByText("open another").click();
   await expect(page.locator("#launcher")).toBeVisible();
 });
@@ -548,7 +555,7 @@ test("a node's settings are edited in the page by the same code as the server's,
   await page.goto("/");
   await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
   await expect(page.getByText("child body")).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await enterEditMode(page);
 
   const child = page.locator('.react-flow__node[data-id="child"]');
   await child.locator(".mesh-node-title-text, .mesh-node-title-centered-text").first().click();
@@ -585,7 +592,7 @@ test("add a child node, delete it, save a layout — each is one undoable step o
   await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
   await expect(page.getByText("The root.")).toBeVisible();
   const raw = () => page.evaluate(() => fetch("api/canvas/raw").then((r) => r.text()));
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await enterEditMode(page);
 
   // "+" next to a node adds a child under it.
   const root = page.locator('.react-flow__node[data-id="root"]');
@@ -733,7 +740,7 @@ test("opening the same file again offers the draft, and keeps it until the user 
   await expect(page.getByText("added in the browser")).toBeVisible();
   await expect(page.locator("#wasm-pill")).toContainText("unsaved changes");
   // Restoring is a step like any other: one undo goes back to the file as opened.
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await enterEditMode(page);
   await page.getByRole("button", { name: /undo/ }).click();
   await expect(page.getByText("added in the browser")).toHaveCount(0);
 });
@@ -1123,7 +1130,7 @@ test("the strip stays under the node text editor: its buttons can be pressed", a
   await page.goto("/");
   await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
   await expect(page.getByText("The root.")).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await enterEditMode(page);
   await page.locator('.react-flow__node[data-id="root"] .mesh-node-title-text').first().click();
   await page.getByTitle("Edit this node's Markdown text").click();
   await expect(page.locator(".mesh-text-editor-source .monaco-editor")).toBeVisible();
@@ -1147,28 +1154,19 @@ test("the strip stays under the node text editor: its buttons can be pressed", a
   }
 });
 
-test("the toolbar scrolls sideways on its own when it does not fit; the page does not get wider", async ({ page }) => {
+test("the mobile toolbar keeps reading and done visible and moves secondary actions into a menu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 });
   const file = path.join(tmpDir(), "doc.canvas.md");
   fs.writeFileSync(file, ROOT + '## Child\n<!-- meshfox:node id="child" -->\n\nchild body\n');
   await page.goto("/");
   await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
-  await expect(page.getByText("The root.")).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-
-  const bar = page.locator(".toolbar");
-  const m = await bar.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-  expect(m.scroll, "edit mode has more buttons than 390px holds").toBeGreaterThan(m.client);
-  // The page itself stays the width of the screen.
+  await expect(page.getByRole("button", { name: "Document", exact: true })).toBeVisible();
+  await enterEditMode(page);
+  await expect(page.getByRole("button", { name: "done", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Auto-layout", exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Auto-layout", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  // Labels stay on one line.
-  const heights = await bar.locator("button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height));
-  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(12);
-  // The last button is reachable by scrolling the bar.
-  await bar.evaluate((el) => (el.scrollLeft = el.scrollWidth));
-  const last = (await bar.locator("button").last().boundingBox())!;
-  expect(last.x + last.width).toBeLessThanOrEqual(391);
-  expect(last.x).toBeGreaterThanOrEqual(0);
 });
 
 test.describe("iOS", () => {
@@ -1187,7 +1185,7 @@ test.describe("iOS", () => {
     await page.goto("/");
     await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
     await expect(page.getByText("The root.")).toBeVisible();
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await enterEditMode(page);
     await page.locator('.react-flow__node[data-id="root"] .mesh-node-title-text').first().click();
     await page.getByTitle("Edit this node's Markdown text").click();
     await expect(page.locator(".mesh-text-editor-source .monaco-editor")).toBeVisible();
@@ -1207,26 +1205,34 @@ async function openTextEditor(page: Page, width: number) {
   await page.goto("/");
   await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
   await expect(page.getByText("The root.")).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await enterEditMode(page);
   await page.locator('.react-flow__node[data-id="root"] .mesh-node-title-text').first().click();
   await page.getByTitle("Edit this node's Markdown text").click();
   await expect(page.locator(".mesh-text-editor-source .monaco-editor")).toBeVisible();
   const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
-  return { source: await box(".mesh-text-editor-source"), preview: await box(".mesh-text-editor-preview"), panel: await box(".mesh-text-editor") };
+  return { source: await box(".mesh-text-editor-source"), preview: width > 700 ? await box(".mesh-text-editor-preview") : null, panel: await box(".mesh-text-editor") };
 }
 
-test("the node text editor stacks its preview under the source on a narrow screen", async ({ page }) => {
-  const { source, preview, panel } = await openTextEditor(page, 390);
-  expect(preview.y, "preview below the source").toBeGreaterThanOrEqual(source.y + source.height - 1);
-  expect(Math.abs(preview.x - source.x), "same column").toBeLessThan(2);
-  expect(source.width, "each uses the full width").toBeGreaterThan(panel.width - 4);
-  expect(source.height, "the source gets the larger share").toBeGreaterThan(preview.height);
+test("the narrow node editor switches source and preview without losing text", async ({ page }) => {
+  const { source, panel } = await openTextEditor(page, 390);
+  expect(source.width).toBeGreaterThan(panel.width - 4);
+  await expect(page.locator(".mesh-text-editor-preview")).toBeHidden();
+  const editor = page.locator(".mesh-text-editor-source .monaco-editor");
+  await editor.click();
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+End" : "Control+End");
+  await page.keyboard.type(" preview survives");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.locator(".mesh-text-editor-preview")).toContainText("preview survives");
+  await expect(page.locator(".mesh-text-editor-source")).toBeHidden();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
+  await expect(editor).toBeVisible();
+  await expect(editor).toContainText("preview survives");
 });
 
 test("on a wide screen the preview stays beside the source", async ({ page }) => {
   const { source, preview } = await openTextEditor(page, 1200);
-  expect(preview.x).toBeGreaterThanOrEqual(source.x + source.width - 1);
-  expect(Math.abs(preview.y - source.y)).toBeLessThan(2);
+  expect(preview!.x).toBeGreaterThanOrEqual(source.x + source.width - 1);
+  expect(Math.abs(preview!.y - source.y)).toBeLessThan(2);
 });
 
 test.describe("touch fields", () => {
@@ -1251,7 +1257,7 @@ test.describe("touch fields", () => {
     // ... and the node settings dialog's.
     await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
     await expect(page.getByText("The root.")).toBeVisible();
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await enterEditMode(page);
     await page.locator('.react-flow__node[data-id="root"] .mesh-node-title-text').first().click();
     await page.locator('.mesh-node-toolbar button[title*="settings" i]').click();
     await expect(page.locator(".node-settings-modal")).toBeVisible();

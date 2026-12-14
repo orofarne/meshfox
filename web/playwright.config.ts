@@ -80,6 +80,12 @@ const QUICK_RUN_FIREFOX_FIXTURE = firefoxFixtureCopy("quick-run");
 for (const browser of ["chrome", "firefox"]) {
   fs.copyFileSync(path.join(FIXTURES_DIR, "quick-run.canvas.md"), path.join(FIXTURES_DIR, `activity-${browser}.canvas.md`));
 }
+// Mobile UI exercises the same real server, with a separate canvas per browser.
+for (const browser of ["chrome", "firefox"]) {
+  fs.copyFileSync(path.join(FIXTURES_DIR, "document-mode.canvas.md"), path.join(FIXTURES_DIR, `mobile-${browser}.canvas.md`));
+}
+const MOBILE_PORT = 4661;
+const MOBILE_FIREFOX_PORT = 4662;
 const ACTIVITY_PORT = 4638;
 const ACTIVITY_FIREFOX_PORT = 4639;
 // reload-live-run.spec.ts runs real blocks and the server remembers their output
@@ -385,6 +391,18 @@ export default defineConfig({
     ] as const
   ).flatMap(([browser, device]) => [
     {
+      name: `${browser}-mobile`,
+      testMatch: /(^|\/)mobile\.spec\.ts$/,
+      use: {
+        ...device,
+        hasTouch: true,
+        // Firefox supports touch emulation, but not Playwright's isMobile flag.
+        isMobile: browser === "chrome",
+        viewport: { width: 390, height: 844 },
+        baseURL: `http://127.0.0.1:${browser === "firefox" ? MOBILE_FIREFOX_PORT : MOBILE_PORT}`,
+      },
+    },
+    {
       name: `${browser}-deps`,
       testMatch: /(^|\/)deps\.spec\.ts$/,
       use: {
@@ -605,6 +623,15 @@ export default defineConfig({
     },
   ]),
   webServer: [
+    ...(["chrome", "firefox"] as const).map(browser => {
+      const port = browser === "firefox" ? MOBILE_FIREFOX_PORT : MOBILE_PORT;
+      return {
+        command: `${MESHFOX_VIEW} ${FIXTURES_DIR}/mobile-${browser}.canvas.md --port ${port} --no-open --no-auto-exit`,
+        url: `http://127.0.0.1:${port}/api/canvas`,
+        reuseExistingServer: false,
+        timeout: 60_000,
+      };
+    }),
     {
       command: `${MESHFOX_VIEW} ${FIXTURES_DIR}/lifted-edges.canvas.md --port ${LIFTED_EDGES_PORT} --no-open --no-auto-exit`,
       url: `http://127.0.0.1:${LIFTED_EDGES_PORT}/api/canvas`,

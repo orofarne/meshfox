@@ -42,7 +42,7 @@ export function useMonacoReady(): boolean {
  * changed prop on every keystroke). */
 export const MONACO_OPTIONS: MonacoNS.editor.IStandaloneEditorConstructionOptions = {
   fontFamily: "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-  fontSize: 13,
+  fontSize: typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? 16 : 13,
   minimap: { enabled: false },
   wordWrap: "on",
   scrollBeyondLastLine: false,
@@ -177,6 +177,7 @@ export function NodeTextEditor({
   title, initialText, serverText, serverRev, serverVersion, serverSession,
   onChange, onOpenSettings, onClose,
 }: NodeTextEditorProps) {
+  const [mobilePreview, setMobilePreview] = useState(false);
   const [text, setTextState] = useState(initialText);
   const textRef = useRef(initialText);
   const setText = (value: string) => {
@@ -398,7 +399,7 @@ export function NodeTextEditor({
           void saveRef.current(false);
         }
       }}>
-      <div className="mesh-text-editor" onClick={(e) => e.stopPropagation()}>
+      <div className={mobilePreview ? "mesh-text-editor mesh-text-editor-mobile-preview" : "mesh-text-editor"} onClick={(e) => e.stopPropagation()}>
         <div className="mesh-text-editor-header">
           <input
             className="mesh-text-editor-title-input"
@@ -456,6 +457,10 @@ export function NodeTextEditor({
             )}
           </div>
         )}
+        <div className="mesh-text-editor-mobile-tabs" aria-label="Editor view">
+          <button type="button" aria-pressed={!mobilePreview} onClick={() => setMobilePreview(false)}>Source</button>
+          <button type="button" aria-pressed={mobilePreview} onClick={() => setMobilePreview(true)}>Preview</button>
+        </div>
         <div className="mesh-text-editor-panes">
           <div className="mesh-text-editor-source" data-vscode-context="{}">
             {monacoReady ? (

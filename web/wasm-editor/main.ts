@@ -22,6 +22,8 @@ import "@fontsource/fira-code/600.css";
 // light/dark handling as the app it opens.
 import "../src/index.css";
 
+document.documentElement.dataset.meshfoxEditor = "true";
+
 const STYLE = `
   .launcher { min-height:100%; display:flex; flex-direction:column; }
   .launcher .toolbar .brand { font-weight:600; color:var(--accent); letter-spacing:.02em; display:flex; align-items:center; gap:.5rem; }
@@ -65,14 +67,24 @@ const STYLE = `
   /* Floats over the app, bottom centre: React Flow's controls sit bottom left
      and its minimap bottom right, so the middle is the free place. */
   #wasm-pill { position:fixed; left:50%; transform:translateX(-50%); bottom:12px; z-index:1000; max-width:calc(100vw - 460px); font:12px "Fira Code", system-ui, sans-serif; background:var(--node-bg); color:var(--fg); border:1px solid var(--node-border); padding:4px 10px; border-radius:999px; opacity:.9; }
-  /* A narrow screen has no free middle: the strip becomes a bar across the
-     bottom, and React Flow's controls and minimap sit above it (--wasm-pill-h
-     is its height, kept by pill()). */
+  /* A narrow screen docks the file bar below the app. Its measured height
+     reserves space for the canvas, activity strip and console. */
   @media (max-width: 900px) {
     #wasm-pill { left:8px; right:8px; bottom:8px; transform:none; max-width:none; border-radius:12px; padding:6px 10px; line-height:1.7; }
-    .react-flow__panel.bottom { margin-bottom: calc(var(--wasm-pill-h, 0px) + 15px) !important; }
   }
-  #wasm-pill a { color:var(--accent); margin-left:8px; cursor:pointer; text-decoration:underline; }
+  #wasm-pill button, #wasm-pill summary { font:inherit; color:var(--fg); background:var(--node-bg); border:1px solid var(--node-border); border-radius:5px; padding:6px 10px; cursor:pointer; }
+  #wasm-pill { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+  #wasm-pill .wasm-files { position:relative; }
+  #wasm-pill .wasm-files-actions { position:absolute; bottom:100%; right:0; padding:8px; display:flex; flex-direction:column; gap:6px; background:var(--node-bg); border:1px solid var(--node-border); border-radius:8px; width:200px; max-height:60dvh; overflow:auto; }
+  #wasm-pill > span { flex-basis:100%; overflow-wrap:anywhere; }
+  @media (max-width:900px) {
+    #wasm-pill { left:0; right:0; bottom:0; border-radius:0; padding:8px 12px max(8px, env(safe-area-inset-bottom)); opacity:1; }
+    #wasm-pill button, #wasm-pill summary { min-height:44px; box-sizing:border-box; display:flex; align-items:center; }
+    #wasm-pill > .wasm-files { margin-left:auto; }
+    :root[data-meshfox-editor] .app-with-activity { padding-bottom:calc(var(--activity-height, 0px) + var(--wasm-pill-h, 0px)); }
+    :root[data-meshfox-editor] .activity-bar { bottom:var(--wasm-pill-h, 0px); }
+    :root[data-meshfox-editor] .app-with-activity .console-panel { bottom:calc(var(--activity-height, 0px) + var(--wasm-pill-h, 0px)); }
+  }
 `;
 
 type HistoryState = { meshfox: "launcher" } | { meshfox: "document"; path?: string } | null;
@@ -302,14 +314,14 @@ function pill(doc: Document, backend: Backend, pending?: Draft): { element: HTML
     folderPicker,
     ...(pending
       ? [
-          el("a", { id: "wasm-restore", textContent: "restore them", onclick: () => decide(true) }),
-          el("a", { id: "wasm-discard", textContent: "discard", onclick: () => decide(false) }),
+          el("button", { id: "wasm-restore", textContent: "restore them", onclick: () => decide(true) }),
+          el("button", { id: "wasm-discard", textContent: "discard", onclick: () => decide(false) }),
         ]
       : []),
-    ...(savePicker() && !doc.pack ? [el("a", { id: "wasm-save", textContent: "save", onclick: () => void save() })] : []),
+    ...(savePicker() && !doc.pack ? [el("button", { id: "wasm-save", textContent: "save", onclick: () => void save() })] : []),
     ...(doc.pack
       ? [
-          el("a", {
+          el("button", {
             id: "wasm-download",
             textContent: "download pack",
             onclick: () => {
@@ -317,16 +329,21 @@ function pill(doc: Document, backend: Backend, pending?: Draft): { element: HTML
               draw();
             },
           }),
-          el("a", { id: "wasm-download-canvas", textContent: "download canvas", onclick: () => download(doc, backend) }),
+          el("button", { id: "wasm-download-canvas", textContent: "download canvas", onclick: () => download(doc, backend) }),
         ]
-      : [el("a", { id: "wasm-download", textContent: "download", onclick: () => download(doc, backend) })]),
-    el("a", { id: "wasm-add-files", textContent: "add files…", onclick: () => filePicker.click() }),
-    el("a", { id: "wasm-add-folder", textContent: "add folder…", onclick: () => folderPicker.click() }),
-    el("a", { textContent: "open another", onclick: () => history.back() }),
+      : [el("button", { id: "wasm-download", textContent: "download", onclick: () => download(doc, backend) })]),
+    el("details", { className: "wasm-files" },
+      el("summary", { textContent: "Files…" }),
+      el("div", { className: "wasm-files-actions" },
+        el("button", { id: "wasm-add-files", textContent: "add files…", onclick: () => filePicker.click() }),
+        el("button", { id: "wasm-add-folder", textContent: "add folder…", onclick: () => folderPicker.click() }),
+        el("button", { textContent: "open another", onclick: () => history.back() }),
+      ),
+    ),
   );
   // The height the bar takes at the bottom, for the rules above.
   const watcher = new ResizeObserver(() =>
-    document.documentElement.style.setProperty("--wasm-pill-h", `${element.offsetHeight + 8}px`),
+    document.documentElement.style.setProperty("--wasm-pill-h", `${element.offsetHeight}px`),
   );
   watcher.observe(element);
   return {
@@ -335,6 +352,7 @@ function pill(doc: Document, backend: Backend, pending?: Draft): { element: HTML
       unsubscribe();
       watcher.disconnect();
       element.remove();
+      document.documentElement.style.removeProperty("--wasm-pill-h");
     },
   };
 }

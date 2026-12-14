@@ -1,3 +1,4 @@
+import { ResponsiveToolbar } from "./ResponsiveToolbar";
 import { canvasVersionGate } from "./canvasVersion";
 import { retainLiveBlocks } from "./liveBlockSnapshot";
 import { colorMeshfoxLine } from "./meshfoxLine";
@@ -4134,7 +4135,7 @@ export default function App() {
 
   const toolbar = useMemo(
     () => (
-      <div className="toolbar">
+      <ResponsiveToolbar>
         <strong>meshfox</strong>
         {boardTitle && (
           <span className="toolbar-board-title" title={boardTitle}>
@@ -4205,6 +4206,7 @@ export default function App() {
               ⚙ options
             </button>
             <button
+              className="toolbar-primary"
               onClick={() => setEditMode(false)}
               disabled={sourceMode && sourceDirty}
               title={sourceMode && sourceDirty ? "Save or discard source changes first" : undefined}
@@ -4224,7 +4226,7 @@ export default function App() {
         {!editMode && !workerReadOnly && <button onClick={() => setEditMode(true)}>Edit</button>}
         {!editMode && !documentNodeId && (
           <button
-            className={documentMode ? "deps-toggle deps-toggle-active" : "deps-toggle"}
+            className={documentMode ? "toolbar-primary deps-toggle deps-toggle-active" : "toolbar-primary deps-toggle"}
             onClick={() => {
               if (!documentMode) closeSearch();
               setDocumentMode((d) => !d);
@@ -4262,7 +4264,7 @@ export default function App() {
           </button>
         )}
         <button
-          className={searchOpen ? "deps-toggle deps-toggle-active" : "deps-toggle"}
+          className={searchOpen ? "toolbar-search deps-toggle deps-toggle-active" : "toolbar-search deps-toggle"}
           onClick={() => (searchOpen ? closeSearch() : openSearch())}
           disabled={sourceMode || canvasDocumentMode}
           title={
@@ -4284,7 +4286,7 @@ export default function App() {
         >
           {themePreference === "system" ? "Theme: Auto" : themePreference === "light" ? "Theme: Light" : "Theme: Dark"}
         </button>
-      </div>
+      </ResponsiveToolbar>
     ),
     [
       boardTitle,

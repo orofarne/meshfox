@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { activityIsLive, type ActivityAddress, type RunActivity } from "./runActivity";
 
 const labels = {
@@ -27,6 +27,15 @@ export function ActivityBar({ activities, services, onLocate, onStop, onConsole,
   onConsole: () => void;
   consoleOpen: boolean;
 }) {
+  const mainRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const main = mainRef.current;
+    const app = main?.closest<HTMLElement>(".app-with-activity");
+    if (!main || !app) return;
+    const observer = new ResizeObserver(() => app.style.setProperty("--activity-height", `${main.getBoundingClientRect().height + 1}px`));
+    observer.observe(main);
+    return () => { observer.disconnect(); app.style.removeProperty("--activity-height"); };
+  }, []);
   const [now, setNow] = useState(Date.now());
   const [expanded, setExpanded] = useState(false);
   const [stopping, setStopping] = useState<string[]>([]);
@@ -65,7 +74,7 @@ export function ActivityBar({ activities, services, onLocate, onStop, onConsole,
   }
   return <div className="activity-bar" aria-label="Current activity">
     {expanded && live.length > 1 && <div className="activity-list" aria-label="Running chains">{live.map(row)}</div>}
-    <div className="activity-main">
+    <div className="activity-main" ref={mainRef}>
       <div className="activity-summary">
         {checkingVars ? <span className="activity-idle" role="status">
           <span className="activity-symbol activity-busy" aria-hidden="true">◌</span> Checking variables…
