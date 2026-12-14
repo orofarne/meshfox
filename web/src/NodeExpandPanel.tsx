@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
   ReactFlow,
@@ -138,6 +138,22 @@ export function NodeExpandPanel({
       return offset ? { ...change, position: { x: change.position.x + offset.x, y: change.position.y + offset.y } } : change;
     }));
   };
+
+  // Esc closes the panel. Listens on `window` (bubble phase) so a dialog or
+  // popover opened from inside the panel, which handles its own Esc on
+  // `document` and stops propagation, is dismissed first; an Esc already
+  // consumed (`defaultPrevented`) or typed into an editable field (inline
+  // title/tag edit cancelling itself) is left alone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   return createPortal(
     <div className="mesh-expand-backdrop" onClick={onClose}>
