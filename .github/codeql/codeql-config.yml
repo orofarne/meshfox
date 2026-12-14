@@ -1,0 +1,12 @@
+name: meshfox CodeQL config
+
+# Integration tests live in their own files and assert on error messages that
+# CodeQL's cleartext-logging heuristics flag (variable *names* such as
+# `$PASSWORD`, never values). Unit tests sit inside `#[cfg(test)]` modules of
+# source files, which paths-ignore cannot separate from production code; those
+# are dismissed in the Security tab instead.
+paths-ignore:
+  - "**/tests/**"
+  - "web/e2e*/**"
+  - "web/**/*.test.ts"
+  - "web/**/*.test.tsx"
