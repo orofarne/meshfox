@@ -215,7 +215,7 @@ pub fn list_within(
         entries.push(FsEntry {
             name,
             is_dir,
-            size: (!is_dir).then(|| md.len()),
+            size: (!is_dir).then_some(md.len()),
         });
     }
     entries.sort_by(|a, b| {

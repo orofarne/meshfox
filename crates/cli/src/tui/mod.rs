@@ -704,14 +704,16 @@ async fn main_loop(
                 // A burst of wheel events is applied together and drawn once:
                 // drawing between them only to throw the frame away is what
                 // made scrolling over images lag behind the wheel.
-                while scrolled {
-                    match input_rx.try_recv() {
-                        Ok(next) if is_wheel(&next) => handle_input(app, next).await,
-                        Ok(next) => {
-                            stashed = Some(next);
-                            break;
+                if scrolled {
+                    loop {
+                        match input_rx.try_recv() {
+                            Ok(next) if is_wheel(&next) => handle_input(app, next).await,
+                            Ok(next) => {
+                                stashed = Some(next);
+                                break;
+                            }
+                            Err(_) => break,
                         }
-                        Err(_) => break,
                     }
                 }
             }

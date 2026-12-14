@@ -59,7 +59,7 @@ impl DurationStats {
         let n = samples.len();
         let median_ms = if n == 0 {
             None
-        } else if n % 2 == 0 {
+        } else if n.is_multiple_of(2) {
             Some(samples[n / 2 - 1] as f64 / 2.0 + samples[n / 2] as f64 / 2.0)
         } else {
             Some(samples[n / 2] as f64)
@@ -311,13 +311,12 @@ pub(crate) fn summarize(
                         None,
                     );
                 }
-                "killed" => {
+                "killed"
                     // The terminal killed event can name a step which already
                     // ended while cleanup was running. Do not count it twice.
-                    if pending.remove(&key).is_some() {
+                    if pending.remove(&key).is_some() => {
                         stats.record(summary.id, &item.time, "killed", None);
                     }
-                }
                 _ => {}
             }
         }

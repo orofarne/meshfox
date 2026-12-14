@@ -3068,7 +3068,7 @@ fn assign_ids(segments: &[Segment]) -> Result<Vec<String>, ParseError> {
             segments[i]
                 .node_attrs
                 .get("id")
-                .map_or(true, |v| v == ROOT_ID)
+                .is_none_or(|v| v == ROOT_ID)
         })
         .unwrap_or(false);
     let mut used = HashSet::new();

@@ -105,8 +105,7 @@ struct Snapshot {
 
 impl Snapshot {
     fn from_app(app: &App) -> Self {
-        let mut snapshot = Self::default();
-        snapshot.waiting = if app.run_confirmation.is_some() {
+        let waiting = if app.run_confirmation.is_some() {
             Some("confirmation".into())
         } else if let Some(conflict) = &app.service_conflict {
             Some(conflict.block_name.clone())
@@ -121,6 +120,10 @@ impl Snapshot {
             Some(format!("{node}/{block}"))
         } else {
             None
+        };
+        let mut snapshot = Self {
+            waiting,
+            ..Self::default()
         };
         let key = |node: &str, block: &str| format!("{node}/{block}");
         let is_service = |node: &str, block: &str| {
@@ -341,7 +344,7 @@ impl CanvasStatus {
         {
             // A completed process's timer is not the timer of chain cleanup.
             app.foreground_step()
-                .and_then(|_| app.run.as_ref())
+                .and(app.run.as_ref())
                 .map(|run| run.step_started.elapsed())
         } else {
             elapsed

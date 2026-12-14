@@ -75,8 +75,8 @@ impl Theme {
 pub fn looks_like_svg(text: &str) -> bool {
     let mut rest = text.trim_start_matches('\u{feff}').trim_start();
     loop {
-        if rest.starts_with("<svg") {
-            return rest[4..]
+        if let Some(after) = rest.strip_prefix("<svg") {
+            return after
                 .chars()
                 .next()
                 .is_some_and(|c| c.is_whitespace() || c == '>' || c == '/');

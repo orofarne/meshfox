@@ -24,7 +24,7 @@ pub fn explain_env_too_large(
         .filter(|(k, _)| !is_run_context(k))
         .map(|(k, v)| (k.to_string_lossy().into_owned(), v.len()))
         .collect();
-    sizes.sort_by(|a, b| b.1.cmp(&a.1));
+    sizes.sort_by_key(|size| std::cmp::Reverse(size.1));
     let largest: Vec<String> = sizes
         .iter()
         .take(3)
@@ -88,9 +88,9 @@ where
 {
     let inherited: BTreeMap<_, _> = inherited.into_iter().collect();
     let mut remove: Vec<_> = inherited
-        .iter()
-        .map(|(k, _)| k.clone())
+        .keys()
         .filter(|k| is_run_context(k))
+        .cloned()
         .collect();
     for name in [
         "MESHFOX_ENV_NAMES",

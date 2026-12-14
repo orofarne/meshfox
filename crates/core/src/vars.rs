@@ -356,7 +356,7 @@ pub fn filter_choices(choices: &[String], query: &str) -> Vec<usize> {
 /// for any other kind of variable.
 pub fn pending_choices_source(decl: &VarDecl) -> Option<&str> {
     (decl.var_type == VarType::Select && decl.choices.is_empty())
-        .then(|| decl.choices_var.as_deref())
+        .then_some(decl.choices_var.as_deref())
         .flatten()
 }
 
@@ -2742,7 +2742,7 @@ mod tests {
                 &VarCache::in_memory(),
                 &HashMap::new(),
             );
-            assert!(r.values.get("F").is_none(), "{d} must not resolve silently");
+            assert!(!r.values.contains_key("F"), "{d} must not resolve silently");
             assert_eq!(r.missing[0].default.as_deref(), Some(d));
         }
         let decls = vec![file_decl("F", Some("@tmp/out.mp4"), FileMode::Save)];
@@ -2797,7 +2797,7 @@ mod tests {
                 &VarCache::in_memory(),
                 &HashMap::new(),
             );
-            assert!(r.values.get("W").is_none(), "{d} must not resolve silently");
+            assert!(!r.values.contains_key("W"), "{d} must not resolve silently");
             assert_eq!(r.missing.len(), 1, "{d}");
             assert_eq!(r.missing[0].default.as_deref(), Some(d)); // offered as pre-fill
         }
@@ -4333,9 +4333,9 @@ mod tests {
 
     #[test]
     fn resolve_casts_a_default_var_and_a_supplied_choice() {
-        let decls = cast_decls(concat!(
+        let decls = cast_decls(
             "<!-- meshfox:var name=\"C\" type=\"select\" choices_var=\"TXT|lines\" -->\n",
-        ));
+        );
         let overrides: HashMap<String, String> = [
             ("C".to_string(), "y z".to_string()),
             ("TXT".to_string(), "x\ny z".to_string()),

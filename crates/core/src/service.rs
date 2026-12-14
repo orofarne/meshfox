@@ -47,7 +47,7 @@ fn duration<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Duration, D::Error
         ));
     };
     let seconds = number.parse::<f64>().unwrap_or(f64::NAN) * scale;
-    if !seconds.is_finite() || seconds < 0.001 || seconds > 3600.0 {
+    if !seconds.is_finite() || !(0.001..=3600.0).contains(&seconds) {
         return Err(serde::de::Error::custom(
             "duration must be between 1ms and 1h",
         ));

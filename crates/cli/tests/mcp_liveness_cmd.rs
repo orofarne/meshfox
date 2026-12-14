@@ -442,9 +442,7 @@ async fn a_stuck_call_on_one_canvas_blocks_neither_the_list_nor_the_other_canvas
     let _ = worker.kill();
     reap(worker).await;
     // The spawned call has finished and let go of its share of the client.
-    let client = std::sync::Arc::try_unwrap(client)
-        .ok()
-        .expect("no other owner left");
+    let client = std::sync::Arc::try_unwrap(client).expect("no other owner left");
     finish(client, &dir).await;
 }
 
@@ -482,9 +480,7 @@ async fn calls_on_one_canvas_run_one_at_a_time() {
     signal(worker.id(), "CONT");
     let _ = worker.kill();
     reap(worker).await;
-    let client = std::sync::Arc::try_unwrap(client)
-        .ok()
-        .expect("no other owner left");
+    let client = std::sync::Arc::try_unwrap(client).expect("no other owner left");
     finish(client, &dir).await;
 }
 

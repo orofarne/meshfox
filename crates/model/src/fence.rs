@@ -999,9 +999,9 @@ pub fn file_node_markdown(node: &crate::canvas::Node, code: &str) -> Option<Stri
                     .trim_start_matches("meshfox:output"),
             )
             .remove("hash");
-            if hash.is_some() && hash == node.block_fingerprint {
+            if let Some(old) = hash.as_ref().filter(|_| hash == node.block_fingerprint) {
                 region = region.replacen(
-                    &format!("hash=\"{}\"", hash.unwrap()),
+                    &format!("hash=\"{old}\""),
                     &format!("hash=\"{current}\""),
                     1,
                 );
@@ -1116,14 +1116,14 @@ pub fn scan_render_blocks(markdown: &str) -> Vec<RenderBlock> {
                 .is_some_and(|v| v != "true" && !v.is_empty())
             {
                 Some("starlark render is a bare flag".to_owned())
-            } else if let Some(key) = attrs
-                .keys()
-                .filter(|key| !["render", "constraint", "name", "output"].contains(&key.as_str()))
-                .min()
-            {
-                Some(format!("unsupported starlark render attribute: {key}"))
             } else {
-                None
+                attrs
+                    .keys()
+                    .filter(|key| {
+                        !["render", "constraint", "name", "output"].contains(&key.as_str())
+                    })
+                    .min()
+                    .map(|key| format!("unsupported starlark render attribute: {key}"))
             };
             Some(RenderBlock {
                 name: attrs.get("name").cloned(),

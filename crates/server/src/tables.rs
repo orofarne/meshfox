@@ -1371,7 +1371,7 @@ impl Session {
         };
 
         let mut slot = self.slot.lock().await;
-        if slot.proc.as_ref().map_or(true, |p| p.dead) {
+        if slot.proc.as_ref().is_none_or(|p| p.dead) {
             // The process was killed (timeout) or never survived: reopen.
             slot.view = None;
             let mut proc = self.open_proc().await.map_err(TableError::Query)?;

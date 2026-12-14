@@ -1244,7 +1244,7 @@ fn var_decl_from_status(status: &crate::worker_client::VarStatus) -> VarDecl {
         suggest: status.suggest.clone(),
         suggest_var: None,
         casts: Default::default(),
-        file_mode: (var_type == VarType::File).then(|| match status.mode.as_deref() {
+        file_mode: (var_type == VarType::File).then_some(match status.mode.as_deref() {
             Some("save") => meshfox_core::FileMode::Save,
             _ => meshfox_core::FileMode::Open,
         }),
@@ -5118,11 +5118,9 @@ impl App {
         let pos = u32::from(col.saturating_sub(bar.x))
             .saturating_sub(thumb / 2)
             .min(room);
-        let offset = if room == 0 {
-            0
-        } else {
-            (pos * u32::from(hit.max) + room / 2) / room
-        };
+        let offset = (pos * u32::from(hit.max) + room / 2)
+            .checked_div(room)
+            .unwrap_or(0);
         self.doc_hscroll
             .insert(hit.path.clone(), offset.min(u32::from(hit.max)) as u16);
     }
@@ -7480,7 +7478,7 @@ impl App {
             .map(|n| n.runnable_blocks())
             .unwrap_or_default()
             .into_iter()
-            .find(|b| b.name.as_deref() == Some(definition_addr(&addr).block_name.as_str()))
+            .find(|b| b.name.as_deref() == Some(definition_addr(addr).block_name.as_str()))
             .is_some_and(|b| b.attrs.get("output").map(String::as_str) == Some("markdown"))
     }
 
@@ -8283,7 +8281,7 @@ impl App {
             .map(|n| n.runnable_blocks())
             .unwrap_or_default()
             .into_iter()
-            .any(|b| b.tty && b.name.as_deref() == Some(definition_addr(&addr).block_name.as_str()))
+            .any(|b| b.tty && b.name.as_deref() == Some(definition_addr(addr).block_name.as_str()))
     }
 
     /// Nodes whose blocks' latest current run failed or was killed, per the

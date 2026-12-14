@@ -88,8 +88,10 @@ fn rasterize_impl(
         &svg::inject_theme(svg_text, &theme),
         &theme,
     ));
-    let mut options = usvg::Options::default();
-    options.fontdb = font_db();
+    let options = usvg::Options {
+        fontdb: font_db(),
+        ..Default::default()
+    };
     let tree = usvg::Tree::from_str(&themed, &options).ok()?;
 
     let size = tree.size();

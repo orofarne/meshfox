@@ -390,9 +390,7 @@ fn file_node_attrs_before(
     let before = &markdown[..pos];
     let mut search_end = before.len();
     let comment_start = loop {
-        let Some(start) = before[..search_end].rfind(NODE_PREFIX) else {
-            return None;
-        };
+        let start = before[..search_end].rfind(NODE_PREFIX)?;
         let at_line_start = start == 0 || before.as_bytes()[start - 1] == b'\n';
         let in_fence = fence_ranges
             .iter()

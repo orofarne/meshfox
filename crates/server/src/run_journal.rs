@@ -829,7 +829,7 @@ mod tests {
         let (journal, ledger) = setup(1000, 10);
         let chain = start(&journal);
         journal.conn.lock().unwrap().execute_batch("CREATE TRIGGER reject_output BEFORE INSERT ON chain_events WHEN json_extract(NEW.event,'$.type')='output' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END;").unwrap();
-        let values = vec![
+        let values = [
             json!({"type":"step-start","nodeId":"root","block":"target"}),
             json!({"type":"output","nodeId":"root","block":"target","text":"still delivered to the live client"}),
             json!({"type":"done","exitCode":0}),

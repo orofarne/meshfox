@@ -2066,11 +2066,10 @@ impl Drop for TabGuard {
                     && !has_retained_leases(&state)
                     && !has_running_tty_sessions(&state)
                     && !has_live_debug_sessions(&state)
+                    && stop_idle_services(&state).await
                 {
-                    if stop_idle_services(&state).await {
-                        println!("meshfox: last open tab closed, exiting");
-                        std::process::exit(0);
-                    }
+                    println!("meshfox: last open tab closed, exiting");
+                    std::process::exit(0);
                 }
             });
         }
@@ -8200,7 +8199,8 @@ async fn run_block_impl_sized(
             // it never had a chance to find. Any other (pulled-in
             // dependency) step has no such reservation and just tracks a
             // fresh handle as before.
-            let run_handle = match (is_requested_target, &target_reservation) {
+
+            match (is_requested_target, &target_reservation) {
                 (true, Some(reserved)) => {
                     run_registry::attach(reserved, proc, lock_path_for_run);
                     _reservation_guard.0 = None;
@@ -8212,8 +8212,7 @@ async fn run_block_impl_sized(
                     proc,
                     lock_path_for_run,
                 ),
-            };
-            run_handle
+            }
             };
             state.runs_registry.lock().unwrap().insert(
                 (addr.node_id.clone(), addr.block_name.clone()),
@@ -10803,7 +10802,7 @@ async fn get_run_history(
             run,
         }));
     }
-    history.sort_by(|a, b| b.run.id.cmp(&a.run.id));
+    history.sort_by_key(|entry| std::cmp::Reverse(entry.run.id));
     Ok(Json(history))
 }
 
@@ -15938,8 +15937,7 @@ mod include_edit_tests {
             new_source.clone(),
         )
         .await
-        .err()
-        .expect("included canvas must be read-only");
+        .expect_err("included canvas must be read-only");
         assert_eq!(err.0, StatusCode::FORBIDDEN);
 
         assert_eq!(std::fs::read_to_string(&child_path).unwrap(), source);
@@ -15984,8 +15982,7 @@ mod include_edit_tests {
                 "<!-- meshfox:canvas -->\n# Changed\n".into(),
             )
             .await
-            .err()
-            .expect("cannot edit or create a canvas via include");
+            .expect_err("cannot edit or create a canvas via include");
             assert_eq!(err.0, StatusCode::FORBIDDEN);
             assert_eq!(std::fs::read_to_string(&child_path).unwrap(), source);
             let _ = std::fs::remove_dir_all(dir);

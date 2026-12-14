@@ -647,8 +647,8 @@ fn bind_in(
     let app = Application::parse(address)?;
     let mut block = blocks
         .iter()
+        .find(|&b| b.name.as_deref() == Some(app.definition.as_str()))
         .cloned()
-        .find(|b| b.name.as_deref() == Some(app.definition.as_str()))
         .ok_or_else(|| {
             format!(
                 "no runnable block named {:?} in node {node_id:?}",
@@ -797,8 +797,8 @@ fn prepare_in(
     }
     let block = blocks
         .iter()
+        .find(|&b| b.name.as_deref() == Some(app.definition.as_str()))
         .cloned()
-        .find(|b| b.name.as_deref() == Some(app.definition.as_str()))
         .ok_or_else(|| {
             format!(
                 "no runnable block named {:?} in node {node_id:?}",

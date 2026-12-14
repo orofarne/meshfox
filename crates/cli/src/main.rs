@@ -4568,7 +4568,7 @@ fn var_decl_from_status(status: &worker_client::VarStatus) -> VarDecl {
         suggest: status.suggest.clone(),
         suggest_var: None,
         casts: Default::default(),
-        file_mode: (status.var_type == "file").then(|| match status.mode.as_deref() {
+        file_mode: (status.var_type == "file").then_some(match status.mode.as_deref() {
             Some("save") => meshfox_core::FileMode::Save,
             _ => meshfox_core::FileMode::Open,
         }),

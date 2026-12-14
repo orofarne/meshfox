@@ -89,8 +89,8 @@ impl ScrollImages {
         self.deferred.contains(path)
     }
 
-    pub fn defer(&mut self, path: &PathBuf) {
-        self.deferred.insert(path.clone());
+    pub fn defer(&mut self, path: &std::path::Path) {
+        self.deferred.insert(path.to_path_buf());
     }
 
     pub fn begin_frame(&mut self) {

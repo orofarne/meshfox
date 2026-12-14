@@ -354,7 +354,7 @@ fn format_count(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -675,8 +675,8 @@ pub fn render_overlay(f: &mut Frame, area: Rect, data: &TableData, tm: &TableMod
     // The drawn columns and where each starts.
     let mut drawn: Vec<(usize, u16, u16)> = Vec::new(); // (column, x, width)
     let mut x = inner.x + gutter_w as u16;
-    for i in left..columns.len() {
-        let w = widths[i] as u16;
+    for (i, &width) in widths.iter().enumerate().take(columns.len()).skip(left) {
+        let w = width as u16;
         let start = x + COL_GAP.chars().count() as u16;
         if start >= inner.x + inner.width {
             break;

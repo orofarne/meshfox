@@ -185,6 +185,24 @@ pub fn exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
+/// Own the status for the entire TUI, including nested canvases and errors.
+/// Child canvases reuse this session instead of starting another keep-alive.
+pub(crate) struct TuiSession;
+pub(crate) fn start_tui(mode: Mode) -> TuiSession {
+    start_with_state(mode, State::Clear);
+    TuiSession
+}
+pub(crate) fn clear() {
+    if let Some(status) = storage().lock().unwrap().take() {
+        emit(status.mode, &State::Clear);
+    }
+}
+impl Drop for TuiSession {
+    fn drop(&mut self) {
+        clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,23 +243,5 @@ mod tests {
         assert!(!seq.contains('\x07'));
         assert_eq!(seq.matches('\x1b').count(), 2);
         assert!(sequence(Mode::Iterm2, &State::Clear).contains("status=;indicator=;status-color="));
-    }
-}
-
-/// Own the status for the entire TUI, including nested canvases and errors.
-/// Child canvases reuse this session instead of starting another keep-alive.
-pub(crate) struct TuiSession;
-pub(crate) fn start_tui(mode: Mode) -> TuiSession {
-    start_with_state(mode, State::Clear);
-    TuiSession
-}
-pub(crate) fn clear() {
-    if let Some(status) = storage().lock().unwrap().take() {
-        emit(status.mode, &State::Clear);
-    }
-}
-impl Drop for TuiSession {
-    fn drop(&mut self) {
-        clear();
     }
 }

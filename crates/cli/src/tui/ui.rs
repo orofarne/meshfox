@@ -899,10 +899,8 @@ fn draw_frame_chars(grid: &mut [Vec<char>], rect: Rect, title: &str) {
     if y1 >= grid.len() || x1 >= grid[0].len() || x1 <= x0 || y1 <= y0 {
         return;
     }
-    for x in x0..=x1 {
-        grid[y0][x] = '─';
-        grid[y1][x] = '─';
-    }
+    grid[y0][x0..=x1].fill('─');
+    grid[y1][x0..=x1].fill('─');
     for row in grid.iter_mut().take(y1).skip(y0 + 1) {
         row[x0] = '│';
         row[x1] = '│';

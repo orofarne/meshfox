@@ -462,10 +462,11 @@ impl Supervisor {
                     watched = None;
                     next_monitor = Instant::now() + config.restart_delay;
                 }
-            } else if config.monitor.is_some() && Instant::now() >= next_monitor {
+            } else if let (Some(monitor), true) =
+                (config.monitor.as_ref(), Instant::now() >= next_monitor)
+            {
                 watched = Some(self.processes.len());
-                self.processes
-                    .push(self.command(config.monitor.as_ref().unwrap())?);
+                self.processes.push(self.command(monitor)?);
             }
             if Instant::now() >= next_check {
                 if let Some(check) = &config.check {
