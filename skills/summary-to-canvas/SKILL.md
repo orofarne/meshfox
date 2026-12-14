@@ -78,7 +78,8 @@ Rules:
 7. Node bodies: CommonMark + tables, `~~strike~~`, task lists `- [ ]` / `- [x]`,
    footnotes. Don't put runnable code fences with attributes (`name=`,
    `interpreter=`, `cache`, `button`, `form`, ...) in a body — a plain
-   ```` ```lang ```` fence for showing code is fine.
+   ```` ```lang ```` fence for showing code is fine. A small illustration may
+   be embedded as a base64 image (see "Embedding small images").
 8. Never write `x`, `y`, `w`, `h`, `fold`, `createdAt`, `updatedAt`, `parent`
    (except below), edge styling or output/`meshfox:var` markers. Layout is
    automatic.
@@ -128,6 +129,30 @@ Guidelines:
 - Record only what was said. Mark your own inference as such; don't invent
   owners, deadlines or decisions.
 - Don't dump a transcript: no "User asked / Assistant answered" structure.
+
+## Embedding small images (base64)
+
+A canvas is one self-contained `.canvas.md`, and a small illustration can live
+inside it as an ordinary Markdown image whose URL is a base64 `data:` URI:
+
+```markdown
+![Request flow](data:image/svg+xml;base64,PHN2ZyB4bWxucz0i…)
+![Logo](data:image/png;base64,iVBORw0KGgo…){width=120}
+```
+
+- **Prefer SVG** for diagrams, icons and schemes: it is small and follows the
+  theme — write `currentColor` or `var(--mf-fg, #000)` (and `--mf-bg`,
+  `--mf-accent`, `--mf-border`) instead of fixed black, so it stays readable on
+  a dark theme. PNG/WebP is for the rare raster picture. A diagram drawn for a
+  white page can be backed with `{bg=#fff}` after the image.
+- **Keep it small** — an icon, a sketch, a few KB. The base64 text sits in the
+  file, so a large image makes the canvas heavy to edit, diff and load; leave
+  big pictures out and describe them in words.
+- **Encode with a tool** (`base64 | tr -d '\n'`, Python's `base64`) when you
+  can run code. Don't base64 by hand beyond a tiny SVG: one wrong character
+  shows as a broken image. Without a tool, skip the image.
+- One image per line, with meaningful alt text; an image sits in a node body
+  like any other Markdown, never in a `file` node.
 
 ## Before you answer — checklist
 

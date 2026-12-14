@@ -66,4 +66,5 @@ If `validate` fails, paste its error back into the chat and ask Claude to fix th
 
 - If your plan doesn't offer Skills, paste `SKILL.md` and `example.canvas.md` into a Project's instructions/knowledge instead; it works the same way.
 - The skill deliberately covers only the summary-shaped part of the format (nodes, ids, colors, tags, edges, `group`/`link`). The full spec is `meshfox spec`.
+- `SKILL.md` also explains how to embed a small illustration as a base64 `data:` image (SVG preferred, themed through `currentColor`/`var(--mf-*)`), so the canvas stays one self-contained file; MARKDOWN.md's "SVG images" is the authority.
 - Keep `example.canvas.md` valid — it is both the demo and what the build step validates.
