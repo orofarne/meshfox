@@ -1240,6 +1240,15 @@ test("the narrow node editor switches source and preview without losing text", a
   await expect(lines).toHaveText(expectedText);
 });
 
+test("clicking the editor content keeps it open; only the backdrop dismisses it", async ({ page }) => {
+  await openTextEditor(page, 1200);
+  const editor = page.locator(".mesh-text-editor");
+  await page.locator(".mesh-text-editor-header").click({ position: { x: 4, y: 4 } });
+  await expect(editor).toBeVisible();
+  await page.locator(".mesh-text-editor-backdrop").click({ position: { x: 4, y: 4 } });
+  await expect(editor).toHaveCount(0);
+});
+
 test("on a wide screen the preview stays beside the source", async ({ page }) => {
   const { source, preview } = await openTextEditor(page, 1200);
   expect(preview!.x).toBeGreaterThanOrEqual(source.x + source.width - 1);

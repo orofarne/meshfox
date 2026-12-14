@@ -391,7 +391,9 @@ export function NodeTextEditor({
   // (`target.closest('.nokey')`) for exactly this case — same fix applied to
   // CanvasSourceEditor's wrapper for its Monaco instance.
   return createPortal(
-    <div className="mesh-text-editor-backdrop nokey" onClick={handleClose}
+    <div className="mesh-text-editor-backdrop nokey" role="presentation" onClick={(event) => {
+      if (event.target === event.currentTarget) handleClose();
+    }}
       onKeyDownCapture={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
           e.preventDefault();
@@ -399,7 +401,7 @@ export function NodeTextEditor({
           void saveRef.current(false);
         }
       }}>
-      <div className={mobilePreview ? "mesh-text-editor mesh-text-editor-mobile-preview" : "mesh-text-editor"} onClick={(e) => e.stopPropagation()}>
+      <div className={mobilePreview ? "mesh-text-editor mesh-text-editor-mobile-preview" : "mesh-text-editor"}>
         <div className="mesh-text-editor-header">
           <input
             className="mesh-text-editor-title-input"

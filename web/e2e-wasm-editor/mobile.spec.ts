@@ -3,6 +3,30 @@ import path from "node:path";
 
 test.use({ hasTouch: true });
 
+for (const key of ["Enter", "Space"]) {
+  test(`mobile menu actions work with ${key}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(path.resolve("../examples/hello.canvas.md"));
+    const more = page.getByRole("button", { name: "More actions", exact: true });
+    await more.focus();
+    await more.press(key);
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    await edit.focus();
+    await edit.press(key);
+    await expect(page.getByRole("button", { name: "done", exact: true })).toBeVisible();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.focus();
+    await more.press(key);
+    const source = page.getByRole("button", { name: "Source", exact: true });
+    await source.focus();
+    await source.press(key);
+    await expect(page.locator(".monaco-editor")).toBeVisible();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+  });
+}
+
 for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
   test(`mobile actions and file bar fit ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);

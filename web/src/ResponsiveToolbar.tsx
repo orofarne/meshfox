@@ -1,4 +1,4 @@
-import { Children, Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
 
 function flatten(children: ReactNode): ReactNode[] {
   return Children.toArray(children).flatMap(child =>
@@ -30,14 +30,18 @@ export function ResponsiveToolbar({ children }: { children: ReactNode }) {
   }, [open]);
   return <div className={`toolbar responsive-toolbar${open ? " toolbar-expanded" : ""}`} ref={ref}>
     {flatten(children).map((child, index) => {
-      const element = isValidElement<{ className?: string }>(child) ? child : null;
+      const element = isValidElement<{ className?: string; onClick?: MouseEventHandler<HTMLButtonElement> }>(child) ? child : null;
       const className = element?.props.className ?? "";
       const placement = /error|saving-indicator/.test(className) ? "toolbar-feedback"
         : element?.type === "strong" || /toolbar-(primary|search|board-title)/.test(className)
           ? "toolbar-visible" : "toolbar-overflow";
-      return <div key={index} className={placement} onClick={event => {
-      if ((event.target as Element).closest("button:not(:disabled)")) setOpen(false);
-      }}>{child}</div>;
+      const action = element?.type === "button" ? cloneElement(element, {
+        onClick: event => {
+          element.props.onClick?.(event);
+          setOpen(false);
+        },
+      }) : child;
+      return <div key={index} className={placement}>{action}</div>;
     })}
     <button type="button" className="toolbar-more" aria-label="More actions" aria-expanded={open}
       onClick={() => setOpen(value => !value)}>⋯</button>
