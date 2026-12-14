@@ -36,8 +36,9 @@ function endpoint(box: Rect, side: EdgeSide, offset: number): Point {
   }
 }
 
-/** Routes extra edges and manually adjusted tree edges in stable id order, treating each previous
- * route as a soft obstacle. The edge data returned here is presentation-only;
+/** Routes adjusted tree edges before extra edges, with stable ids within each
+ * class. Other bundles occupy lanes; branches from one tree exit may share.
+ * The edge data returned here is presentation-only;
  * no authored canvas field or React Flow edge state is changed. */
 export function withEdgeRoutes(nodes: Node<MeshNodeData>[], edges: Edge[]): Edge[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -67,11 +68,15 @@ export function withEdgeRoutes(nodes: Node<MeshNodeData>[], edges: Edge[]): Edge
   // Folding, measuring and dragging change geometry without rebuilding the
   // authored edge state. Choose automatic ports from the same live boxes as
   // the router, otherwise a stacked pair can retain a far-side attachment.
+  // Structural branches share a port even when their side is authored.
+  // A side chooses the direction, not a separate fan of exit stubs.
+  const sharedTrees = new Set(edges.filter(edge => edge.type === "tree" &&
+    !(edge.data as DeletableEdgeData | undefined)?.via?.length).map(edge => edge.id));
   const ports = distributeEdgePorts(edges.map((edge) => {
     const data = edge.data as DeletableEdgeData | undefined;
     return { id: edge.id, source: edge.source, target: edge.target,
       extra: edge.type === "extra", sourceSide: data?.sourceSide, targetSide: data?.targetSide };
-  }), boxes, new Map(nodes.map((node) => [node.id, node.data.level])));
+  }), boxes, new Map(nodes.map((node) => [node.id, node.data.level])), sharedTrees);
   edges = edges.map((edge) => {
     const port = ports.get(edge.id);
     return (edge.type === "extra" || edge.type === "tree") && port
@@ -79,7 +84,9 @@ export function withEdgeRoutes(nodes: Node<MeshNodeData>[], edges: Edge[]): Edge
           data: { ...edge.data, sourceOffset: port.sourceOffset, targetOffset: port.targetOffset } }
       : edge;
   });
-  const occupied: Segment[] = [];
+  const occupied: (Segment & { bundle?: string })[] = [];
+  const bundleFor = (edge: Edge) => sharedTrees.has(edge.id)
+    ? `${edge.source}\0${sideFor(edge.sourceHandle, true, byId.get(edge.source)?.data.level ?? 0)}` : undefined;
   const routes = new Map<string, [string, number, number, Point[]]>();
   const failedManual = new Set<string>();
   const plainTrees = new Set<string>();
@@ -98,17 +105,20 @@ export function withEdgeRoutes(nodes: Node<MeshNodeData>[], edges: Edge[]): Edge
     const points = smoothStepPoints(path[0]);
     routes.set(edge.id, [path[0], path[1], path[2], points]);
     plainTrees.add(edge.id);
-    for (let i = 1; i < points.length; i++) occupied.push({ from: points[i - 1], to: points[i] });
+    for (let i = 1; i < points.length; i++) occupied.push({ from: points[i - 1], to: points[i], bundle: bundleFor(edge) });
   }
   for (const edge of [...edges].filter((e) => {
     const data = e.data as DeletableEdgeData | undefined;
     return e.type === "extra" || (e.type === "tree" && !!(data?.via?.length || data?.sourceSide || data?.targetSide || data?.label || data?.tags?.length));
-  }).sort((a, b) => a.id.localeCompare(b.id))) {
+  }).sort((a, b) => Number(a.type === "extra") - Number(b.type === "extra") || a.id.localeCompare(b.id))) {
     const sourceBox = boxes.get(edge.source), targetBox = boxes.get(edge.target);
     if (!sourceBox || !targetBox) continue;
     const data = edge.data as DeletableEdgeData | undefined;
+    const bundle = bundleFor(edge);
     const sourceSide = sideFor(edge.sourceHandle, true, byId.get(edge.source)?.data.level ?? 0);
     const targetSide = sideFor(edge.targetHandle, false, byId.get(edge.target)?.data.level ?? 0);
+    const otherLanes = occupied.filter(segment => !bundle || segment.bundle !== bundle).map(segment =>
+      segment.bundle === `${edge.target}\0${targetSide}` ? { ...segment, allowEndJoin: true } : segment);
     const start = endpoint(sourceBox, sourceSide, data?.sourceOffset ?? 0);
     const end = endpoint(targetBox, targetSide, data?.targetOffset ?? 0);
     const obstacles = [...boxes].filter(([id]) => solidIds.has(id) && id !== edge.source && id !== edge.target).map(([, box]) => box);
@@ -121,7 +131,7 @@ export function withEdgeRoutes(nodes: Node<MeshNodeData>[], edges: Edge[]): Edge
       obstacles,
       index === 0 && solidIds.has(edge.source) ? sourceBox : undefined,
       index === stops.length - 2 && solidIds.has(edge.target) ? targetBox : undefined,
-      occupied, index > 0, index < stops.length - 2, badgeClearance,
+      otherLanes, index > 0, index < stops.length - 2, badgeClearance,
     ));
     let legs = routeLegs(labelClearance);
     // A badge must not make an otherwise routable narrow corridor fall back
@@ -135,11 +145,11 @@ export function withEdgeRoutes(nodes: Node<MeshNodeData>[], edges: Edge[]): Edge
       // Keep a blocked waypoint from forcing the old bezier through a node.
       route = routeAroundNodes(start, sourceSide, end, targetSide, obstacles,
         solidIds.has(edge.source) ? sourceBox : undefined,
-        solidIds.has(edge.target) ? targetBox : undefined, occupied);
+        solidIds.has(edge.target) ? targetBox : undefined, otherLanes);
     }
     if (!route) continue;
     routes.set(edge.id, route);
-    for (let i = 1; i < route[3].length; i++) occupied.push({ from: route[3][i - 1], to: route[3][i] });
+    for (let i = 1; i < route[3].length; i++) occupied.push({ from: route[3][i - 1], to: route[3][i], bundle });
   }
   const labels: Rect[] = [];
   const labelPositions = new Map<string, Point>();

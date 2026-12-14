@@ -2,7 +2,7 @@ import type { EdgeSide } from "./edgePorts";
 
 export interface Point { x: number; y: number }
 export interface Rect { x: number; y: number; width: number; height: number }
-export interface Segment { from: Point; to: Point }
+export interface Segment { from: Point; to: Point; allowEndJoin?: boolean }
 export type RoutedPath = [path: string, labelX: number, labelY: number, points: Point[]];
 
 const CLEARANCE = 14;
@@ -163,9 +163,15 @@ export function draw(points: Point[]): RoutedPath {
   return [path, label.x, label.y, points];
 }
 
-function sharedLaneCost(a: Point, b: Point, occupied: Segment[], separate = false, joins: Point[] = []): number {
+function sharedLaneCost(a: Point, b: Point, occupied: Segment[], separate = false, joins: Point[] = [], compressed = false): number {
   let cost = 0;
   for (const segment of occupied) {
+    // An incoming tip and outgoing tree branches on the same card side
+    // deliberately converge within the small terminal area. Do not force
+    // an artificial knot merely to keep 20px between those local joins.
+    const join = joins.at(-1);
+    if (segment.allowEndJoin && join && [a, b].every(p =>
+      Math.hypot(p.x - join.x, p.y - join.y) <= 2 * LANE_GAP)) continue;
     const c = segment.from, d = segment.to;
     const horizontal = a.y === b.y;
     const otherHorizontal = c.y === d.y;
@@ -177,7 +183,7 @@ function sharedLaneCost(a: Point, b: Point, occupied: Segment[], separate = fals
         : Math.max(0, Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) - Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)));
       if (overlap) {
         if (separate) return Infinity;
-        cost += (1 - distance / LANE_GAP) * (overlap * 100 + 1000);
+        cost += (1 - distance / LANE_GAP) * (compressed ? overlap * 0.05 : overlap * 100 + 1000);
       }
     } else {
       const h1 = horizontal ? a : c, h2 = horizontal ? b : d;
@@ -210,6 +216,13 @@ export function routeAroundNodes(
   // envelopes. Keep an exit corridor even when the next card is an
   // intermediate obstacle rather than the link's target.
   let clearance = CLEARANCE;
+  const facingGap = startSide === "right" && endSide === "left" ? end.x - start.x
+    : startSide === "left" && endSide === "right" ? start.x - end.x
+    : startSide === "bottom" && endSide === "top" ? end.y - start.y
+    : startSide === "top" && endSide === "bottom" ? start.y - end.y : 0;
+  if (facingGap > 0 && sourceBox && targetBox && !noStartStub && !noEndStub) {
+    clearance = Math.min(clearance, Math.max(0, facingGap / 2 - 2));
+  }
   for (const [point, side, own, skip] of [
     [start, startSide, sourceBox, noStartStub],
     [end, endSide, targetBox, noEndStub],
@@ -232,9 +245,20 @@ export function routeAroundNodes(
     left: Math.min(start.x, end.x) - ROUTE_MARGIN, right: Math.max(start.x, end.x) + ROUTE_MARGIN,
     top: Math.min(start.y, end.y) - ROUTE_MARGIN, bottom: Math.max(start.y, end.y) + ROUTE_MARGIN,
   };
-  const horizontalClearance = Math.max(clearance, labelClearance);
-  const expand = (r: Rect): Rect => ({ x: r.x - horizontalClearance, y: r.y - clearance,
-    width: r.width + 2 * horizontalClearance, height: r.height + 2 * clearance });
+  const horizontalClearance = labelClearance > CLEARANCE ? Math.max(clearance, labelClearance) : clearance;
+  const allBoxes = [...boxes, sourceBox, targetBox].filter((r): r is Rect => !!r);
+  const expand = (r: Rect): Rect => {
+    let vertical = clearance;
+    // Preserve passages between intermediate rows too, not only beside
+    // the two terminals. Padded boxes must not close a real open corridor.
+    for (const other of allBoxes) {
+      if (other === r || Math.min(r.x + r.width, other.x + other.width) <= Math.max(r.x, other.x)) continue;
+      const gap = Math.max(other.y - r.y - r.height, r.y - other.y - other.height);
+      if (gap > 0) vertical = Math.min(vertical, Math.max(0, gap / 2 - 2));
+    }
+    return { x: r.x - horizontalClearance, y: r.y - vertical,
+      width: r.width + 2 * horizontalClearance, height: r.height + 2 * vertical };
+  };
   const obstacles = boxes
     .filter((r) => r.x < bounds.right && r.x + r.width > bounds.left && r.y < bounds.bottom && r.y + r.height > bounds.top)
     .map(expand);
@@ -245,8 +269,13 @@ export function routeAroundNodes(
   const preferredStub = (side: EdgeSide) => side === "left" || side === "right"
     ? Math.max(startSide === "right" && endSide === "right" ? 36 : END_STUB, horizontalClearance + 10)
     : Math.max(END_STUB, clearance + 10);
-  const startLength = noStartStub ? 0 : stubLength(start, startSide, sourceObstacle, obstacles.filter((r) => r !== sourceObstacle), preferredStub(startSide));
-  const endLength = noEndStub ? 0 : stubLength(end, endSide, targetObstacle, obstacles.filter((r) => r !== targetObstacle), preferredStub(endSide));
+  // Facing ports share the available corridor even when their transverse
+  // coordinates differ. Overlapping full-length stubs otherwise force a
+  // backwards jog, or a trip around a card once another lane occupies it.
+  const preferred = (side: EdgeSide) => facingGap > 0 && !noStartStub && !noEndStub
+    ? Math.min(preferredStub(side), facingGap / 2) : preferredStub(side);
+  const startLength = noStartStub ? 0 : stubLength(start, startSide, sourceObstacle, obstacles.filter((r) => r !== sourceObstacle), preferred(startSide));
+  const endLength = noEndStub ? 0 : stubLength(end, endSide, targetObstacle, obstacles.filter((r) => r !== targetObstacle), preferred(endSide));
   if (startLength === undefined || endLength === undefined) return undefined;
   const from = outside(start, startSide, startLength);
   const to = outside(end, endSide, endLength);
@@ -297,10 +326,19 @@ export function routeAroundNodes(
   const previous = new Int32Array(costs.length).fill(-1);
   const initial = startIndex * 3;
   let found = -1;
+  let strictPoints: Point[] | undefined;
+  const pathPoints = (last: number): Point[] => {
+    const reversed: Point[] = [];
+    for (let state = last; state >= 0; state = previous[state]) reversed.push(point(Math.floor(state / 3)));
+    return simplify([start, ...reversed.reverse(), end]);
+  };
+  const length = (points: Point[]) => points.slice(1).reduce((sum, p, i) =>
+    sum + Math.abs(p.x - points[i].x) + Math.abs(p.y - points[i].y), 0);
   // A soft penalty still allowed paths a pixel apart beside an obstacle.
   // Search with real lane clearance first; relax only when the corridor
   // cannot accommodate it. Terminal stubs stay protected in both passes.
   for (const separate of [true, false]) {
+    found = -1;
     costs.fill(Infinity);
     previous.fill(-1);
     const heap = new MinHeap();
@@ -320,7 +358,7 @@ export function routeAroundNodes(
           stubs.some(({ segment, join }) => crossesStub(point(index), point(next), segment, join))) continue;
         const a = point(index), b = point(next);
         const nextCost = current.cost + Math.abs(a.x - b.x) + Math.abs(a.y - b.y) +
-          (direction && direction !== nextDirection ? BEND_COST : 0) + sharedLaneCost(a, b, nearby, separate, [from, to]);
+          (direction && direction !== nextDirection ? BEND_COST : 0) + sharedLaneCost(a, b, nearby, separate, [from, to], !!strictPoints);
         const state = next * 3 + nextDirection;
         if (nextCost >= costs[state]) continue;
         costs[state] = nextCost;
@@ -328,12 +366,18 @@ export function routeAroundNodes(
         heap.push({ state, cost: nextCost });
       }
     }
-    if (found >= 0) break;
+    if (found >= 0) {
+      const points = pathPoints(found);
+      // In a tight facing corridor, strict lanes can only be reached by
+      // wrapping around the terminal cards. Prefer a compressed corridor
+      // over that detour, while keeping full lane separation elsewhere.
+      if (separate && facingGap > 0 && facingGap < 2 * END_STUB &&
+          length(points) > Math.abs(end.x - start.x) + Math.abs(end.y - start.y) + 2 * BEND_COST) {
+        strictPoints = points;
+        continue;
+      }
+      return draw(strictPoints && length(strictPoints) < length(points) ? strictPoints : points);
+    }
   }
-  if (found < 0) return undefined;
-  const reversed: Point[] = [];
-  for (let state = found; state >= 0; state = previous[state]) reversed.push(point(Math.floor(state / 3)));
-  reversed.reverse();
-  const points = simplify([start, ...reversed, end]);
-  return draw(points);
+  return strictPoints ? draw(strictPoints) : undefined;
 }

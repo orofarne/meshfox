@@ -9,13 +9,14 @@ export interface EdgePorts {
   targetOffset: number;
 }
 
-/** Automatically placed outgoing edges share the centered source handle.
- * Explicit source sides and incoming edges can still spread along an
- * occupied side. Offsets are relative to the centered React Flow handle. */
+/** Automatic sources and structural branches in sharedSources use one centered
+ * exit. Other explicit sources and incoming edges spread along the occupied
+ * side. Offsets are relative to the centered React Flow handle. */
 export function distributeEdgePorts(
   edges: DerivedEdge[],
   boxes: Map<string, LayoutBox>,
   levels: Map<string, number>,
+  sharedSources: ReadonlySet<string> = new Set(),
 ): Map<string, EdgePorts> {
   const result = new Map<string, EdgePorts>();
   const groups = new Map<string, { edgeId: string; end: "source" | "target"; order: number }[]>();
@@ -44,7 +45,8 @@ export function distributeEdgePorts(
     }
     sourceSide = edge.sourceSide ?? sourceSide;
     targetSide = edge.targetSide ?? targetSide;
-    if (!edge.sourceSide) automaticSources.add(`${edge.source}\0${sourceSide}`);
+    const sharedSource = !edge.sourceSide || sharedSources.has(edge.id);
+    if (sharedSource) automaticSources.add(`${edge.source}\0${sourceSide}`);
     result.set(edge.id, {
       sourceHandle: !edge.sourceSide && sourceSide === defaultSourceSide ? "source-default" : `source-${sourceSide}`,
       targetHandle: targetSide === "left" ? "target-default" : `target-${targetSide}`,
@@ -52,7 +54,7 @@ export function distributeEdgePorts(
       targetOffset: 0,
     });
     for (const [nodeId, side, end, other] of [
-      ...(edge.sourceSide ? [[edge.source, sourceSide, "source", target] as const] : []),
+      ...(!sharedSource ? [[edge.source, sourceSide, "source", target] as const] : []),
       [edge.target, targetSide, "target", source] as const,
     ]) {
       const key = `${nodeId}\0${side}`;

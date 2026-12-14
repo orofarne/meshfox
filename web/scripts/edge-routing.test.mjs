@@ -92,6 +92,29 @@ test("a distant group link can exit through narrow gaps beside intermediate card
   })));
 });
 
+test("a cross link keeps the open row corridor and joins its target without a return loop", () => {
+  const nodes = [
+    ["vision", 620, 550, 44], ["lidar", 1610, 710, 44], ["screen", 1610, 790, 46],
+    ["snapshot", 1300, 710, 44], ["echo", 1300, 780, 44],
+  ].map(([id, x, y, height]) => ({ id, position: { x, y }, width: 270, height,
+    data: { level: 3, nodeType: "text" } }));
+  const edges = [
+    ...["snapshot", "echo"].map(target => ({ id: `screen->${target}`, source: "screen", target,
+      type: "tree", data: { sourceSide: "left", targetSide: "right" } })),
+    { id: "vision->screen", source: "vision", target: "screen", type: "extra",
+      data: { label: "two channels", sourceSide: "right", targetSide: "left" } },
+  ];
+  const routed = withEdgeRoutes(nodes, edges).find(edge => edge.id === "vision->screen");
+  const points = routed.data.routedPoints;
+  assert.ok(points);
+  assert.ok(points.every((p, i) => i === 0 || p.x >= points[i - 1].x),
+    `the cross link must not overshoot and return: ${JSON.stringify(points)}`);
+  assert.ok(points.some(p => p.x >= 1300 && p.y > 754 && p.y < 780), "the gap between rows stays open");
+  assert.ok(points.every(p => p.x <= 1608), "no wrap around the far side of the LiDAR card");
+  assertSimpleRoute(points);
+  assertOutside(routed.data.routedPath[0], nodes.map(n => ({ ...n.position, width: n.width, height: n.height })));
+});
+
 test("a link entering the far side of its target goes around the target", () => {
   const source = { x: 300, y: 100, width: 100, height: 100 };
   const target = { x: 0, y: 100, width: 100, height: 100 };
@@ -167,6 +190,49 @@ test("automatic outgoing arrows share the source center while pinned ones can sp
 
   const pinned = distributeEdgePorts(edges.map((edge) => ({ ...edge, sourceSide: "left" })), boxes, levels);
   assert.notEqual(pinned.get("root->a").sourceOffset, pinned.get("root->c").sourceOffset);
+});
+
+test("tree branches share one exit and are not displaced by an extra link", () => {
+  const nodes = [
+    { id: "parent", position: { x: 310, y: 140 }, width: 270, height: 46,
+      data: { level: 2, nodeType: "text" } },
+    ...Array.from({ length: 4 }, (_, i) => ({ id: `child-${i}`, position: { x: 0, y: i * 70 },
+      width: 270, height: 44, data: { level: 3, nodeType: "text" } })),
+    { id: "external", position: { x: -310, y: 70 }, width: 270, height: 44,
+      data: { level: 3, nodeType: "text" } },
+  ];
+  const branches = Array.from({ length: 4 }, (_, i) => ({ id: `parent->child-${i}`,
+    source: "parent", target: `child-${i}`, type: "tree",
+    data: { sourceSide: "left", targetSide: "right" } }));
+  const before = withEdgeRoutes(nodes, branches);
+  const after = withEdgeRoutes(nodes, [...branches, { id: "aaa-extra", source: "external", target: "child-1",
+    type: "extra", data: { label: "a cross link" } }]);
+  for (const branch of before) {
+    assert.equal(branch.data.sourceOffset, 0, "an authored side still uses the shared tree exit");
+    assert.equal(branch.sourceHandle, "source-left");
+    assert.deepEqual(branch.data.routedPoints[0], { x: 308, y: 163 });
+    assert.ok(branch.data.routedPoints.every(p => p.x >= 272 && p.x <= 308), "branches stay in the column gap");
+    assert.deepEqual(after.find(edge => edge.id === branch.id).data.routedPoints, branch.data.routedPoints,
+      "cross links route around the tree, not the other way round");
+    assertOutside(branch.data.routedPath[0], nodes.map(n => ({ ...n.position, width: n.width, height: n.height })));
+  }
+});
+
+test("a shared tree exit reserves its center against an incoming link on the same side", () => {
+  const boxes = new Map([
+    ["parent", { x: 300, y: 100, width: 100, height: 46 }],
+    ["a", { x: 0, y: 0, width: 100, height: 46 }],
+    ["b", { x: 0, y: 200, width: 100, height: 46 }],
+  ]);
+  const edges = [
+    { id: "out-a", source: "parent", target: "a", extra: false, sourceSide: "left" },
+    { id: "out-b", source: "parent", target: "b", extra: false, sourceSide: "left" },
+    { id: "in", source: "a", target: "parent", extra: true, targetSide: "left" },
+  ];
+  const ports = distributeEdgePorts(edges, boxes, new Map(), new Set(["out-a", "out-b"]));
+  assert.equal(ports.get("out-a").sourceOffset, 0);
+  assert.equal(ports.get("out-b").sourceOffset, 0);
+  assert.notEqual(ports.get("in").targetOffset, 0);
 });
 
 test("the routed path uses explicit left and right handles", () => {
@@ -351,6 +417,31 @@ test("nearby perpendicular ports join intersecting stubs without a rectangular l
   assert.ok(route);
   assert.deepEqual(route[3], [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 12 }]);
   assertSimpleRoute(route[3]);
+});
+
+test("offset facing ports in a narrow column gap do not wrap around their cards", () => {
+  const source = { x: 310, y: 120, width: 270, height: 46 };
+  const target = { x: 620, y: 60, width: 270, height: 44 };
+  const route = routeAroundNodes({ x: 582, y: 126 }, "right", { x: 618, y: 82 }, "left", [], source, target);
+  assert.ok(route);
+  assertOutside(route[0], [source, target]);
+  assertSimpleRoute(route[3]);
+  assert.ok(route[3].every(p => p.x >= 582 && p.x <= 618 && p.y >= 82 && p.y <= 126),
+    `an empty facing corridor needs no detour: ${JSON.stringify(route[3])}`);
+  assert.ok(route[3].every((p, i, points) => i === 0 || p.x >= points[i - 1].x),
+    `facing stubs must not force a backwards jog: ${JSON.stringify(route[3])}`);
+});
+
+test("a crowded 20px column gap remains routable without large lane detours", () => {
+  const source = { x: 0, y: 690, width: 290, height: 46 };
+  const target = { x: 310, y: 1030, width: 270, height: 46 };
+  const occupied = [{ from: { x: 300, y: 716 }, to: { x: 300, y: 1100 } }];
+  const route = routeAroundNodes({ x: 292, y: 723.2 }, "right", { x: 308, y: 1053 }, "left", [], source, target, occupied);
+  assert.ok(route, "narrow clearance must not cause fallback to an unchecked curve");
+  assertOutside(route[0], [source, target]);
+  assertSimpleRoute(route[3]);
+  assert.ok(route[3].every(p => p.x >= 292 && p.x <= 308 && p.y >= 723.2 && p.y <= 1053),
+    `compress crowded lanes instead of wrapping around cards: ${JSON.stringify(route[3])}`);
 });
 
 test("parallel lanes keep a real gap even when a nearby free grid line is only a pixel away", () => {
