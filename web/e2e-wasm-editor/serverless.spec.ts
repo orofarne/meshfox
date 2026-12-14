@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -381,6 +381,24 @@ const isWebkit = (page: Page) => page.context().browser()?.browserType().name() 
 const selectAll = (page: Page) => (isWebkit(page) ? "Meta+A" : "Control+A");
 const endOfDocument = (page: Page) => (isWebkit(page) ? "Meta+ArrowDown" : "Control+End");
 
+/** Paste as one edit: fast per-character dispatch can drop characters in
+ * Monaco's EditContext input, before any Source/Preview switch happens. */
+async function pasteIntoEditor(page: Page, editor: Locator, text: string) {
+  // Inserted in one go, not typed: typing makes Monaco complete and commit words.
+  // Chromium takes a (synthetic) paste event; Firefox's Monaco ignores that and
+  // doubles `insertText`, so it pastes from the real clipboard.
+  if (page.context().browser()?.browserType().name() === "firefox") {
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    await page.keyboard.press("Control+V");
+  } else {
+    await editor.locator("textarea").evaluate((el, value) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", value);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, text);
+  }
+}
+
 /** Opens Source mode and types into Monaco: `replace` swaps the whole text,
  * otherwise `text` goes at the end. */
 async function typeInSource(page: Page, text: string, replace = false) {
@@ -396,19 +414,7 @@ async function typeInSource(page: Page, text: string, replace = false) {
   await expect(page.locator(".mesh-source-editor-body .view-lines")).toContainText("meshfox:");
   await editor.click();
   await page.keyboard.press(replace ? selectAll(page) : endOfDocument(page));
-  // Inserted in one go, not typed: typing makes Monaco complete and commit words.
-  // Chromium takes a (synthetic) paste event; Firefox's Monaco ignores that and
-  // doubles `insertText`, so it pastes from the real clipboard.
-  if (page.context().browser()?.browserType().name() === "firefox") {
-    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
-    await page.keyboard.press("Control+V");
-  } else {
-    await page.locator(".mesh-source-editor-body textarea").evaluate((el, value) => {
-      const data = new DataTransfer();
-      data.setData("text/plain", value);
-      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    }, text);
-  }
+  await pasteIntoEditor(page, editor, text);
 }
 
 async function editSource(page: Page, addition: string) {
@@ -1218,15 +1224,20 @@ test("the narrow node editor switches source and preview without losing text", a
   expect(source.width).toBeGreaterThan(panel.width - 4);
   await expect(page.locator(".mesh-text-editor-preview")).toBeHidden();
   const editor = page.locator(".mesh-text-editor-source .monaco-editor");
+  const lines = editor.locator(".view-lines");
+  await expect(lines).toHaveText("The root.");
   await editor.click();
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+End" : "Control+End");
-  await page.keyboard.type(" preview survives");
+  await page.keyboard.press(endOfDocument(page));
+  await pasteIntoEditor(page, editor, " preview survives");
+  // Establish that input reached Monaco before testing the view transition.
+  const expectedText = "The root. preview survives";
+  await expect(lines).toHaveText(expectedText);
   await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await expect(page.locator(".mesh-text-editor-preview")).toContainText("preview survives");
+  await expect(page.locator(".mesh-text-editor-preview")).toHaveText(expectedText);
   await expect(page.locator(".mesh-text-editor-source")).toBeHidden();
   await page.getByRole("button", { name: "Source", exact: true }).click();
   await expect(editor).toBeVisible();
-  await expect(editor).toContainText("preview survives");
+  await expect(lines).toHaveText(expectedText);
 });
 
 test("on a wide screen the preview stays beside the source", async ({ page }) => {
