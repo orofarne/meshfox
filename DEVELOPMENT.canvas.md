@@ -72,6 +72,14 @@ cd web
 npm run test:e2e
 ```
 
+`tty-images` checks that a `tty` block's terminal panel draws inline images — SIXEL and iTerm2 (IIP) — by `@xterm/addon-image` (`web/scripts/tty-images.browser.mjs`): the real `TtyPanel` in Chromium behind a throwaway Vite server, with only the PTY end of its WebSocket mocked, asserting on the actual pixels of the image layer (plus that typing still reaches the socket). Needs `e2e-prep`'s Chromium, no Rust build; Kitty's graphics protocol isn't supported by the addon, so it isn't tested:
+
+```sh name="tty-images" deps="e2e-prep"
+export FORCE_COLOR=1
+cd web
+npm run test:tty-images
+```
+
 `display="table"` has its own opt-in suite, `cd web && npm run test:table` (`web/table.playwright.config.ts`, `web/e2e/table.spec.ts`): one real worker over a generated 400,000-row CSV, driving sorting, filters, search, scrolling to the very end through the capped scroll track, cell selection and the expanded window. It needs the `duckdb` CLI on the machine (the spec skips itself when there isn't one) and, like `test:arguments`, isn't part of the main `playwright.config.ts` run.
 
 `meshfox serve --http` has its own, much smaller suite, `cd web && npm run test:e2e:gateway` (`web/playwright.gateway.config.ts`, `web/e2e-gateway/`): two real gateways (open and token-protected) and a real browser, covering the page, assets, the lazy Shiki and Monaco chunks, the watch socket, runs, links between canvases, files, the path picker, the sign-in form and the session cookie. `crates/cli/tests/serve_http_cmd.rs` covers the processes: tokens, options, the printed address and a core killed under a live gateway.
@@ -262,7 +270,7 @@ echo "binary: target/release/meshfox"
 
 Run unit tests (macOS host and the Linux VM), the WebAssembly model's checks, typecheck, Rust formatting (`cargo fmt --check`), validation of the license canvas, and e2e tests (including the in-browser build's and the TUI's pty suite):
 
-```bash name="full-check" deps="unit-tests/run!,unit-tests/wasm!,linux-tests/run!,linting/typecheck!,linting/rustfmt!,linting/license-canvas!,e2e-tests/run!,e2e-tests/wasm-editor!,editor-tests/neovim-tests!,editor-tests/vscode-e2e!,tui-end-to-end-tests/tui-e2e-run!,release-build/release-build!"
+```bash name="full-check" deps="unit-tests/run!,unit-tests/web!,unit-tests/wasm!,linux-tests/run!,linting/typecheck!,linting/rustfmt!,linting/license-canvas!,e2e-tests/run!,e2e-tests/wasm-editor!,e2e-tests/tty-images!,editor-tests/neovim-tests!,editor-tests/vscode-e2e!,tui-end-to-end-tests/tui-e2e-run!,release-build/release-build!"
 echo "done"
 ```
 
