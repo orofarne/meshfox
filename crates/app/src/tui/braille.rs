@@ -18,7 +18,7 @@ const DOT: [[u8; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
 
 /// A pixel counts as ink when it differs from the page by at least this
 /// share of the strongest difference in the picture.
-const INK_SHARE: f32 = 0.2;
+const INK_SHARE: f32 = 0.45;
 /// Ink fainter than this (of the full range) is stretched up to it, so a
 /// washed-out picture still shows its dots.
 const INK_STRENGTH: f32 = 0.7;
@@ -492,7 +492,7 @@ fn clustered_cells(small: &image::RgbaImage, cols: u16, rows: u16, depth: ColorD
 /// many times larger than the dot grid, would be averaged away (a tenth of its
 /// strength at 10:1) and vanish; its strongest pixel keeps it, the mean keeps
 /// a speck of noise from lighting a dot by itself.
-const POOL_MAX: f32 = 0.6;
+const POOL_MAX: f32 = 0.3;
 /// The ink color is moved towards white or black until it differs from the
 /// surface by at least this contrast ratio (WCAG, 1 to 21), hue kept as far
 /// as that allows. Dots are sparse, so they need more than text does.
