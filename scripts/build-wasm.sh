@@ -10,7 +10,8 @@
 # Needs the wasm32 target (`rustup target add wasm32-unknown-unknown`) and a
 # `wasm-bindgen` CLI whose version matches the one in Cargo.lock
 # (`cargo install wasm-bindgen-cli --version <locked> --locked`). `wasm-opt`
-# (binaryen) is used if present and shrinks the module further.
+# (binaryen) is used if present and shrinks the module further; under `npm run`
+# it is the one pinned in web/package.json, which comes first on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

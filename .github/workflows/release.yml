@@ -102,7 +102,7 @@ jobs:
         with:
           key: editor
 
-      - name: Install wasm-bindgen CLI and wasm-opt
+      - name: Install wasm-bindgen CLI
         run: |
           set -euo pipefail
           # The CLI must match the wasm-bindgen pinned in Cargo.lock
@@ -111,8 +111,8 @@ jobs:
           if [ "$(wasm-bindgen --version 2>/dev/null | awk '{print $2}')" != "$locked" ]; then
             cargo install wasm-bindgen-cli --version "$locked" --locked
           fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binaryen
+          # wasm-opt comes from web/package.json (`npm ci` below): the apt
+          # one is too old to read what wasm-bindgen emits.
 
       - name: Build the editor
         run: |
