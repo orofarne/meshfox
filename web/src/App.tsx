@@ -604,7 +604,7 @@ export default function App() {
   // Until the reader picks one with the toggle, the document's own
   // `document` option (SPEC.md's "Options") decides. Derived during render
   // so that such a document never mounts the graph first.
-  const [documentModeChoice, setDocumentMode] = useState<boolean | null>(null);
+  const [documentModeChoice, setDocumentModeChoice] = useState<boolean | null>(null);
   const documentMode = documentModeChoice ?? canvas?.options?.includes("document") ?? false;
   const canvasDocumentMode = documentMode && !editMode && !documentNodeId;
   // The worker serves this canvas read-only for good (it or its directory
@@ -720,7 +720,7 @@ export default function App() {
       hasSetInitialView.current = false;
       hasFocusedDeepLink.current = false;
       setDeepLinkNodeId(fragment);
-      setDocumentMode(null);
+      setDocumentModeChoice(null);
     };
     window.addEventListener("meshfox:canvas-opened", onOpened);
     return () => window.removeEventListener("meshfox:canvas-opened", onOpened);
@@ -4234,7 +4234,7 @@ export default function App() {
             className={documentMode ? "toolbar-primary deps-toggle deps-toggle-active" : "toolbar-primary deps-toggle"}
             onClick={() => {
               if (!documentMode) closeSearch();
-              setDocumentMode(!documentMode);
+              setDocumentModeChoice(!documentMode);
             }}
             aria-pressed={documentMode}
             title="Read the whole canvas as one flat document, with connections as links instead of arrows"

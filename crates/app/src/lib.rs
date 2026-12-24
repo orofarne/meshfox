@@ -7338,7 +7338,9 @@ fn render_canvas_site<'a>(
                     worker_client::get_include_asset(port, dir, file).await
                 }
                 (None, Some(port)) => worker_client::get_relative_file(port, &asset.dest_rel).await,
-                (_, None) => std::fs::read(&asset.source).map_err(|e| e.to_string()),
+                (_, None) => tokio::fs::read(&asset.source)
+                    .await
+                    .map_err(|e| e.to_string()),
             };
             let bytes = result.unwrap_or_else(|e| {
                 eprintln!(
