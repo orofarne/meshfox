@@ -76,7 +76,13 @@ function LinkList({ heading, items }: Readonly<{ heading: string; items: DocLink
 export function CanvasDocumentView({
   canvasNodes,
   dataById,
-}: Readonly<{ canvasNodes: readonly CanvasNode[]; dataById: ReadonlyMap<string, MeshNodeData> }>) {
+  initialSectionId,
+}: Readonly<{
+  canvasNodes: readonly CanvasNode[];
+  dataById: ReadonlyMap<string, MeshNodeData>;
+  /** The `#node` the page was opened with: scrolled to once it is there. */
+  initialSectionId?: string | null;
+}>) {
   const links = collectDocLinks(canvasNodes);
   const sections = canvasNodes.filter((n) => dataById.has(n.id));
   const rootTitle = sections[0]?.title ?? "Document";
@@ -120,6 +126,15 @@ export function CanvasDocumentView({
       if (frame) cancelAnimationFrame(frame);
     };
   }, [sectionKey]);
+
+  const hasShownInitial = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialSectionId || hasShownInitial.current === initialSectionId) return;
+    const heading = document.getElementById(`doc-h-${initialSectionId}`);
+    if (!heading) return;
+    hasShownInitial.current = initialSectionId;
+    heading.scrollIntoView({ block: "start" });
+  }, [initialSectionId, sectionKey]);
 
   // A long contents list scrolls on its own: keep the current entry in view.
   useEffect(() => {

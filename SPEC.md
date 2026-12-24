@@ -3584,6 +3584,11 @@ Currently defined options:
   whichever default applies to it with its own `fold=` attribute (see
   "File structure" above) — the option only sets what an *unset* node
   falls back to.
+- `document` — the web UI opens the canvas as a flat page (its "Document"
+  mode: every node in tree order, connections as links) rather than as the
+  graph, the default without this option. Only the starting view: the
+  toolbar toggles between the two, Edit mode always shows the graph, and a
+  single-node canvas is a page either way.
 - `auto-timestamps` — opts the whole document in to `insert_child_node`/
   `set_node_body`'s automatic `createdAt`/`updatedAt` stamping (see
   "Timestamps" above). Off by default — meshfox is first and foremost a
@@ -3601,7 +3606,7 @@ newer one, just without acting on whichever option it doesn't know about.
 
 Hand-editing the comment directly always works, but the web UI's toolbar
 also has an "options" button that toggles a known option (currently just
-`unfold`/`auto-timestamps`) without touching the file by hand — it writes
+`unfold`/`document`/`auto-timestamps`) without touching the file by hand — it writes
 the same comment. An unrecognized declaration already in the file is left
 exactly as-is either way, whichever recognized ones are also toggled
 alongside it.

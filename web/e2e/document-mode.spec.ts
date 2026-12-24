@@ -105,3 +105,21 @@ test("the contents mark the section being read", async ({ page }) => {
   const last = await toc.getByRole("link").last().textContent();
   await expect(current).toHaveText(last!);
 });
+
+test("the `document` option opens the page first, and the toggle still switches", async ({ page }) => {
+  // Served as if the file declared it, so the shared fixture stays untouched.
+  await page.route("**/api/canvas", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), options: ["document"] } });
+  });
+  await page.goto("/#deploy");
+  const doc = page.locator(".mesh-canvas-document");
+  await expect(doc).toBeVisible();
+  await expect(page.locator(".react-flow")).toHaveCount(0);
+  await expect(page.locator("#doc-h-deploy")).toBeInViewport();
+
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await expect(page.locator(".react-flow")).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="deploy"]')).toBeInViewport();
+  await expect(doc).toHaveCount(0);
+});

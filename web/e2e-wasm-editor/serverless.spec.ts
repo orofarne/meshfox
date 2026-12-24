@@ -1405,3 +1405,59 @@ test("a canvas in a picked folder reads the folder's other directories through .
   expect(await status("../../shared/pic.png")).toBe(404);
   expect(await status("../../../../etc/passwd")).toBe(404);
 });
+
+const TWO_NODES = (title: string, option: string) =>
+  `# ${title}\n<!-- meshfox:node id="root" -->\n${option}\n${title} body.\n\n## Deep\n<!-- meshfox:node id="deep" x="4000" y="4000" width="300" height="100" -->\n\n${title} detail\n`;
+const DOCUMENT_OPTION = '<!-- meshfox:option name="document" -->\n';
+
+test("a canvas with the document option opens as a page, one without it as the graph", async ({ page }) => {
+  const dir = tmpDir();
+  fs.writeFileSync(
+    path.join(dir, "a.canvas.md"),
+    TWO_NODES("Alpha", "") + '\n## To B\n<!-- meshfox:node id="tob" type="file" -->\n\n[b](./b.canvas.md#deep)\n',
+  );
+  fs.writeFileSync(path.join(dir, "b.canvas.md"), TWO_NODES("Beta", DOCUMENT_OPTION));
+  const doc = page.locator(".mesh-canvas-document");
+  const graph = page.locator(".react-flow");
+
+  await page.goto("/");
+  await page.locator("input[webkitdirectory]").setInputFiles(dir);
+  await page.getByRole("button", { name: "a.canvas.md" }).click();
+  await expect(graph).toBeVisible();
+  await expect(doc).toHaveCount(0);
+
+  // Another canvas in the same page: its own option applies, `#deep` included.
+  await page.getByTitle("Open this file in the default application").click();
+  await expect(doc).toBeVisible();
+  await expect(graph).toHaveCount(0);
+  await expect(page.locator("#doc-h-deep")).toBeInViewport();
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await expect(page.locator('.react-flow__node[data-id="deep"]')).toBeInViewport();
+
+  // The toggle was about that visit only: each canvas opens its own way again.
+  await page.goBack();
+  await expect(page.getByText("Alpha body.")).toBeVisible();
+  await expect(graph).toBeVisible();
+  await expect(doc).toHaveCount(0);
+  await page.goForward();
+  await expect(doc).toContainText("Beta detail");
+  await expect(graph).toHaveCount(0);
+});
+
+test("the document option ticked in the page is written to the document and applied", async ({ page }) => {
+  const file = path.join(tmpDir(), "doc.canvas.md");
+  fs.writeFileSync(file, TWO_NODES("Gamma", ""));
+  await page.goto("/");
+  await page.locator("input[type=file]:not([webkitdirectory])").setInputFiles(file);
+  await expect(page.locator(".react-flow")).toBeVisible();
+
+  await enterEditMode(page);
+  await page.getByRole("button", { name: "⚙ options" }).click();
+  await page.getByLabel("Open as a document").check();
+  // The pill has a "save" of its own (the file), so this is the modal's.
+  await page.locator(".vars-modal").getByRole("button", { name: "save" }).click();
+  await expect.poll(async () => (await canvasJson(page)).options).toContain("document");
+  await page.getByRole("button", { name: "done", exact: true }).click();
+  await expect(page.locator(".mesh-canvas-document")).toBeVisible();
+  await expect(page.locator(".react-flow")).toHaveCount(0);
+});

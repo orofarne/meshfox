@@ -19,6 +19,11 @@ const KNOWN_OPTIONS: KnownOption[] = [
     hint: "Without this, every subtree (except root) opens folded to a compact title-only row, and you unfold what you need as you go. A node's own \"fold\" setting (in its own settings modal) still overrides this either way.",
   },
   {
+    name: "document",
+    label: "Open as a document",
+    hint: "Opens the canvas in Document mode (one flat page, with connections as links) instead of the graph. The toolbar's Canvas/Document button still switches between the two, and Edit always shows the graph.",
+  },
+  {
     name: "auto-timestamps",
     label: "Auto-stamp createdAt/updatedAt",
     hint: "Off by default — meshfox is first and foremost a documentation format, and most documents don't want bookkeeping churn on every regeneration. With this enabled, meshfox stamps createdAt automatically when a node is created and bumps updatedAt whenever its body text actually changes (see SPEC.md's \"Timestamps\"). An explicit `node meta --created-at` still works either way.",
