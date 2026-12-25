@@ -3125,9 +3125,50 @@ fn render_date_picker(f: &mut Frame, area: Rect, dp: &super::date_picker::DatePi
         layout.weekdays,
     );
 
-    let today = meshfox_core::datevars::today_local();
     let calendar_focus = dp.focus == DateFocus::Calendar;
-    let lines: Vec<Line> = (0..6)
+    let lines = calendar_lines(dp, month, calendar_focus);
+    f.render_widget(Paragraph::new(lines), layout.grid);
+
+    if let Some(time) = layout.time {
+        let field = |text: String, focus: DateFocus| {
+            let style = if dp.focus == focus {
+                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else {
+                Style::default().fg(super::theme::value())
+            };
+            Span::styled(text, style)
+        };
+        f.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw("  "),
+                field(format!("{:02}", dp.hour), DateFocus::Hour),
+                Span::styled(" : ", dim),
+                field(format!("{:02}", dp.minute), DateFocus::Minute),
+                Span::styled(" : ", dim),
+                field(format!("{:02}", dp.second), DateFocus::Second),
+                Span::raw("   "),
+                field(
+                    meshfox_core::datevars::format_offset(dp.offset),
+                    DateFocus::Offset,
+                ),
+            ])),
+            time,
+        );
+    }
+
+    let hint = date_picker_hint(dp, calendar_focus);
+    f.render_widget(Paragraph::new(Text::styled(hint, dim)), layout.footer);
+}
+
+/// The six weeks of the calendar, marking today and the chosen day.
+fn calendar_lines(
+    dp: &super::date_picker::DatePickerState,
+    month: time::Month,
+    calendar_focus: bool,
+) -> Vec<Line<'static>> {
+    let today = meshfox_core::datevars::today_local();
+    let dim = Style::default().fg(super::theme::muted());
+    (0..6)
         .map(|row| {
             Line::from(
                 (0..7)
@@ -3158,42 +3199,17 @@ fn render_date_picker(f: &mut Frame, area: Rect, dp: &super::date_picker::DatePi
                     .collect::<Vec<_>>(),
             )
         })
-        .collect();
-    f.render_widget(Paragraph::new(lines), layout.grid);
+        .collect()
+}
 
-    if let Some(time) = layout.time {
-        let field = |text: String, focus: DateFocus| {
-            let style = if dp.focus == focus {
-                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-            } else {
-                Style::default().fg(super::theme::value())
-            };
-            Span::styled(text, style)
-        };
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw("  "),
-                field(format!("{:02}", dp.hour), DateFocus::Hour),
-                Span::styled(" : ", dim),
-                field(format!("{:02}", dp.minute), DateFocus::Minute),
-                Span::styled(" : ", dim),
-                field(format!("{:02}", dp.second), DateFocus::Second),
-                Span::raw("   "),
-                field(
-                    meshfox_core::datevars::format_offset(dp.offset),
-                    DateFocus::Offset,
-                ),
-            ])),
-            time,
-        );
-    }
-
+/// The key help under the calendar.
+fn date_picker_hint(dp: &super::date_picker::DatePickerState, calendar_focus: bool) -> String {
     let no_value = if dp.nullable {
         " · Ctrl-N no value"
     } else {
         ""
     };
-    let hint = if calendar_focus {
+    if calendar_focus {
         // Both extra hints don't fit on one line; `tab time` is the one a
         // nullable `datetime` can do without.
         let tab = if dp.with_time && !dp.nullable {
@@ -3205,8 +3221,7 @@ fn render_date_picker(f: &mut Frame, area: Rect, dp: &super::date_picker::DatePi
     } else {
         let enter = if dp.nullable { "enter" } else { "enter choose" };
         format!("↑/↓ change · pgup/pgdn ±10 · ←/→ field\ntab next · n now · {enter}{no_value}")
-    };
-    f.render_widget(Paragraph::new(Text::styled(hint, dim)), layout.footer);
+    }
 }
 
 /// Every rect of the path picker modal, shared by `render_path_picker` and

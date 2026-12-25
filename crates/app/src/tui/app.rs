@@ -1226,6 +1226,40 @@ fn next_bool(current: &str, nullable: bool, dir: i32) -> String {
     states[(at + dir).rem_euclid(states.len() as i32) as usize].to_string()
 }
 
+/// Where `code` moves the focus of an inline form, if it is a key that only
+/// moves it. `send_idx` is the Send row, `[Reset]` the stop right after it.
+fn inline_focus_after(code: KeyCode, selected: usize, send_idx: usize) -> Option<usize> {
+    let reset_idx = send_idx + 1;
+    let next = match code {
+        KeyCode::Enter if selected < send_idx => selected + 1,
+        KeyCode::BackTab => selected.checked_sub(1).unwrap_or(reset_idx),
+        KeyCode::Tab => (selected + 1) % (reset_idx + 1),
+        // Up/Down move between rows: `[Reset]` is on the Send row.
+        KeyCode::Up if selected == reset_idx => send_idx.saturating_sub(1),
+        KeyCode::Up => selected.checked_sub(1).unwrap_or(send_idx),
+        KeyCode::Down if selected == reset_idx => 0,
+        KeyCode::Down => (selected + 1) % (send_idx + 1),
+        KeyCode::Left if selected == reset_idx => send_idx,
+        KeyCode::Right if selected == send_idx => reset_idx,
+        _ => return None,
+    };
+    Some(next)
+}
+
+/// Whether typing `c` into a field of this type, holding `input`, adds it.
+fn accepts_char(var_type: VarType, input: &str, c: char) -> bool {
+    match var_type {
+        VarType::String
+        | VarType::Dir
+        | VarType::File
+        | VarType::Date
+        | VarType::DateTime
+        | VarType::List => true,
+        VarType::Int => c.is_ascii_digit() || (matches!(c, '-' | '+') && input.is_empty()),
+        VarType::Bool | VarType::Select => false,
+    }
+}
+
 /// The "no value" keys of a typed `nullable` field: `Ctrl-N` sets it to
 /// `@null` (and back to empty); typing into a field that holds `@null`
 /// replaces it, and `Backspace`/`Delete` empty it. Returns whether the key
@@ -2877,117 +2911,38 @@ impl App {
     }
 
     async fn inline_form_key(&mut self, key: KeyEvent) {
-        if let Some(form) = &mut self.active_inline_form {
-            let i = form.selected;
-            if i < form.decls.len()
-                && null_key(
-                    &form.decls[i],
-                    &mut form.inputs[i],
-                    &mut form.number_cursor,
-                    key,
-                )
-            {
-                self.render_current_document();
-                return;
-            }
-            if i < form.decls.len()
-                && !matches!(form.decls[i].var_type, VarType::Bool | VarType::Select)
-                && edit_field(
-                    &mut form.inputs[i],
-                    &mut form.number_cursor,
-                    i,
-                    key,
-                    form.decls[i].var_type == VarType::Int,
-                )
-            {
-                self.render_current_document();
-                return;
-            }
-            if matches!(
-                key.code,
-                KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab
-            ) {
-                form.number_cursor = None;
-            }
+        if self.edit_inline_field(key) {
+            self.render_current_document();
+            return;
         }
         let Some(form) = &self.active_inline_form else {
             return;
         };
+        let selected = form.selected;
         let send_idx = form.fields.len();
         // `[Reset]` shares the Send line: one more focus stop after it.
         let reset_idx = send_idx + 1;
-        let selected = form.selected;
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
         if matches!(key.code, KeyCode::Enter | KeyCode::Char(' '))
-            && !key.modifiers.contains(KeyModifiers::CONTROL)
+            && !control
+            && self.open_select_picker(super::path_picker::PickerTarget::InlineForm(selected))
         {
-            let index = self.active_inline_form.as_ref().map(|f| f.selected);
-            if let Some(i) = index {
-                if self.open_select_picker(super::path_picker::PickerTarget::InlineForm(i)) {
-                    return;
-                }
-            }
+            return;
+        }
+        if let Some(next) = inline_focus_after(key.code, selected, send_idx) {
+            self.focus_inline_field(next, key.code == KeyCode::Enter);
+            return;
         }
         match key.code {
-            KeyCode::Enter if selected == send_idx => self.submit_inline_form().await,
-            KeyCode::Char(' ') if selected == send_idx => self.submit_inline_form().await,
+            KeyCode::Enter | KeyCode::Char(' ') if selected == send_idx => {
+                self.submit_inline_form().await
+            }
             KeyCode::Enter | KeyCode::Char(' ') if selected == reset_idx => {
                 self.reset_inline_form().await
-            }
-            KeyCode::Enter => {
-                if let Some(form) = &mut self.active_inline_form {
-                    form.selected += 1;
-                    form.number_cursor = None;
-                }
-                self.render_current_document();
             }
             KeyCode::Esc => {
                 if let Some(form) = &mut self.active_inline_form {
                     form.editing = false;
-                }
-                self.render_current_document();
-            }
-            KeyCode::BackTab => {
-                if let Some(form) = &mut self.active_inline_form {
-                    form.selected = form.selected.checked_sub(1).unwrap_or(reset_idx);
-                }
-                self.render_current_document();
-            }
-            KeyCode::Tab => {
-                if let Some(form) = &mut self.active_inline_form {
-                    form.selected = (form.selected + 1) % (reset_idx + 1);
-                }
-                self.render_current_document();
-            }
-            // Up/Down move between rows: `[Reset]` is on the Send row.
-            KeyCode::Up => {
-                if let Some(form) = &mut self.active_inline_form {
-                    form.selected = if form.selected == reset_idx {
-                        send_idx.saturating_sub(1)
-                    } else {
-                        form.selected.checked_sub(1).unwrap_or(send_idx)
-                    };
-                }
-                self.render_current_document();
-            }
-            KeyCode::Down => {
-                if let Some(form) = &mut self.active_inline_form {
-                    form.selected = if form.selected == reset_idx {
-                        0
-                    } else {
-                        (form.selected + 1) % (send_idx + 1)
-                    };
-                }
-                self.render_current_document();
-            }
-            KeyCode::Left if selected == reset_idx => {
-                if let Some(form) = &mut self.active_inline_form {
-                    form.selected = send_idx;
-                }
-                self.render_current_document();
-            }
-            KeyCode::Right if selected == send_idx => {
-                if let Some(form) = &mut self.active_inline_form {
-                    form.selected = reset_idx;
                 }
                 self.render_current_document();
             }
@@ -2999,63 +2954,90 @@ impl App {
                 self.cycle_inline_form_field(1);
                 self.render_current_document();
             }
-            KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.reset_inline_form().await;
-            }
-            KeyCode::Char('x') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.cancel_inline_form().await;
-            }
-            KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                let target = self.active_inline_form.as_ref().and_then(|form| {
-                    let i = form.selected;
-                    (i < form.decls.len()
-                        && (super::date_picker::has_picker(form.decls[i].var_type)
-                            || is_choice_list(&form.decls[i])
-                            || has_suggestions(&form.decls[i])))
-                    .then_some(super::path_picker::PickerTarget::InlineForm(i))
-                });
-                if let Some(target) = target {
-                    self.open_picker(target).await;
-                }
-                self.render_current_document();
-            }
-            KeyCode::Backspace => {
-                if let Some(form) = &mut self.active_inline_form {
-                    let i = form.selected;
-                    if i < form.decls.len()
-                        && !matches!(form.decls[i].var_type, VarType::Bool | VarType::Select)
-                    {
-                        form.inputs[i].pop();
-                    }
-                }
-                self.render_current_document();
-            }
-            KeyCode::Char(c) => {
-                if let Some(form) = &mut self.active_inline_form {
-                    let i = form.selected;
-                    if i < form.decls.len() {
-                        let allowed = match form.decls[i].var_type {
-                            VarType::String
-                            | VarType::Dir
-                            | VarType::File
-                            | VarType::Date
-                            | VarType::DateTime
-                            | VarType::List => true,
-                            VarType::Int => {
-                                c.is_ascii_digit()
-                                    || ((c == '-' || c == '+') && form.inputs[i].is_empty())
-                            }
-                            VarType::Bool | VarType::Select => false,
-                        };
-                        if allowed {
-                            form.inputs[i].push(c);
-                        }
-                    }
-                }
-                self.render_current_document();
-            }
+            KeyCode::Char('r') if control => self.reset_inline_form().await,
+            KeyCode::Char('x') if control => self.cancel_inline_form().await,
+            KeyCode::Char('o') if control => self.open_inline_field_picker().await,
+            KeyCode::Backspace | KeyCode::Char(_) => self.type_into_inline_field(key.code),
             _ => {}
         }
+    }
+
+    /// The keys the focused field takes for itself (`Ctrl-N`, cursor editing).
+    /// `true` if `key` was one of them; otherwise a key that moves the focus
+    /// also drops the number cursor.
+    fn edit_inline_field(&mut self, key: KeyEvent) -> bool {
+        let Some(form) = &mut self.active_inline_form else {
+            return false;
+        };
+        let i = form.selected;
+        if let Some(decl) = form.decls.get(i) {
+            if null_key(decl, &mut form.inputs[i], &mut form.number_cursor, key) {
+                return true;
+            }
+            if !matches!(decl.var_type, VarType::Bool | VarType::Select)
+                && edit_field(
+                    &mut form.inputs[i],
+                    &mut form.number_cursor,
+                    i,
+                    key,
+                    decl.var_type == VarType::Int,
+                )
+            {
+                return true;
+            }
+        }
+        if matches!(
+            key.code,
+            KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab
+        ) {
+            form.number_cursor = None;
+        }
+        false
+    }
+
+    fn focus_inline_field(&mut self, next: usize, drop_number_cursor: bool) {
+        if let Some(form) = &mut self.active_inline_form {
+            form.selected = next;
+            if drop_number_cursor {
+                form.number_cursor = None;
+            }
+        }
+        self.render_current_document();
+    }
+
+    /// `Ctrl-O`: the calendar, path picker or choice list of the focused field.
+    async fn open_inline_field_picker(&mut self) {
+        let target = self.active_inline_form.as_ref().and_then(|form| {
+            let decl = form.decls.get(form.selected)?;
+            (super::date_picker::has_picker(decl.var_type)
+                || is_choice_list(decl)
+                || has_suggestions(decl))
+            .then_some(super::path_picker::PickerTarget::InlineForm(form.selected))
+        });
+        if let Some(target) = target {
+            self.open_picker(target).await;
+        }
+        self.render_current_document();
+    }
+
+    /// Backspace and typed characters on the focused field.
+    fn type_into_inline_field(&mut self, code: KeyCode) {
+        if let Some(form) = &mut self.active_inline_form {
+            let i = form.selected;
+            if let Some(decl) = form.decls.get(i) {
+                let input = &mut form.inputs[i];
+                match code {
+                    KeyCode::Char(c) if accepts_char(decl.var_type, input, c) => input.push(c),
+                    KeyCode::Backspace
+                        if !matches!(decl.var_type, VarType::Bool | VarType::Select) =>
+                    {
+                        input.pop();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.render_current_document();
     }
 
     /// Left/right on the focused field of `active_inline_form` — mirrors

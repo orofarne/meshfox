@@ -1352,69 +1352,99 @@ pub fn validate_var_refs(canvas: &Canvas) -> Result<(), VarsError> {
     let decls = declared_vars(canvas)?;
     let declared: HashSet<&str> = decls.iter().map(|d| d.name.as_str()).collect();
     for decl in &decls {
-        for (reference, attr) in [
-            (&decl.default_var, "default_var"),
-            (&decl.choices_var, "choices_var"),
-            (&decl.suggest_var, "suggest_var"),
-        ] {
-            if let Some(name) = reference {
-                if !declared.contains(name.as_str()) {
-                    return Err(VarsError::UndeclaredVarRef(
-                        decl.name.clone(),
-                        name.clone(),
-                        attr,
-                    ));
-                }
-                // Suggestions are only a hint: none is a fine answer.
-                if attr != "suggest_var"
-                    && !decl.nullable
-                    && decls.iter().any(|d| &d.name == name && d.nullable)
-                {
-                    return Err(VarsError::NullableRefIntoNonNullable(
-                        decl.name.clone(),
-                        attr,
-                        name.clone(),
-                    ));
-                }
-            }
+        check_ref_targets(decl, &decls, &declared)?;
+        check_ref_pipes(decl, &decls)?;
+    }
+    check_arg_refs(canvas, &declared)?;
+
+    let by_name: HashMap<&str, &VarDecl> = decls.iter().map(|d| (d.name.as_str(), d)).collect();
+    let mut visited = HashSet::new();
+    for decl in &decls {
+        let mut stack = Vec::new();
+        if let Some(cycle) = find_var_ref_cycle(decl, &by_name, &mut visited, &mut stack) {
+            return Err(VarsError::VarRefCycle(cycle));
         }
-        // A pipe only means something when the reference crosses the
-        // list/string boundary; elsewhere it is a mistake worth reporting.
-        for (reference, attr, format, target) in [
-            (
-                &decl.default_var,
-                "default_var",
-                decl.casts.default,
-                decl.var_type,
-            ),
-            (
-                &decl.choices_var,
-                "choices_var",
-                decl.casts.choices,
-                VarType::List,
-            ),
-            (
-                &decl.suggest_var,
-                "suggest_var",
-                decl.casts.suggest,
-                VarType::List,
-            ),
-        ] {
-            let (Some(name), Some(format)) = (reference, format) else {
-                continue;
-            };
-            if let Some(why) = crate::cast::meaningless_pipe(source_type(&decls, name), target) {
-                return Err(VarsError::RefPipeMeaningless(
+    }
+    Ok(())
+}
+
+/// Each `default_var`/`choices_var`/`suggest_var` of `decl` names a declared
+/// variable, and does not let null into a variable that has none.
+fn check_ref_targets(
+    decl: &VarDecl,
+    decls: &[VarDecl],
+    declared: &HashSet<&str>,
+) -> Result<(), VarsError> {
+    for (reference, attr) in [
+        (&decl.default_var, "default_var"),
+        (&decl.choices_var, "choices_var"),
+        (&decl.suggest_var, "suggest_var"),
+    ] {
+        if let Some(name) = reference {
+            if !declared.contains(name.as_str()) {
+                return Err(VarsError::UndeclaredVarRef(
+                    decl.name.clone(),
+                    name.clone(),
+                    attr,
+                ));
+            }
+            // Suggestions are only a hint: none is a fine answer.
+            if attr != "suggest_var"
+                && !decl.nullable
+                && decls.iter().any(|d| &d.name == name && d.nullable)
+            {
+                return Err(VarsError::NullableRefIntoNonNullable(
                     decl.name.clone(),
                     attr,
-                    format.name().to_string(),
-                    why,
+                    name.clone(),
                 ));
             }
         }
     }
+    Ok(())
+}
 
-    // A block argument's `choices_var` must name a declared variable too.
+/// No reference of `decl` carries a pipe that would do nothing.
+fn check_ref_pipes(decl: &VarDecl, decls: &[VarDecl]) -> Result<(), VarsError> {
+    // A pipe only means something when the reference crosses the
+    // list/string boundary; elsewhere it is a mistake worth reporting.
+    for (reference, attr, format, target) in [
+        (
+            &decl.default_var,
+            "default_var",
+            decl.casts.default,
+            decl.var_type,
+        ),
+        (
+            &decl.choices_var,
+            "choices_var",
+            decl.casts.choices,
+            VarType::List,
+        ),
+        (
+            &decl.suggest_var,
+            "suggest_var",
+            decl.casts.suggest,
+            VarType::List,
+        ),
+    ] {
+        let (Some(name), Some(format)) = (reference, format) else {
+            continue;
+        };
+        if let Some(why) = crate::cast::meaningless_pipe(source_type(decls, name), target) {
+            return Err(VarsError::RefPipeMeaningless(
+                decl.name.clone(),
+                attr,
+                format.name().to_string(),
+                why,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A block argument's `choices_var` must name a declared variable too.
+fn check_arg_refs(canvas: &Canvas, declared: &HashSet<&str>) -> Result<(), VarsError> {
     for node in &canvas.nodes {
         let Ok(signatures) = crate::args::scan_node_signatures(node) else {
             continue; // reported by `args::validate`
@@ -1429,15 +1459,6 @@ pub fn validate_var_refs(canvas: &Canvas) -> Result<(), VarsError> {
                     ));
                 }
             }
-        }
-    }
-
-    let by_name: HashMap<&str, &VarDecl> = decls.iter().map(|d| (d.name.as_str(), d)).collect();
-    let mut visited = HashSet::new();
-    for decl in &decls {
-        let mut stack = Vec::new();
-        if let Some(cycle) = find_var_ref_cycle(decl, &by_name, &mut visited, &mut stack) {
-            return Err(VarsError::VarRefCycle(cycle));
         }
     }
     Ok(())

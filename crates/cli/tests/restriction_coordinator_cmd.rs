@@ -125,15 +125,16 @@ impl FakeCoordinator {
 /// An ordinary, unrestricted worker for `canvas`; returns once its lock file
 /// reports a port, and that port.
 fn spawn_unrestricted_worker(dir: &Path, canvas: &Path) -> (Reaper, u16) {
-    let worker = meshfox(dir)
+    // Reaped from the start: a failure below must not leave it running.
+    let mut command = meshfox(dir);
+    command
         .arg("view")
         .arg(canvas)
         .args(["--port", "0", "--no-open", "--watcher-socket"])
         .arg(dir.join("fake-watcher.sock"))
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::null());
+    let worker = Reaper(command.spawn().unwrap());
     let lock = dir.join(".meshfox").join(format!(
         "{}.worker.lock",
         canvas.file_name().unwrap().to_string_lossy()
@@ -146,7 +147,7 @@ fn spawn_unrestricted_worker(dir: &Path, canvas: &Path) -> (Reaper, u16) {
                 .find_map(|word| word.strip_prefix("port="))
                 .and_then(|port| port.parse().ok())
             {
-                return (Reaper(worker), port);
+                return (worker, port);
             }
         }
         std::thread::sleep(Duration::from_millis(50));
