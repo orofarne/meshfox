@@ -104,6 +104,9 @@ directly instead:
 
     meshfox run <path...> <block> --set NAME=VALUE --set OTHER=VALUE
 
+A `nullable` variable or argument takes `@null` for "no value"
+(`--set NAME=@null`, `block[arg=@null]`; JSON `null` over MCP).
+
 `--no-deps` skips a block's `deps=` chain and runs only what's named on the
 command line, if that's what's intended instead of the full chain.
 

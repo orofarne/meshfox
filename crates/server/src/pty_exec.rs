@@ -180,6 +180,7 @@ where
         .collect();
     let env_names: Vec<String> = envs
         .iter()
+        .filter(|(_, v)| !meshfox_core::nullable::is_null(v))
         .filter(|(k, _)| !meshfox_core::process_env::is_run_context(std::ffi::OsStr::new(k)))
         .map(|(k, _)| k.clone())
         .collect();

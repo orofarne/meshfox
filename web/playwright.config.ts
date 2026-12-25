@@ -179,6 +179,8 @@ const FORM_AUTORUN_TTY_PORT = 4631;
 const FORM_STEP_PORT = 4643;
 // list-form.spec.ts — list fields in a form (checkboxes / lines textarea).
 const LIST_FORM_PORT = 4644;
+// nullable.spec.ts — the "no value" checkbox of `nullable` form fields.
+const NULLABLE_PORT = 4645;
 // Ninth server + port for document-options.spec.ts — same reasoning
 // again, its own fixture (document-options.canvas.md) and port, so its
 // own `PUT /api/options` writes never collide with any other suite's
@@ -578,6 +580,11 @@ export default defineConfig({
       use: { ...device, viewport: VIEWPORT, baseURL: `http://127.0.0.1:${LIST_FORM_PORT}` },
     },
     {
+      name: `${browser}-nullable`,
+      testMatch: /(^|\/)nullable\.spec\.ts$/,
+      use: { ...device, viewport: VIEWPORT, baseURL: `http://127.0.0.1:${NULLABLE_PORT}` },
+    },
+    {
       name: `${browser}-reload-live-run`,
       testMatch: /(^|\/)reload-live-run\.spec\.ts$/,
       use: { ...device, viewport: VIEWPORT, baseURL: `http://127.0.0.1:${browser === "firefox" ? RELOAD_LIVE_RUN_FIREFOX_PORT : RELOAD_LIVE_RUN_PORT}` },
@@ -850,6 +857,12 @@ export default defineConfig({
     {
       command: `${MESHFOX_VIEW} ${FIXTURES_DIR}/list-form.canvas.md --port ${LIST_FORM_PORT} --no-open --no-auto-exit`,
       url: `http://127.0.0.1:${LIST_FORM_PORT}/api/canvas`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command: `${MESHFOX_VIEW} ${FIXTURES_DIR}/nullable.canvas.md --port ${NULLABLE_PORT} --no-open --no-auto-exit`,
+      url: `http://127.0.0.1:${NULLABLE_PORT}/api/canvas`,
       reuseExistingServer: false,
       timeout: 60_000,
     },

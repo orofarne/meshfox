@@ -17,6 +17,7 @@ pub struct ArgDecl {
     pub default: Option<String>,
     pub prompt: String,
     pub required: bool,
+    pub nullable: bool,
 }
 
 impl ArgDecl {
@@ -66,13 +67,15 @@ fn declaration(rest: &str) -> Result<ArgDecl, String> {
             "default",
             "prompt",
             "required",
+            "nullable",
         ]
         .contains(&key)
         {
             return Err(format!("unknown meshfox:arg attribute {key:?}"));
         }
     }
-    let attributes = attrs::attrs_from_tokens(tokens);
+    let mut attributes = attrs::attrs_from_tokens(tokens.clone());
+    attrs::mark_null_default(&tokens, &mut attributes);
     if let Some(value) = attributes.get("required") {
         if value != "true" && value != "false" {
             return Err("required expects true or false".into());
@@ -103,6 +106,7 @@ fn declaration(rest: &str) -> Result<ArgDecl, String> {
         default: decl.default,
         prompt: decl.prompt,
         required: decl.required,
+        nullable: decl.nullable,
     })
 }
 
@@ -377,8 +381,12 @@ impl Application {
                     let Some(raw) = values.get(list) else {
                         return Ok(None);
                     };
-                    let items = crate::listvars::parse_list(raw)
-                        .map_err(|e| format!("the list ${list} {e}"))?;
+                    // A null list spreads into nothing, like an empty one.
+                    let items = match crate::nullable::decode(raw) {
+                        Some(raw) => crate::listvars::parse_list(raw)
+                            .map_err(|e| format!("the list ${list} {e}"))?,
+                        None => Vec::new(),
+                    };
                     if combos.len().saturating_mul(items.len()) > MAX_SPREAD {
                         return Err(format!(
                             "spreading ${list} would create more than {MAX_SPREAD} applications"
@@ -388,7 +396,8 @@ impl Application {
                     for combo in &combos {
                         for item in &items {
                             let mut c = combo.clone();
-                            c.insert(name.clone(), Binding::Literal(item.clone()));
+                            let literal = crate::nullable::escape(item).into_owned();
+                            c.insert(name.clone(), Binding::Literal(literal));
                             next.push(c);
                         }
                     }
@@ -457,13 +466,18 @@ pub fn canonical_value(arg: &ArgDecl, value: &str) -> Result<String, String> {
             .unwrap_or_default();
         attrs.insert("choices_var".into(), format!("{choices_var}{pipe}"));
     }
+    if arg.nullable {
+        attrs.insert("nullable".into(), "true".into());
+    }
     let declaration = vars::build_var_decl(attrs).map_err(|e| e.to_string())?;
     vars::validate_value(&declaration, value)?;
-    Ok(if arg.var_type == vars::VarType::Int {
-        value.parse::<i64>().unwrap().to_string()
-    } else {
-        value.to_owned()
-    })
+    Ok(
+        if arg.var_type == vars::VarType::Int && !crate::nullable::is_null(value) {
+            value.parse::<i64>().unwrap().to_string()
+        } else {
+            value.to_owned()
+        },
+    )
 }
 
 /// Names used by dependency bindings, before the caller's local scope is applied.
@@ -532,8 +546,11 @@ pub fn bind_env_name(
     let mut result = String::new();
     for (placeholder, text) in env_name_parts(template)? {
         if placeholder {
-            result.push_str(arguments.get(&text).ok_or_else(|| {
+            let value = arguments.get(&text).ok_or_else(|| {
                 format!("env name {template:?} references unknown argument {text:?}")
+            })?;
+            result.push_str(crate::nullable::decode(value).ok_or_else(|| {
+                format!("env name {template:?} can't be built from the null argument {text:?}")
             })?);
         } else {
             result.push_str(&text);
@@ -696,7 +713,11 @@ fn bind_in(
     if block.attrs.get("argv").map(String::as_str) != Some("false") {
         block.argv = args
             .iter()
-            .map(|arg| format!("--{}={}", arg.name, block.arguments[&arg.name]))
+            .filter_map(|arg| {
+                // A null argument is left out, like its environment variable.
+                let value = crate::nullable::decode(&block.arguments[&arg.name])?;
+                Some(format!("--{}={value}", arg.name))
+            })
             .collect();
     }
     block.name = Some(canonical_name(&app.definition, &block.arguments));
@@ -723,6 +744,8 @@ pub struct ArgumentStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub choices_pending: Option<vars::ChoicesPending>,
     pub required: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub nullable: bool,
     pub resolved: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
@@ -882,6 +905,7 @@ fn prepare_in(
             choices: arg.choices.clone(),
             choices_pending,
             required: arg.is_required(),
+            nullable: arg.nullable,
             resolved,
             value: value.or_else(|| arg.default.clone()),
         });

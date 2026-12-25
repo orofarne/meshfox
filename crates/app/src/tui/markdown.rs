@@ -398,6 +398,10 @@ pub fn render_with_blocks(
     )
 }
 
+/// In `form_values`: an untouched `secret` field whose value is kept, shown
+/// as `(set)`. A control character, so nothing typed can spell it.
+pub const SECRET_SET: &str = "\u{1}set";
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_with_computed(
     md: &str,
@@ -2067,11 +2071,27 @@ impl<'a> Renderer<'a> {
                                 .map(|d| d.prompt.clone())
                                 .unwrap_or_else(|| field.var.clone())
                         });
-                        let value = self
+                        let field_decl = self.decls.iter().find(|d| d.name == field.var);
+                        let mut value = self
                             .form_values
                             .get(&field.var)
                             .cloned()
                             .unwrap_or_default();
+                        // Where the text cursor is, in bytes of `value`.
+                        let mut cursor_at =
+                            self.form_focus.filter(|_| focused).and_then(|(_, _, p)| p);
+                        let kept = value == SECRET_SET;
+                        if kept {
+                            value = "(set)".to_string();
+                            cursor_at = Some(0);
+                        } else if field_decl.is_some_and(|d| d.secret)
+                            && !meshfox_core::nullable::is_null(&value)
+                        {
+                            // One `*` per character, the cursor among them.
+                            cursor_at = cursor_at
+                                .map(|p| value.char_indices().take_while(|(i, _)| *i < p).count());
+                            value = "*".repeat(value.chars().count());
+                        }
                         let prefix = format!("{label}: ");
                         let col_end = gutter_chars
                             + (prefix.chars().count() + value.chars().count().max(1)) as u16;
@@ -2084,7 +2104,6 @@ impl<'a> Renderer<'a> {
                         // undeclared/unknown var — `None` here — defaults
                         // to showing one anyway, same as a plain text field
                         // would, rather than silently showing none).
-                        let field_decl = self.decls.iter().find(|d| d.name == field.var);
                         let var_type = field_decl.map(|d| d.var_type);
                         let cursor = focused
                             && !matches!(
@@ -2102,11 +2121,7 @@ impl<'a> Renderer<'a> {
                             shown = format!("[ {shown} ▾ ]");
                         }
                         if cursor {
-                            let mut pos = self
-                                .form_focus
-                                .and_then(|(_, _, p)| p)
-                                .unwrap_or(shown.len())
-                                .min(shown.len());
+                            let mut pos = cursor_at.unwrap_or(shown.len()).min(shown.len());
                             while !shown.is_char_boundary(pos) {
                                 pos -= 1;
                             }
@@ -2163,10 +2178,25 @@ impl<'a> Renderer<'a> {
                         Span::raw("  "),
                         reset_span,
                     ]));
-                    let foot = if editing_this {
-                        "└─ ↑/↓ field · enter apply · ^r reset · esc done"
-                    } else {
-                        "└─"
+                    // A `select` lists "no value" and a `bool` cycles through
+                    // it, so only a typed field has a key to be told about.
+                    let null_key = focused_index
+                        .and_then(|i| fields.get(i))
+                        .and_then(|f| self.decls.iter().find(|d| d.name == f.var))
+                        .is_some_and(|d| {
+                            d.nullable
+                                && !matches!(
+                                    d.var_type,
+                                    meshfox_core::vars::VarType::Bool
+                                        | meshfox_core::vars::VarType::Select
+                                )
+                        });
+                    let foot = match (editing_this, null_key) {
+                        (true, true) => {
+                            "└─ ↑/↓ field · enter apply · ^n no value · ^r reset · esc done"
+                        }
+                        (true, false) => "└─ ↑/↓ field · enter apply · ^r reset · esc done",
+                        (false, _) => "└─",
                     };
                     lines.push(Line::from(Span::styled(foot, border)));
                     let foot_index = lines.len() - 1;
@@ -3572,6 +3602,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }];
         let mut values = std::collections::HashMap::new();
         values.insert("NAME".to_string(), "abc".to_string());

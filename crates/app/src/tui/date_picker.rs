@@ -5,7 +5,7 @@
 //! the key semantics (pure, no I/O); `ui.rs` draws it and `app.rs` wires it
 //! in, mirroring `path_picker`.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use meshfox_core::datevars;
 use meshfox_core::{VarDecl, VarType};
 use time::{Date, Duration, Month, PrimitiveDateTime, Time, UtcOffset};
@@ -73,6 +73,8 @@ pub struct DatePickerState {
     /// Seconds east of UTC.
     pub offset: i32,
     pub focus: DateFocus,
+    /// The variable is `nullable`: `Ctrl-N` chooses "no value".
+    pub nullable: bool,
 }
 
 fn days_in_month(year: i32, month: Month) -> u8 {
@@ -110,6 +112,7 @@ impl DatePickerState {
             second: 0,
             offset: now.offset().whole_seconds(),
             focus: DateFocus::Calendar,
+            nullable: false,
         };
         if with_time {
             let parsed = datevars::parse_datetime(current.trim()).or_else(|| {
@@ -228,6 +231,13 @@ impl DatePickerState {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> DateAction {
+        if key.code == KeyCode::Char('n') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return if self.nullable {
+                DateAction::Choose(meshfox_core::nullable::NULL.to_string())
+            } else {
+                DateAction::Stay
+            };
+        }
         match key.code {
             KeyCode::Esc => return DateAction::Cancel,
             KeyCode::Enter => return DateAction::Choose(self.value()),
@@ -278,7 +288,6 @@ pub const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
@@ -325,6 +334,15 @@ mod tests {
             DateAction::Choose("2026-10-25".into())
         );
         assert_eq!(p.on_key(key(KeyCode::Esc)), DateAction::Cancel);
+    }
+
+    #[test]
+    fn ctrl_n_chooses_no_value_only_for_a_nullable_variable() {
+        let ctrl_n = KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL);
+        let mut p = date_picker("2026-10-25");
+        assert_eq!(p.on_key(ctrl_n), DateAction::Stay);
+        p.nullable = true;
+        assert_eq!(p.on_key(ctrl_n), DateAction::Choose("@null".into()));
     }
 
     #[test]

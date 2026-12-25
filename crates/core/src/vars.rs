@@ -152,6 +152,10 @@ pub struct VarDecl {
     /// Mutually exclusive with `from=` (a computed value is already never
     /// cached, so `session` on it would be a no-op).
     pub session: bool,
+    /// `nullable`: the variable may hold "no value", written `@null` in every
+    /// textual channel (see [`crate::nullable`]) and delivered to a block as
+    /// an unset environment variable.
+    pub nullable: bool,
     /// `default_var="OTHER_NAME"` -- this declaration's own `default`
     /// comes from another declared variable's resolved value instead of a
     /// literal string. Mutually exclusive with a literal `default=` and
@@ -222,6 +226,12 @@ pub enum VarsError {
     OfRequiresList(String, String),
     #[error("meshfox:var {0:?} has unknown of={1:?} (expected string, int, bool, dir, file, date, or datetime)")]
     UnknownListItemType(String, String),
+    #[error("meshfox:var {0:?} has default=@null but isn't nullable")]
+    NullDefaultNotNullable(String),
+    #[error("meshfox:var {0:?}: {1}={2:?} may be null, so {0:?} must be nullable too")]
+    NullableRefIntoNonNullable(String, &'static str, String),
+    #[error("node {0:?} block {1:?} uses nullable variable {2:?} via {3}=, where there is nothing to substitute for no value")]
+    NullableSubstitution(String, String, String, &'static str),
     #[error("meshfox:var {0:?}: a list can't be secret")]
     ListSecret(String),
     #[error("node {0:?} block {1:?}: unknown env format |{2} (expected one of {})", crate::listvars::ListFormat::NAMES.join(", "))]
@@ -315,6 +325,10 @@ pub fn substitute_refs(decl: &mut VarDecl, values: &HashMap<String, String>, dec
     if let Some(v) = decl.choices_var.as_ref().and_then(|n| values.get(n)) {
         let source = decl.choices_var.as_deref().unwrap_or_default();
         decl.choices = crate::cast::to_list(v, source_type(decls, source), decl.casts.choices);
+        // A null source offers no choices at all -- not "still waiting".
+        if crate::nullable::is_null(v) {
+            decl.choices_var = None;
+        }
     }
     if let Some(v) = decl.suggest_var.as_ref().and_then(|n| values.get(n)) {
         let source = decl.suggest_var.as_deref().unwrap_or_default();
@@ -374,6 +388,7 @@ const VAR_ATTRS: &[&str] = &[
     "secret",
     "required",
     "session",
+    "nullable",
     "prompt",
     "default",
     "default_var",
@@ -483,8 +498,12 @@ pub(crate) fn build_var_decl(attrs: HashMap<String, String>) -> Result<VarDecl, 
     }
     let required = attrs.get("required").map(|v| v != "false").unwrap_or(false);
     let session = attrs.get("session").map(|v| v != "false").unwrap_or(false);
+    let nullable = attrs.get("nullable").map(|v| v != "false").unwrap_or(false);
     let prompt = attrs.get("prompt").cloned().unwrap_or_else(|| name.clone());
     let default = attrs.get("default").cloned();
+    if !nullable && default.as_deref().is_some_and(crate::nullable::is_null) {
+        return Err(VarsError::NullDefaultNotNullable(name));
+    }
     if default.is_some() && default_var.is_some() {
         return Err(VarsError::DefaultConflict(name));
     }
@@ -544,6 +563,7 @@ pub(crate) fn build_var_decl(attrs: HashMap<String, String>) -> Result<VarDecl, 
             (required, "required"),
             (secret, "secret"),
             (session, "session"),
+            (nullable, "nullable"),
             (choices_var.is_some(), "choices_var"),
             (!choices.is_empty(), "choices"),
             (!suggest.is_empty(), "suggest"),
@@ -568,6 +588,7 @@ pub(crate) fn build_var_decl(attrs: HashMap<String, String>) -> Result<VarDecl, 
         required,
         from,
         session,
+        nullable,
         default_var,
         choices_var,
         suggest,
@@ -676,6 +697,7 @@ fn validate_list_value(decl: &VarDecl, value: &str) -> Result<(), String> {
         content: None,
         var_type: decl.of.unwrap_or(VarType::String),
         of: None,
+        nullable: false,
         choices: Vec::new(),
         choices_var: None,
         suggest: Vec::new(),
@@ -686,6 +708,9 @@ fn validate_list_value(decl: &VarDecl, value: &str) -> Result<(), String> {
         ..decl.clone()
     };
     for item in &items {
+        if crate::nullable::is_null(item) {
+            return Err(format!("{:?}: a list element can't be @null", decl.name));
+        }
         if !decl.choices.is_empty() && !decl.choices.contains(item) {
             return Err(format!(
                 "{:?}: {item:?} is not one of {}",
@@ -693,12 +718,22 @@ fn validate_list_value(decl: &VarDecl, value: &str) -> Result<(), String> {
                 decl.choices.join(", ")
             ));
         }
-        validate_value(&item_decl, item)?;
+        // Elements are literal strings, not the nullable encoding.
+        validate_literal(&item_decl, item)?;
     }
     Ok(())
 }
 
 pub fn validate_value(decl: &VarDecl, value: &str) -> Result<(), String> {
+    match crate::nullable::decode(value) {
+        Some(literal) => validate_literal(decl, literal),
+        None if decl.nullable => Ok(()),
+        None => Err(format!("{:?} isn't nullable, got @null", decl.name)),
+    }
+}
+
+/// [`validate_value`] for an already decoded value.
+fn validate_literal(decl: &VarDecl, value: &str) -> Result<(), String> {
     match decl.var_type {
         VarType::String => Ok(()),
         VarType::Dir => validate_dir_value(&decl.name, value),
@@ -925,6 +960,9 @@ fn script_value(
     of: Option<VarType>,
 ) -> Option<meshfox_model::script_vars::ScriptValue> {
     use meshfox_model::script_vars::ScriptValue;
+    let Some(value) = crate::nullable::decode(value) else {
+        return Some(ScriptValue::Null);
+    };
     Some(match var_type {
         VarType::Int => ScriptValue::Int(value.trim().parse().ok()?),
         VarType::Bool => ScriptValue::Bool(match value {
@@ -936,7 +974,10 @@ fn script_value(
             crate::listvars::parse_list(value)
                 .ok()?
                 .into_iter()
-                .map(|item| script_value(&item, of.unwrap_or(VarType::String), None))
+                .map(|item| {
+                    let item = crate::nullable::escape(&item);
+                    script_value(&item, of.unwrap_or(VarType::String), None)
+                })
                 .collect::<Option<Vec<_>>>()?,
         ),
         _ => ScriptValue::Str(value.to_string()),
@@ -1195,6 +1236,25 @@ fn interpreter_refs(block: &crate::fence::CodeBlock) -> Vec<String> {
     refs
 }
 
+/// The variables a block substitutes into a command or a path, with the
+/// attribute that does it -- places where "no value" has no spelling.
+fn interpreter_refs_by_attr(block: &crate::fence::CodeBlock) -> Vec<(String, &'static str)> {
+    let interpreter = block
+        .interpreter
+        .as_deref()
+        .map(crate::exec::interpreter_var_refs)
+        .unwrap_or_default();
+    interpreter
+        .into_iter()
+        .map(|name| (name, "interpreter"))
+        .chain(
+            crate::artifacts::var_refs(block)
+                .into_iter()
+                .map(|name| (name, "inputs/outputs")),
+        )
+        .collect()
+}
+
 /// Validates that every runnable fence's `env=` (see `crate::fence::EnvRef`)
 /// and `interpreter=` (see `crate::exec::interpreter_var_refs`) only ever
 /// reference a variable this document actually declares — `meshfox
@@ -1222,6 +1282,16 @@ pub fn validate_env_refs(canvas: &Canvas) -> Result<(), VarsError> {
                         .map(|n| (n, "deps")),
                 )
                 .collect();
+            for (var_name, via) in interpreter_refs_by_attr(&block) {
+                if decls.iter().any(|d| d.name == var_name && d.nullable) {
+                    return Err(VarsError::NullableSubstitution(
+                        node.id.clone(),
+                        block.name.clone().unwrap_or_default(),
+                        var_name,
+                        via,
+                    ));
+                }
+            }
             for er in &block.env {
                 let Some(format) = &er.format else { continue };
                 let block_name = block.name.clone().unwrap_or_default();
@@ -1293,6 +1363,17 @@ pub fn validate_var_refs(canvas: &Canvas) -> Result<(), VarsError> {
                         decl.name.clone(),
                         name.clone(),
                         attr,
+                    ));
+                }
+                // Suggestions are only a hint: none is a fine answer.
+                if attr != "suggest_var"
+                    && !decl.nullable
+                    && decls.iter().any(|d| &d.name == name && d.nullable)
+                {
+                    return Err(VarsError::NullableRefIntoNonNullable(
+                        decl.name.clone(),
+                        attr,
+                        name.clone(),
                     ));
                 }
             }
@@ -1656,7 +1737,11 @@ pub fn resolve_with_shared(
         if let Some(content) = &decl.content {
             match &content.text {
                 Some(text) => {
-                    values.insert(decl.name.clone(), text.clone());
+                    // A fence's text is literal, never "no value".
+                    values.insert(
+                        decl.name.clone(),
+                        crate::nullable::escape(text).into_owned(),
+                    );
                 }
                 None => invalid.push(InvalidVar {
                     name: decl.name.clone(),
@@ -1783,9 +1868,11 @@ pub fn resolve_with_shared(
             },
             None => decl.default.clone(),
         };
+        let mut choices_are_null = false;
         let effective_choices = match &decl.choices_var {
             Some(ref_name) => match values.get(ref_name) {
                 Some(v) => {
+                    choices_are_null = crate::nullable::is_null(v);
                     crate::cast::to_list(v, source_type(decls, ref_name), decl.casts.choices)
                 }
                 None => continue, // referenced var not resolvable yet -- defer
@@ -1804,9 +1891,9 @@ pub fn resolve_with_shared(
         // variables").
         let needs_confirmation = decl.required
             || (matches!(decl.var_type, VarType::Dir | VarType::File)
-                && effective_default
-                    .as_deref()
-                    .is_some_and(|d| !crate::dirvars::is_tmp_ref(d)));
+                && effective_default.as_deref().is_some_and(|d| {
+                    !crate::nullable::is_null(d) && !crate::dirvars::is_tmp_ref(d)
+                }));
         if !needs_confirmation && !secret_errors.contains_key(&decl.name) {
             if let Some(v) = effective_default.clone() {
                 values.insert(decl.name.clone(), v);
@@ -1823,6 +1910,9 @@ pub fn resolve_with_shared(
         let mut missing_decl = decl.clone();
         missing_decl.default = effective_default;
         missing_decl.choices = effective_choices;
+        if choices_are_null {
+            missing_decl.choices_var = None;
+        }
         // Display-only: an unresolved source leaves the list empty instead
         // of deferring the variable, since nothing depends on it.
         if let Some(list) = decl.suggest_var.as_ref().and_then(|n| values.get(n)) {
@@ -1838,14 +1928,26 @@ pub fn resolve_with_shared(
     // same thing. The cache keeps the literal form.
     for decl in decls.iter().filter(|d| d.var_type == VarType::Dir) {
         if let Some(v) = values.get_mut(&decl.name) {
-            *v = crate::dirvars::expand_dir_value(v, cache.canvas_path());
+            if let Some(path) = crate::nullable::decode(v) {
+                *v = crate::nullable::escape(&crate::dirvars::expand_dir_value(
+                    path,
+                    cache.canvas_path(),
+                ))
+                .into_owned();
+            }
         }
     }
     // Same for a `file` value; `@tmp/a/b.mp4` must not be created as a
     // directory, only its parent is.
     for decl in decls.iter().filter(|d| d.var_type == VarType::File) {
         if let Some(v) = values.get_mut(&decl.name) {
-            *v = crate::dirvars::expand_file_value(v, cache.canvas_path());
+            if let Some(path) = crate::nullable::decode(v) {
+                *v = crate::nullable::escape(&crate::dirvars::expand_file_value(
+                    path,
+                    cache.canvas_path(),
+                ))
+                .into_owned();
+            }
         }
     }
     ResolvedVars {
@@ -2030,6 +2132,7 @@ fn render_env_value(er: &crate::fence::EnvRef, value: &str) -> String {
         .format
         .as_deref()
         .and_then(crate::listvars::ListFormat::parse)
+        .filter(|_| !crate::nullable::is_null(value))
     {
         Some(format) => crate::cast::to_text(value, VarType::List, Some(format)),
         None => value.to_string(),
@@ -2665,6 +2768,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 
@@ -2867,6 +2971,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 
@@ -2890,6 +2995,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 
@@ -3676,6 +3782,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 
@@ -3829,6 +3936,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 
@@ -3852,6 +3960,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 

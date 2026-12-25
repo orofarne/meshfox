@@ -42,6 +42,7 @@ mod mouse_output_pane;
 mod mouse_resize;
 mod mouse_run_buttons;
 mod nested_map;
+mod nullable;
 mod open_file;
 mod path_picker;
 mod run_history;

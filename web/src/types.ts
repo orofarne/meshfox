@@ -224,6 +224,8 @@ export interface VarStatus {
    * filters by — a hint, never validated. */
   ext?: string[];
   secret: boolean;
+  /** May be answered with no value; `value` spells that `"@null"`. */
+  nullable?: boolean;
   resolved: boolean;
   value?: string;
   /** Set when `resolved`'s value was inherited from shared/global config
@@ -233,6 +235,9 @@ export interface VarStatus {
   /** For a `secret` field: where ticking "save" puts the value, per the
    * `secret_store` setting — labels the checkbox. */
   secretStore?: "plaintext" | "keychain";
+  /** A `secret` field of a `form` fence that has an answer; the value itself
+   * is never sent. */
+  secretState?: "null" | "set";
   /** Why the secret store couldn't be read for this field (locked keychain,
    * access denied, ...) — it's asked for again; this says why. */
   secretError?: string;

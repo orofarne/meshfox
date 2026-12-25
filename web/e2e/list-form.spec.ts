@@ -44,3 +44,29 @@ test("checkboxes and a lines textarea fill list variables", async ({ page }) => 
   await expect(output).toContainText("regions=");
   await expect(output).not.toContainText("regions=eu");
 });
+
+// SPEC.md, "Form fences": a secret's value never reaches the page, so Send
+// leaves out a secret field nobody typed into.
+test("an untouched secret field keeps its value on Send", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForSelector(".mesh-node");
+  await clickFitViewAndWait(page);
+
+  const form = block(page, "secrets", "secrets-form");
+  const output = block(page, "secrets", "secrets-show").locator(".mesh-code-output");
+  const token = form.locator('input[type="password"]').first();
+  await expect(token).toHaveValue("");
+  await expect(token).toHaveAttribute("placeholder", "(set)");
+  const noValue = form.getByRole("checkbox", { name: "Optional: no value" });
+  await expect(noValue).toBeChecked();
+  // Unticking and ticking again is not an answer.
+  await noValue.uncheck();
+  await noValue.check();
+
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(output).toContainText("token=s3cret opt=unset");
+
+  await token.fill("changed");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(output).toContainText("token=changed opt=unset");
+});

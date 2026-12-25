@@ -1,4 +1,5 @@
 import { FieldBox, ListField } from "./ListField";
+import { NULL_VALUE, NullableField } from "./NullableField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChoiceSelect } from "./ChoiceSelect";
 import { SuggestInput } from "./SuggestInput";
@@ -49,6 +50,7 @@ const INT_PATTERN = /^[+-]?\d+$/;
 
 function isValidValue(v: VarStatus, value: string, configure = false): boolean {
   if (configure && v.secret && value === "") return true;
+  if (v.nullable && value === NULL_VALUE) return true;
   if (v.type === "date" || v.type === "datetime") return isValidDateValue(v.type, value);
   return v.type !== "int" || INT_PATTERN.test(value);
 }
@@ -278,7 +280,7 @@ export function VarsForm({
         {error ? <p className="vars-modal-error">{error}</p> : <p className="vars-modal-hint">{hint ?? defaultHint}</p>}
         {vars.map((v, i) => (
           <div key={v.name} className="vars-modal-field-group">
-          <FieldBox list={v.type === "list"}>
+          <FieldBox list={v.type === "list" || v.nullable === true}>
             <span>
               {v.prompt}
               {v.inheritedFrom && (
@@ -294,7 +296,9 @@ export function VarsForm({
                 </span>
               )}
             </span>
-            {renderControl(v, i)}
+            <NullableField v={v} value={values[v.name]} onChange={(value) => set(v.name, value)}>
+              {() => renderControl(v, i)}
+            </NullableField>
           </FieldBox>
           {v.secretError && (
             <p className="vars-modal-error" title={v.secretError}>

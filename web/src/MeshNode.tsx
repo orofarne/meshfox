@@ -1,3 +1,4 @@
+import { NULL_VALUE, NullableField } from "./NullableField";
 import { FieldBox, ListField } from "./ListField";
 import remarkColorSpans from "./remarkColorSpans";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -2000,11 +2001,14 @@ function ButtonBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeDa
 const FORM_FIELD_INT_PATTERN = /^[+-]?\d+$/;
 
 function isValidFormFieldValue(f: FormFieldStatus, value: string): boolean {
+  if (f.nullable && value === NULL_VALUE) return true;
   if (f.type === "date" || f.type === "datetime") return isValidDateValue(f.type, value);
   return f.type !== "int" || FORM_FIELD_INT_PATTERN.test(value);
 }
 
 function initialFormFieldValue(f: FormFieldStatus): string {
+  // A secret's value is never sent here: only "no value" can be shown.
+  if (f.secret) return f.nullable && f.secretState === "null" ? "@null" : "";
   if (f.value !== undefined) return f.value;
   if (f.type === "bool") return "false";
   if (f.type === "select") return f.choices?.[0] ?? "";
@@ -2033,6 +2037,9 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
   const [awaiting, setAwaiting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const [values, setValues] = useState<Record<string, string>>({});
+  // Secret fields nobody has typed into, with what they were filled with:
+  // sending one would replace the real value with an empty string.
+  const [untouched, setUntouched] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const runInProgress = useContext(ForegroundRunContext);
@@ -2048,6 +2055,11 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
           setAwaiting(waiting);
           setFields(f);
           setValues(Object.fromEntries(f.map((field) => [field.name, initialFormFieldValue(field)])));
+          setUntouched(
+            Object.fromEntries(
+              f.filter((field) => field.secret).map((field) => [field.name, initialFormFieldValue(field)]),
+            ),
+          );
         })
         .catch((e) => {
           if (!isCancelled()) setError(String(e));
@@ -2109,11 +2121,18 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
     cancelForm(nodeId, seg.name).catch((e) => setError(String(e)));
   };
 
-  const set = (name: string, value: string) => setValues((prev) => ({ ...prev, [name]: value }));
+  // Ticking "no value" and unticking it goes through here alone, so it leaves
+  // an untouched secret untouched; typing goes through `set`.
+  const choose = (name: string, value: string) => setValues((prev) => ({ ...prev, [name]: value }));
+  const set = (name: string, value: string) => {
+    choose(name, value);
+    setUntouched((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== name)));
+  };
+  const isKept = (name: string) => name in untouched && untouched[name] === (values[name] ?? "");
 
   const handleSend = () => {
     if (!fields) return;
-    const invalid = fields.find((f) => !isValidFormFieldValue(f, values[f.name] ?? ""));
+    const invalid = fields.find((f) => !isKept(f.name) && !isValidFormFieldValue(f, values[f.name] ?? ""));
     if (invalid) {
       setError(
         invalid.type === "date" || invalid.type === "datetime"
@@ -2125,7 +2144,7 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
     setError(null);
     setSubmitting(true);
     try {
-      data.onSubmitForm(seg.name, values);
+      data.onSubmitForm(seg.name, Object.fromEntries(Object.entries(values).filter(([name]) => !isKept(name))));
     } finally {
       setSubmitting(false);
     }
@@ -2205,6 +2224,7 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
         type={f.type === "int" ? "number" : f.secret ? "password" : "text"}
         step={f.type === "int" ? 1 : undefined}
         value={value}
+        placeholder={f.secretState === "set" && isKept(f.name) ? "(set)" : undefined}
         onChange={(e) => set(f.name, e.target.value)}
         autoFocus={i === 0}
       />
@@ -2235,9 +2255,11 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
       ))}
       {error && <p className="vars-modal-error">{error}</p>}
       {fields.map((f, i) => (
-        <FieldBox key={f.name} list={f.type === "list"}>
+        <FieldBox key={f.name} list={f.type === "list" || f.nullable === true}>
           <span>{f.label ?? f.prompt}</span>
-          {renderField(f, i)}
+          <NullableField v={f} value={values[f.name] ?? ""} onChange={(next) => choose(f.name, next)}>
+            {() => renderField(f, i)}
+          </NullableField>
         </FieldBox>
       ))}
       <button

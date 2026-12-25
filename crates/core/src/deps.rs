@@ -283,7 +283,7 @@ pub fn application_refs(
         // the runner replans once that source has produced a value. A value
         // that is simply unknown (nothing resolved it yet) keeps the edge, so
         // static views and cycle checks see the superset.
-        if !condition_allows(condition, &scope, decls) {
+        if !condition_allows(canvas, node_id, owner, condition, &scope, decls) {
             validate_dep_condition(canvas, node_id, owner, dep, decls)?;
             return Ok(Vec::new());
         }
@@ -295,16 +295,46 @@ pub fn application_refs(
 /// nobody has resolved yet keeps the edge (static views show the superset); a
 /// computed variable that has not been observed yet does not (pending).
 fn condition_allows(
+    canvas: &Canvas,
+    node_id: &str,
+    owner: &crate::fence::CodeBlock,
     condition: &crate::fence::DepCondition,
     scope: &HashMap<String, String>,
     decls: &[VarDecl],
 ) -> bool {
     match scope.get(&condition.var) {
-        Some(value) => condition.holds(value),
+        Some(value) => {
+            let var_type = argument_decl(canvas, node_id, owner, &condition.var)
+                .map(|arg| arg.var_type)
+                .or_else(|| {
+                    decls
+                        .iter()
+                        .find(|decl| decl.name == condition.var)
+                        .map(|decl| decl.var_type)
+                });
+            let is_bool = var_type.is_none_or(|t| t == crate::vars::VarType::Bool);
+            condition.holds(value, is_bool)
+        }
         None => !decls
             .iter()
             .any(|decl| decl.name == condition.var && decl.from.is_some()),
     }
+}
+
+/// The `meshfox:arg` declaration called `name` of the block `owner`.
+fn argument_decl(
+    canvas: &Canvas,
+    node_id: &str,
+    owner: &crate::fence::CodeBlock,
+    name: &str,
+) -> Option<crate::args::ArgDecl> {
+    canvas
+        .node(node_id)
+        .and_then(|node| crate::args::scan_node_signatures(node).ok())?
+        .into_iter()
+        .filter(|sig| sig.block.span == owner.span)
+        .flat_map(|sig| sig.args)
+        .find(|arg| arg.name == name)
 }
 
 /// The dependencies a `deps=` entry names for the given scope, ignoring its
@@ -399,7 +429,7 @@ pub(crate) fn gated_targets(
     let mut on = HashSet::new();
     for dep in &deps {
         let allowed = match &dep.condition {
-            Some(condition) => condition_allows(condition, &scope, decls),
+            Some(condition) => condition_allows(canvas, node_id, owner, condition, &scope, decls),
             None => true,
         };
         for target in bind_refs(canvas, node_id, owner, dep, &scope, decls)? {
@@ -531,29 +561,29 @@ fn validate_dep_condition(
     if condition.var.is_empty() {
         return fail(format!("{:?} has `?` with no variable name", dep.render()));
     }
-    let local = canvas
-        .node(node_id)
-        .and_then(|node| crate::args::scan_node_signatures(node).ok())
-        .and_then(|signatures| {
-            signatures
-                .into_iter()
-                .filter(|sig| sig.block.span == owner.span)
-                .flat_map(|sig| sig.args)
-                .find(|arg| arg.name == condition.var)
-        });
-    let (var_type, choices) = match (local, decls.iter().find(|d| d.name == condition.var)) {
-        (Some(arg), _) => (arg.var_type, arg.choices),
-        (None, Some(decl)) => (decl.var_type, decl.choices.clone()),
-        (None, None) => {
-            return fail(format!(
+    let local = argument_decl(canvas, node_id, owner, &condition.var);
+    let (var_type, choices, nullable) =
+        match (local, decls.iter().find(|d| d.name == condition.var)) {
+            (Some(arg), _) => (arg.var_type, arg.choices, arg.nullable),
+            (None, Some(decl)) => (decl.var_type, decl.choices.clone(), decl.nullable),
+            (None, None) => {
+                return fail(format!(
             "{:?} names {:?}, which is neither a declared variable nor an argument of this block",
             dep.render(),
             condition.var
         ))
-        }
-    };
+            }
+        };
     match &condition.equals {
-        None if var_type != VarType::Bool => fail(format!(
+        None if var_type == VarType::Bool && nullable => fail(format!(
+            "{:?} uses the nullable `bool` {:?} as a bare condition; say which value you mean (`?{}=true`, `?{}=false` or `?{}=@null`)",
+            dep.render(),
+            condition.var,
+            condition.var,
+            condition.var,
+            condition.var
+        )),
+        None if var_type != VarType::Bool && !nullable => fail(format!(
             "{:?} uses {:?} as a bare condition, which must be a `bool` (it is {}); compare it with `?{}=value` instead",
             dep.render(),
             condition.var,
@@ -561,7 +591,20 @@ fn validate_dep_condition(
             condition.var
         )),
         None => Ok(()),
+        Some(value) if crate::nullable::is_null(value) => {
+            if nullable {
+                Ok(())
+            } else {
+                fail(format!(
+                    "{:?} compares {:?} with @null, but it isn't nullable",
+                    dep.render(),
+                    condition.var
+                ))
+            }
+        }
         Some(value) => {
+            let value = crate::nullable::decode(value).unwrap_or_default().to_string();
+            let value = &value;
             let acceptable = match var_type {
                 VarType::Bool => value == "true" || value == "false",
                 VarType::Int => value.parse::<i64>().is_ok(),

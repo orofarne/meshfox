@@ -2976,6 +2976,13 @@ button > .mesh-node-running-spinner {
   height: 0.9rem;
 }
 
+.nullable-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+
 .vars-modal-actions {
   display: flex;
   justify-content: flex-end;

@@ -203,7 +203,7 @@ pub fn expand_target(
                 }
                 (&target[i + 1..j], j)
             };
-            if let Some(v) = vars.get(name) {
+            if let Some(v) = vars.get(name).and_then(|v| crate::nullable::decode(v)) {
                 out.push_str(v);
                 i = end;
                 continue;
@@ -245,7 +245,9 @@ impl FileAccess {
     /// Builds from the already-resolved `dir` variable `values` (name ->
     /// expanded path, as `vars::resolve` returns them). The canvas's `@tmp`
     /// is always a root.
-    pub fn from_values(canvas_path: &Path, values: HashMap<String, String>) -> FileAccess {
+    pub fn from_values(canvas_path: &Path, mut values: HashMap<String, String>) -> FileAccess {
+        // No value grants nothing.
+        values.retain(|_, v| !crate::nullable::is_null(v));
         let mut roots: Vec<PathBuf> = values.values().map(PathBuf::from).collect();
         roots.push(tmp_dir(canvas_path));
         if let Some(root) = std::env::var_os(ENV_TRUSTED_ROOT).filter(|v| !v.is_empty()) {
@@ -286,6 +288,9 @@ impl FileAccess {
     /// each is usable as `$NAME` in a target and grants exactly that file.
     pub fn with_files(mut self, values: HashMap<String, String>) -> FileAccess {
         for (name, value) in values {
+            if crate::nullable::is_null(&value) {
+                continue;
+            }
             self.files.push(PathBuf::from(&value));
             self.vars.insert(name, value);
         }

@@ -15,6 +15,7 @@
 //! The pipe names are the [`ListFormat`] names, in both directions.
 
 use crate::listvars::{self, ListFormat};
+use crate::nullable;
 use crate::vars::VarType;
 
 /// The pipe refinements of one declaration's references (`NAME|format`).
@@ -40,6 +41,9 @@ pub fn split_ref(raw: &str) -> Result<(String, Option<ListFormat>), String> {
 
 /// A list read from `value`, a variable of type `source`.
 pub fn to_list(value: &str, source: VarType, format: Option<ListFormat>) -> Vec<String> {
+    let Some(value) = nullable::decode(value) else {
+        return Vec::new();
+    };
     if source == VarType::List {
         return listvars::parse_list(value).unwrap_or_default();
     }
@@ -55,7 +59,9 @@ pub fn to_text(value: &str, source: VarType, format: Option<ListFormat>) -> Stri
         return value.to_string();
     }
     match listvars::parse_list(value) {
-        Ok(items) => format.unwrap_or(ListFormat::Json).render(&items),
+        Ok(items) => {
+            nullable::escape(&format.unwrap_or(ListFormat::Json).render(&items)).into_owned()
+        }
         Err(_) => value.to_string(),
     }
 }
@@ -71,6 +77,9 @@ pub fn to_target(
     match (source == VarType::List, target == VarType::List) {
         (true, false) => to_text(value, source, format),
         (false, true) => {
+            let Some(value) = nullable::decode(value) else {
+                return nullable::NULL.to_string();
+            };
             let items = format
                 .unwrap_or(ListFormat::Comma)
                 .parse_items(value)

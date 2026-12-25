@@ -51,7 +51,13 @@ pub fn resolve_interpreter(
     let substituted: Vec<String> = words
         .into_iter()
         .map(|word| match whole_token_var_name(&word) {
-            Some(name) => resolved_vars.get(name).cloned().unwrap_or(word),
+            // A null variable stays literal, like an unresolved one
+            // (`validate` rejects the reference itself).
+            Some(name) => resolved_vars
+                .get(name)
+                .and_then(|v| crate::nullable::decode(v))
+                .map(str::to_string)
+                .unwrap_or(word),
             None => word,
         })
         .collect();

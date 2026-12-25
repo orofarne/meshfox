@@ -1767,6 +1767,8 @@ pub async fn run_output(
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VarStatus {
+    #[serde(default)]
+    pub nullable: bool,
     pub name: String,
     #[serde(rename = "type")]
     pub var_type: String,
@@ -1793,6 +1795,9 @@ pub struct VarStatus {
     /// would put the value.
     #[serde(default)]
     pub secret_store: Option<String>,
+    /// A `secret` field with an answer: `"null"` or `"set"`.
+    #[serde(default)]
+    pub secret_state: Option<String>,
     /// Why the secret store couldn't be read for this field, if it failed.
     #[serde(default)]
     pub secret_error: Option<String>,

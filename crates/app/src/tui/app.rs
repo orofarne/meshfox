@@ -1044,6 +1044,12 @@ pub struct InlineFormState {
     /// session) or else the same cache/shared/default fallback
     /// `initial_field_input` already gives `var_form`.
     pub inputs: Vec<String>,
+    /// `secret` fields nobody has typed into, by index, with what they were
+    /// filled with. The value itself never reaches this form, so sending such
+    /// a field would replace the real one with an empty string.
+    pub untouched: HashMap<usize, String>,
+    /// `secret` fields the worker already has a (non-null) value for.
+    pub secrets_set: HashSet<usize>,
     /// Edit position: field index and UTF-8 byte offset; None means end.
     pub number_cursor: Option<(usize, usize)>,
     /// Which field is focused — `fields.len()` (one past the last field)
@@ -1163,6 +1169,9 @@ const TABLE_META_REFRESH: std::time::Duration = std::time::Duration::from_secs(3
 /// declaration's `default`; the worker's resolved value (environment,
 /// cache, shared env) replaces it once `GET /api/form/fields` answers.
 fn coerce_field_input(decl: &VarDecl, suggestion: Option<&str>) -> String {
+    if decl.nullable && suggestion.is_some_and(meshfox_core::nullable::is_null) {
+        return meshfox_core::nullable::NULL.to_string();
+    }
     match decl.var_type {
         VarType::Bool => if suggestion == Some("true") {
             "true"
@@ -1187,6 +1196,77 @@ fn coerce_field_input(decl: &VarDecl, suggestion: Option<&str>) -> String {
     }
 }
 
+/// A `nullable` `select` offers "no value" as one more entry, so cycling, the
+/// picker and the initial value all treat it like any other choice. (A
+/// `bool` cycles through it in `next_bool`; a typed field uses `Ctrl-N`.)
+fn with_null_choice(mut decl: VarDecl) -> VarDecl {
+    if decl.nullable
+        && decl.var_type == VarType::Select
+        && !decl.choices.is_empty()
+        && !decl
+            .choices
+            .iter()
+            .any(|c| meshfox_core::nullable::is_null(c))
+    {
+        decl.choices.push(meshfox_core::nullable::NULL.to_string());
+    }
+    decl
+}
+
+/// The next value of a `bool` toggle: `false`/`true`, plus "no value" for a
+/// `nullable` one.
+fn next_bool(current: &str, nullable: bool, dir: i32) -> String {
+    let null = meshfox_core::nullable::NULL;
+    let states: &[&str] = if nullable {
+        &["false", "true", null]
+    } else {
+        &["false", "true"]
+    };
+    let at = states.iter().position(|s| *s == current).unwrap_or(0) as i32;
+    states[(at + dir).rem_euclid(states.len() as i32) as usize].to_string()
+}
+
+/// The "no value" keys of a typed `nullable` field: `Ctrl-N` sets it to
+/// `@null` (and back to empty); typing into a field that holds `@null`
+/// replaces it, and `Backspace`/`Delete` empty it. Returns whether the key
+/// was fully handled.
+fn null_key(
+    decl: &VarDecl,
+    input: &mut String,
+    cursor: &mut Option<(usize, usize)>,
+    key: KeyEvent,
+) -> bool {
+    if !decl.nullable || matches!(decl.var_type, VarType::Bool | VarType::Select) {
+        return false;
+    }
+    let null = meshfox_core::nullable::is_null(input);
+    let control = key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Char('n') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            *input = if null {
+                String::new()
+            } else {
+                meshfox_core::nullable::NULL.to_string()
+            };
+            *cursor = None;
+            true
+        }
+        KeyCode::Backspace | KeyCode::Delete if null => {
+            input.clear();
+            *cursor = None;
+            true
+        }
+        KeyCode::Char(_) if null && !control => {
+            input.clear();
+            *cursor = None;
+            false
+        }
+        _ => false,
+    }
+}
+
 /// A `list` that offers `choices=`: picked from a checklist popup (Ctrl-O).
 pub(super) fn is_choice_list(decl: &VarDecl) -> bool {
     decl.var_type == VarType::List && !decl.choices.is_empty()
@@ -1205,6 +1285,9 @@ pub(super) fn has_suggestions(decl: &VarDecl) -> bool {
 /// is left as typed, for `validate_value` to reject with its message.
 fn normalize_date_inputs(decls: &[VarDecl], inputs: &mut [String]) {
     for (decl, input) in decls.iter().zip(inputs.iter_mut()) {
+        if decl.nullable && meshfox_core::nullable::is_null(input) {
+            continue;
+        }
         let normalized = match decl.var_type {
             VarType::Date => meshfox_core::datevars::normalize_date_input(input),
             VarType::DateTime => meshfox_core::datevars::normalize_datetime_input(input),
@@ -1236,6 +1319,7 @@ fn var_decl_from_status(status: &crate::worker_client::VarStatus) -> VarDecl {
         default: status.value.clone(),
         choices: status.choices.clone(),
         secret: status.secret,
+        nullable: status.nullable,
         required: false,
         from: None,
         session: false,
@@ -1277,7 +1361,7 @@ fn var_form_from_statuses(missing: Vec<crate::worker_client::VarStatus>) -> VarF
                 meshfox_core::SharedOrigin::Global { path }
             }
         }));
-        decls.push(var_decl_from_status(status));
+        decls.push(with_null_choice(var_decl_from_status(status)));
     }
     VarFormState {
         arguments: false,
@@ -2438,6 +2522,17 @@ impl App {
         if let Some(form) = &mut self.var_form {
             let i = form.selected;
             if i < form.decls.len()
+                && null_key(
+                    &form.decls[i],
+                    &mut form.inputs[i],
+                    &mut form.number_cursor,
+                    key,
+                )
+            {
+                self.render_current_document();
+                return;
+            }
+            if i < form.decls.len()
                 && !matches!(form.decls[i].var_type, VarType::Bool | VarType::Select)
                 && edit_field(
                     &mut form.inputs[i],
@@ -2585,12 +2680,7 @@ impl App {
         let i = vf.selected;
         match vf.decls[i].var_type {
             VarType::Bool => {
-                vf.inputs[i] = if vf.inputs[i] == "true" {
-                    "false"
-                } else {
-                    "true"
-                }
-                .to_string();
+                vf.inputs[i] = next_bool(&vf.inputs[i], vf.decls[i].nullable, dir);
             }
             VarType::Select => {
                 let choices = &vf.decls[i].choices;
@@ -2647,7 +2737,7 @@ impl App {
                 .cloned()
                 .unwrap_or_else(|| coerce_field_input(decl, decl.default.as_deref()));
             fields.push(field);
-            decls.push(decl.clone());
+            decls.push(with_null_choice(decl.clone()));
             inputs.push(input);
         }
         // The worker knows the resolved values (environment, cache, shared
@@ -2667,7 +2757,16 @@ impl App {
                 });
             });
         }
+        let untouched = decls
+            .iter()
+            .zip(&inputs)
+            .enumerate()
+            .filter(|(_, (d, _))| d.secret)
+            .map(|(i, (_, input))| (i, input.clone()))
+            .collect();
         Some(InlineFormState {
+            untouched,
+            secrets_set: HashSet::new(),
             node_id: node_id.to_string(),
             block_name: block_name.to_string(),
             fields,
@@ -2755,8 +2854,42 @@ impl App {
     /// once, and with an extra virtual "Send" position
     /// (`selected == fields.len()`) `Tab`/arrows can land on.
     async fn on_inline_form_key(&mut self, key: KeyEvent) {
+        let focused = |app: &App| {
+            let form = app.active_inline_form.as_ref()?;
+            Some((form.selected, form.inputs.get(form.selected)?.clone()))
+        };
+        let before = focused(self);
+        self.inline_form_key(key).await;
+        // Typing over a `secret` field makes it an answer, even one that ends
+        // up as it began. `Ctrl-N` there and back does not, nor does `Ctrl-R`.
+        let toggles = key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('n' | 'r'));
+        let Some((i, was)) = before.filter(|_| !toggles) else {
+            return;
+        };
+        let Some(form) = &mut self.active_inline_form else {
+            return;
+        };
+        if form.inputs.get(i).is_some_and(|now| *now != was) && form.untouched.remove(&i).is_some()
+        {
+            self.render_current_document();
+        }
+    }
+
+    async fn inline_form_key(&mut self, key: KeyEvent) {
         if let Some(form) = &mut self.active_inline_form {
             let i = form.selected;
+            if i < form.decls.len()
+                && null_key(
+                    &form.decls[i],
+                    &mut form.inputs[i],
+                    &mut form.number_cursor,
+                    key,
+                )
+            {
+                self.render_current_document();
+                return;
+            }
             if i < form.decls.len()
                 && !matches!(form.decls[i].var_type, VarType::Bool | VarType::Select)
                 && edit_field(
@@ -2939,12 +3072,7 @@ impl App {
         }
         match form.decls[i].var_type {
             VarType::Bool => {
-                form.inputs[i] = if form.inputs[i] == "true" {
-                    "false"
-                } else {
-                    "true"
-                }
-                .to_string();
+                form.inputs[i] = next_bool(&form.inputs[i], form.decls[i].nullable, dir);
             }
             VarType::Select => {
                 let choices = &form.decls[i].choices;
@@ -3008,6 +3136,7 @@ impl App {
                 .iter()
                 .zip(form.inputs.iter())
                 .enumerate()
+                .filter(|(i, (_, v))| form.untouched.get(i) != Some(*v))
                 .find_map(|(i, (d, v))| meshfox_core::validate_value(d, v).err().map(|e| (i, e)))
             {
                 let form = self.active_inline_form.as_mut().unwrap();
@@ -3022,9 +3151,14 @@ impl App {
         };
         let mut changed = HashSet::new();
         let mut values = HashMap::new();
-        for (field, value) in form.fields.iter().zip(form.inputs.iter()) {
-            self.session_vars.insert(field.var.clone(), value.clone());
+        for (i, (field, value)) in form.fields.iter().zip(form.inputs.iter()).enumerate() {
+            // An untouched secret is not sent, but the Send still reaches
+            // the blocks that use it.
             changed.insert(field.var.clone());
+            if form.untouched.get(&i) == Some(value) {
+                continue;
+            }
+            self.session_vars.insert(field.var.clone(), value.clone());
             values.insert(field.var.clone(), value.clone());
         }
         let (form_node_id, form_block_name) = {
@@ -4588,12 +4722,10 @@ impl App {
                 None => return,
             },
         };
-        self.date_picker = Some(super::date_picker::DatePickerState::new(
-            target,
-            decl.var_type,
-            &decl.prompt,
-            &current,
-        ));
+        let mut picker =
+            super::date_picker::DatePickerState::new(target, decl.var_type, &decl.prompt, &current);
+        picker.nullable = decl.nullable;
+        self.date_picker = Some(picker);
     }
 
     fn on_date_picker_key(&mut self, key: KeyEvent) {
@@ -6283,8 +6415,16 @@ impl App {
         let mut form_focus: Option<(&str, usize, Option<usize>)> = None;
         if let Some(form) = &self.active_inline_form {
             if form.editing {
-                for (field, value) in form.fields.iter().zip(form.inputs.iter()) {
-                    form_values.insert(field.var.clone(), value.clone());
+                for (i, (field, value)) in form.fields.iter().zip(form.inputs.iter()).enumerate() {
+                    let kept = value.is_empty()
+                        && form.secrets_set.contains(&i)
+                        && form.untouched.get(&i) == Some(value);
+                    let shown = if kept {
+                        markdown::SECRET_SET.to_string()
+                    } else {
+                        value.clone()
+                    };
+                    form_values.insert(field.var.clone(), shown);
                 }
                 form_focus = Some((
                     form.block_name.as_str(),
@@ -6739,13 +6879,19 @@ impl App {
             } => {
                 if let (Ok(statuses), Some(form)) = (result, self.active_inline_form.as_mut()) {
                     if form.node_id == node_id && form.block_name == block {
-                        for (decl, input) in form.decls.iter_mut().zip(form.inputs.iter_mut()) {
+                        for (i, (decl, input)) in form
+                            .decls
+                            .iter_mut()
+                            .zip(form.inputs.iter_mut())
+                            .enumerate()
+                        {
                             // Only fields still showing the untouched default.
                             let untouched = !self.session_vars.contains_key(&decl.name)
                                 && *input == coerce_field_input(decl, decl.default.as_deref());
                             let resolved = statuses.iter().find(|s| s.var.name == decl.name);
                             if let Some(status) = resolved {
                                 decl.choices = status.var.choices.clone();
+                                *decl = with_null_choice(decl.clone());
                                 decl.suggest = status.var.suggest.clone();
                                 decl.choices_var =
                                     status.var.choices_pending.as_ref().map(|p| p.var.clone());
@@ -6761,8 +6907,28 @@ impl App {
                                     }
                                 }
                             }
-                            if let (true, Some(status)) = (untouched, resolved) {
+                            if let (true, false, Some(status)) = (untouched, decl.secret, resolved)
+                            {
                                 *input = coerce_field_input(decl, status.var.value.as_deref());
+                            }
+                            if let (true, Some(status)) = (decl.secret, resolved) {
+                                let state = status.var.secret_state.as_deref();
+                                if state == Some("set") {
+                                    form.secrets_set.insert(i);
+                                } else {
+                                    form.secrets_set.remove(&i);
+                                }
+                                // Only "no value" can be shown as it is.
+                                if !self.session_vars.contains_key(&decl.name)
+                                    && form.untouched.get(&i) == Some(input)
+                                {
+                                    *input = if decl.nullable && state == Some("null") {
+                                        meshfox_core::nullable::NULL.to_string()
+                                    } else {
+                                        String::new()
+                                    };
+                                    form.untouched.insert(i, input.clone());
+                                }
                             }
                         }
                     }
@@ -11090,6 +11256,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn inline_form_sends_a_secret_only_once_it_is_typed_into_and_masks_it() {
+        let mut app = app_with_blocks(
+            "inline-secret",
+            concat!(
+                "<!-- meshfox:var name=A secret default=hunter2 session -->\n",
+                "<!-- meshfox:var name=B secret nullable default=null session -->\n",
+                "<!-- meshfox:var name=C secret session -->\n",
+                "```form name=pick\nfield var=A\nfield var=B\nfield var=C\n```\n",
+            ),
+        )
+        .await;
+        let ctrl_n = KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL);
+        let mut form = app.try_build_inline_form("root", "pick").unwrap();
+        form.editing = true;
+        app.active_inline_form = Some(form);
+        app.render_current_document();
+        let shown = document_text(&app);
+        assert!(!shown.contains("hunter2"), "{shown}");
+        assert!(shown.contains("A: *******"), "{shown}");
+        assert!(shown.contains("B: @null"), "{shown}");
+
+        // `Ctrl-N` there and back leaves B untouched; typing in C and erasing
+        // it makes C an (empty) answer.
+        app.on_inline_form_key(key(KeyCode::Down)).await;
+        app.on_inline_form_key(ctrl_n).await;
+        app.on_inline_form_key(ctrl_n).await;
+        app.active_inline_form.as_mut().unwrap().inputs[1] = "@null".into();
+        app.on_inline_form_key(key(KeyCode::Down)).await;
+        app.on_inline_form_key(key(KeyCode::Char('x'))).await;
+        app.on_inline_form_key(key(KeyCode::Backspace)).await;
+        app.submit_inline_form().await;
+        assert_eq!(app.session_vars.get("A"), None);
+        assert_eq!(app.session_vars.get("B"), None);
+        assert_eq!(app.session_vars.get("C").map(String::as_str), Some(""));
+    }
+
+    #[tokio::test]
     async fn inline_form_reset_restores_defaults_and_respect_keep_spares_kept_fields() {
         let mut app = app_with_blocks(
             "inline-reset",
@@ -13927,6 +14130,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         };
         let decls = vec![
             decl("D", VarType::Date),
@@ -13971,6 +14175,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         };
         // Shown the way it is typed ...
         assert_eq!(coerce_field_input(&decl, Some(r#"["us","eu"]"#)), "us, eu");
@@ -14331,6 +14536,8 @@ mod tests {
 
         // The Send itself: refused with a reason, nothing committed.
         app.active_inline_form = Some(InlineFormState {
+            untouched: Default::default(),
+            secrets_set: Default::default(),
             node_id: "root".into(),
             block_name: "pick".into(),
             fields: Vec::new(),
@@ -14986,5 +15193,36 @@ mod tests {
         assert!(app.status.contains("no configurable"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_nullable_field_is_cleared_to_null_and_typed_over() {
+        let decls = meshfox_core::declared_vars(
+            &Canvas::from_markdown(
+                "<!-- meshfox:canvas -->\n# t\n\n\
+                 <!-- meshfox:var name=\"D\" type=\"date\" nullable -->\n\
+                 <!-- meshfox:var name=\"S\" type=\"select\" choices=\"a,b\" nullable -->\n\
+                 <!-- meshfox:var name=\"B\" type=\"bool\" nullable -->\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let ctrl_n = KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL);
+        let mut input = "2026-01-01".to_string();
+        let mut cursor = None;
+        assert!(null_key(&decls[0], &mut input, &mut cursor, ctrl_n));
+        assert_eq!(input, "@null");
+        normalize_date_inputs(&decls[..1], std::slice::from_mut(&mut input));
+        assert_eq!(input, "@null");
+        let two = KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE);
+        assert!(!null_key(&decls[0], &mut input, &mut cursor, two));
+        assert_eq!(input, "");
+        assert_eq!(
+            with_null_choice(decls[1].clone()).choices,
+            ["a", "b", "@null"]
+        );
+        assert_eq!(coerce_field_input(&decls[2], Some("@null")), "@null");
+        assert_eq!(next_bool("true", true, 1), "@null");
+        assert_eq!(next_bool("true", false, 1), "false");
     }
 }

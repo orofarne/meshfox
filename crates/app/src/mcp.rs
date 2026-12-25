@@ -380,7 +380,8 @@ struct DebugStartParams {
     /// back as a structured error (`missing_vars`), never a hang or a
     /// guess — there's no interactive terminal on the other end of this
     /// call to prompt.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
+    #[schemars(with = "HashMap<String, Option<String>>")]
     vars: HashMap<String, String>,
 }
 
@@ -643,11 +644,13 @@ struct RunParams {
     /// Values for declared `meshfox:var`s that aren't already resolvable
     /// (from the on-disk cache, the environment or a default). Never for a
     /// `secret` variable — secrets are not passed through this tool.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
+    #[schemars(with = "HashMap<String, Option<String>>")]
     vars: HashMap<String, String>,
     /// Literal local block arguments. Required arguments must be supplied,
     /// even when their declaration carries a UI default. Never cached as vars.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
+    #[schemars(with = "std::collections::BTreeMap<String, Option<String>>")]
     args: std::collections::BTreeMap<String, String>,
     /// Give up after this many milliseconds, killing the step that is still
     /// running (default 600000, at most 3600000).
@@ -668,7 +671,8 @@ struct FormSubmitParams {
     /// sent; the form's other fields keep their session value or default.
     /// Never for a `secret` variable — secrets are not passed through this
     /// tool.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
+    #[schemars(with = "std::collections::BTreeMap<String, Option<String>>")]
     values: std::collections::BTreeMap<String, String>,
     /// Wait for the `autorun` blocks the Send started and report each one's
     /// exit code and output tail (default true). With false the call

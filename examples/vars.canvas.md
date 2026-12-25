@@ -299,6 +299,22 @@ echo "BRANCHES=main release/1.0 'feature x'" >> "$MESHFOX_VARS_OUT"
 echo "deploying $BRANCH to $ENV"
 ```
 
+## Nullable
+<!-- meshfox:node id="nullable" -->
+
+A `nullable` variable may hold no value, whatever its `type`. Here the date a
+thing is valid until is optional: the form's "no value" checkbox (`Ctrl-N` in
+the TUI, `@null` typed at a prompt or passed with `--set`) leaves
+`VALID_UNTIL` unset in the block, so `${VALID_UNTIL-...}` sees the difference
+from an empty string. `default=null` makes that the starting value; without it
+the variable is asked for like any other.
+
+<!-- meshfox:var name="VALID_UNTIL" type="date" prompt="Valid until?" nullable default=null session -->
+
+```bash name="record" env="$VALID_UNTIL"
+echo "valid until: ${VALID_UNTIL-no end date}"
+```
+
 ## Combined
 <!-- meshfox:node id="combined" x=32 y=5766 w=440 h=610 -->
 

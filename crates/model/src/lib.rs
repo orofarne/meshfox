@@ -27,6 +27,7 @@ pub mod locate;
 mod markdown_fragment;
 pub mod mdcanvas;
 pub mod merge;
+pub mod nullable;
 pub mod options;
 pub mod output;
 pub mod pack;

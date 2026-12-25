@@ -2791,7 +2791,7 @@ fn render_var_form(f: &mut Frame, area: Rect, vf: &super::app::VarFormState) {
         let input = &vf.inputs[i];
         let origin = &vf.origins[i];
         let masked;
-        let shown: &str = if decl.secret {
+        let shown: &str = if decl.secret && !meshfox_core::nullable::is_null(input) {
             masked = "*".repeat(input.chars().count());
             &masked
         } else {
@@ -2978,6 +2978,12 @@ fn render_var_form(f: &mut Frame, area: Rect, vf: &super::app::VarFormState) {
         None => "Enter/Space activate button",
         _ => "←/→ cursor · Home/End · Delete",
     };
+    let null_hint = vf
+        .decls
+        .get(vf.selected)
+        .filter(|d| d.nullable && !matches!(d.var_type, VarType::Bool | VarType::Select))
+        .map(|_| " · Ctrl-N no value")
+        .unwrap_or("");
     let secret_hint = vf
         .decls
         .get(vf.selected)
@@ -2997,7 +3003,7 @@ fn render_var_form(f: &mut Frame, area: Rect, vf: &super::app::VarFormState) {
                 (vf.selected + 1).min(vf.decls.len()),
                 vf.decls.len()
             )),
-            Line::from(format!("{hint}{secret_hint}")),
+            Line::from(format!("{hint}{null_hint}{secret_hint}")),
         ])
         .style(Style::default().fg(super::theme::muted())),
         layout.footer,
@@ -3182,11 +3188,23 @@ fn render_date_picker(f: &mut Frame, area: Rect, dp: &super::date_picker::DatePi
         );
     }
 
-    let hint = if calendar_focus {
-        let tab = if dp.with_time { "tab time · " } else { "" };
-        format!("←↑↓→ day · pgup/pgdn month · t today\n{tab}enter choose · esc cancel")
+    let no_value = if dp.nullable {
+        " · Ctrl-N no value"
     } else {
-        "↑/↓ change · pgup/pgdn ±10 · ←/→ field\ntab next · n now · enter choose".to_string()
+        ""
+    };
+    let hint = if calendar_focus {
+        // Both extra hints don't fit on one line; `tab time` is the one a
+        // nullable `datetime` can do without.
+        let tab = if dp.with_time && !dp.nullable {
+            "tab time · "
+        } else {
+            ""
+        };
+        format!("←↑↓→ day · pgup/pgdn month · t today\n{tab}enter choose{no_value} · esc cancel")
+    } else {
+        let enter = if dp.nullable { "enter" } else { "enter choose" };
+        format!("↑/↓ change · pgup/pgdn ±10 · ←/→ field\ntab next · n now · {enter}{no_value}")
     };
     f.render_widget(Paragraph::new(Text::styled(hint, dim)), layout.footer);
 }
@@ -3386,7 +3404,15 @@ fn render_path_picker(f: &mut Frame, area: Rect, pp: &super::path_picker::PathPi
                 (_, true) => "tab name",
                 (_, false) => "enter choose",
             };
-            format!("↑/↓ move · enter open · ⌫ up · ~ home · c canvas · {choose} · esc cancel")
+            // The footer is one line: `~ home` makes room for the extra key.
+            let (home, no_value) = if pp.nullable {
+                ("", " · Ctrl-N no value")
+            } else {
+                (" · ~ home", "")
+            };
+            format!(
+                "↑/↓ move · enter open · ⌫ up{home} · c canvas · {choose}{no_value} · esc cancel"
+            )
         }
     };
     let footer = match (&pp.error, rows.is_empty()) {

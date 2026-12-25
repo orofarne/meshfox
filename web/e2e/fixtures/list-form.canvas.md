@@ -22,3 +22,18 @@ field var="LIST_TAGS" label="Tags"
 echo "regions=$LIST_REGIONS"
 echo "tags=$LIST_TAGS"
 ```
+
+## Secrets
+<!-- meshfox:node id="secrets" -->
+
+<!-- meshfox:var name="TOKEN" secret default="s3cret" prompt="Token" -->
+<!-- meshfox:var name="OPT" secret nullable default=null prompt="Optional" -->
+
+```form name="secrets-form" send="Save"
+field var="TOKEN"
+field var="OPT"
+```
+
+```bash name="secrets-show" env="TOKEN,OPT" autorun
+echo "token=${TOKEN-unset} opt=${OPT-unset}"
+```

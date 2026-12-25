@@ -1096,6 +1096,8 @@ must be unique within the signature. Types reuse variable types: `string`
 (default), signed 64-bit `int`, `bool` (`true`/`false`), `select` with
 literal `choices`, and `date`/`datetime` (see "Date and datetime variables").
 Defaults are literal values and must satisfy the type.
+A `nullable` argument also accepts `@null` (see "Nullable variables");
+`default=null` makes it optional.
 Dynamic defaults (`default_var`), `from`, `secret`, and `session` are outside this first
 contract; dynamic choices are `choices_var=`, below. The declaration order controls the manual-run form only.
 
@@ -1337,6 +1339,12 @@ caption:
   submitting a value for one would let a human override what its source
   block computes, exactly what `from=` exists to prevent; `meshfox
   validate` rejects either case.
+- A `secret` field's value never reaches the form. It is told only whether
+  there is one: `(set)` in an empty field, or "no value" (`@null`) for a
+  `nullable` one. A secret field nobody typed into is left out of Send, so
+  the current value stands, and the `autorun` blocks that use it still
+  start. Typing and then erasing sends an empty string. The TUI shows typed
+  characters as `*`.
 - Dynamic `choices_var=` and `default_var=` on the referenced variable
   work in a `form` fence too. Loading its fields resolves those references
   transitively and runs the needed `from=` source blocks and their `deps=`
@@ -2545,6 +2553,8 @@ Attributes:
   pre-filled anywhere — the only way to supply one without an
   interactive prompt is `--set`/the process environment. It's asked for
   fresh every single time it's needed.
+- `nullable` — flag; the variable may hold "no value". See "Nullable
+  variables" below.
 - `required` — flag (`required` or `required=true`). A `required`
   variable's own `default` is never taken silently, even when nothing
   else resolves it — it still needs one explicit interactive answer, the
@@ -2738,6 +2748,67 @@ As a step in a chain it behaves like any other block, including as a `deps=`
 target and, with `tty`, as a step that takes over the terminal. An optional
 agent step is expressed on the consumer's edge, for example
 `deps="fix?USE_AGENT"` (see `deps` above).
+
+### Nullable variables
+
+    <!-- meshfox:var name="VALID_UNTIL" type="date" nullable default=null -->
+
+A variable declared `nullable`, of any `type`, may hold **no value** (null).
+Null is a value like any other: it can be given wherever a value can, it is
+remembered in the cache, and it is different from the empty string and from
+"not answered yet".
+
+**Spelling.** In every textual channel null is the token `@null`:
+
+| Where | How |
+|---|---|
+| command line | `--set NAME=@null` |
+| process environment | `NAME=@null` |
+| cache file, `from=` output | `NAME=@null` |
+| shared config `[[env]]`, secret store | `"@null"` |
+| terminal prompt | type `@null` |
+| `set` of a `meshfox` block | `"@null"` or YAML `null` |
+| application argument | `deploy[registry=@null]` |
+| HTTP API, MCP | JSON `null` or `"@null"` |
+| web forms | the "no value" checkbox |
+| TUI forms | `Ctrl-N`, also inside the calendar and the path picker; a `bool` cycles through it, a `select` lists it |
+
+The literal string `@null` is written `@@null` (and `@@null` as `@@@null`).
+`@null` given to a variable that is not `nullable` is an invalid value.
+
+**Declaration.** `nullable` only says null is *allowed*: a variable without a
+`default` is still asked for. A bare `default=null` (or `default=@null`) makes
+null the default; `default="null"` is the string `null`. `required` works as
+usual: with `default=null` it asks once, offering null. `content=` variables
+cannot be `nullable`. An element of a `list` cannot be null (an empty list and
+a null list are different values).
+
+An explicit null from any source ends resolution like any other value; it
+never falls through to the `default`.
+
+**Consumption.**
+
+- In a block's environment a null variable is **unset** — even if meshfox's own
+  environment or `process_env` config has that name. `${X:-fallback}` and
+  `${X:+--flag "$X"}` work as usual; a bare `$X` under `set -u` fails. A null
+  variable is not listed in `MESHFOX_ENV_NAMES`.
+- A null argument is unset and left out of the `--name=value` argument list.
+- A block that calls `meshfox run` itself must pass null on explicitly, since
+  the child cannot see an unset variable: `--set X="${X-@null}"`.
+- In Starlark `vars` the name is present, with the value `None`.
+- A spread of a null list (`*$LIST`) expands to no applications, like an empty
+  one.
+- `deps=` conditions: a bare `?NAME` on a nullable variable that is not a
+  `bool` means "has a value" (`?!NAME`: is null). A nullable `bool` must be
+  compared (`?NAME=true`, `?NAME=false`, `?NAME=@null`). No value equals
+  nothing but `@null`, so `?!NAME=x` holds for null.
+- `default_var=`/`choices_var=` from a nullable variable require the declaring
+  variable to be `nullable` too; a null source of choices offers no choice but
+  null.
+- `interpreter=`, `inputs`/`outputs` and env name templates have nothing to
+  substitute for null: referencing a nullable variable in the first two is a
+  `meshfox validate` error.
+- A null `dir`/`file` variable grants no file access.
 
 ### Consumption (`env=`)
 

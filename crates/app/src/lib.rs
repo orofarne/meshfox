@@ -4570,6 +4570,7 @@ fn var_decl_from_status(status: &worker_client::VarStatus) -> VarDecl {
         default: None,
         choices: status.choices.clone(),
         secret: status.secret,
+        nullable: status.nullable,
         required: false,
         from: None,
         session: false,
@@ -8780,6 +8781,7 @@ mod set_override_tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 

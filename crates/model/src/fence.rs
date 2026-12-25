@@ -283,10 +283,17 @@ impl DepCondition {
     /// Evaluates against a resolved variable value. `bool` conditions
     /// compare with the canonical `"true"`; anything else is `false` here —
     /// `meshfox validate` rejects non-`bool` variables without `=value`.
-    pub fn holds(&self, value: &str) -> bool {
+    ///
+    /// `value` is in the nullable encoding (`crate::nullable`): no value
+    /// equals nothing, and a bare condition on a variable that is not a
+    /// `bool` (`is_bool`) asks whether it has a value at all.
+    pub fn holds(&self, value: &str, is_bool: bool) -> bool {
+        let value = crate::nullable::decode(value);
         let truth = match &self.equals {
-            Some(expected) => value == expected,
-            None => value == "true",
+            // `?X=@null` asks whether there is no value.
+            Some(expected) => value == crate::nullable::decode(expected),
+            None if is_bool => value == Some("true"),
+            None => value.is_some(),
         };
         truth != self.negate
     }
@@ -1622,10 +1629,10 @@ mod tests {
     #[test]
     fn dep_condition_holds_for_bool_and_comparisons() {
         let c = |s: &str| parse_block_ref(&format!("x?{s}")).condition.unwrap();
-        assert!(c("F").holds("true") && !c("F").holds("false"));
-        assert!(!c("!F").holds("true") && c("!F").holds("false"));
-        assert!(c("P=a").holds("a") && !c("P=a").holds("b"));
-        assert!(!c("!P=a").holds("a") && c("!P=a").holds("b"));
+        assert!(c("F").holds("true", true) && !c("F").holds("false", true));
+        assert!(!c("!F").holds("true", true) && c("!F").holds("false", true));
+        assert!(c("P=a").holds("a", true) && !c("P=a").holds("b", true));
+        assert!(!c("!P=a").holds("a", true) && c("!P=a").holds("b", true));
     }
 
     #[test]

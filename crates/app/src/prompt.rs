@@ -41,6 +41,9 @@ pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
     // The entries a select shows right now (indices into `decl.choices`):
     // everything at first, then whatever the last typed filter left.
     let mut shown: Vec<usize> = (0..decl.choices.len()).collect();
+    if decl.nullable {
+        println!("  (type {} for no value)", meshfox_core::nullable::NULL);
+    }
     loop {
         if decl.var_type == VarType::Select {
             print_select(decl, &shown, current)?;
@@ -64,6 +67,10 @@ pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
                     continue;
                 }
             }
+        }
+
+        if decl.nullable && meshfox_core::nullable::is_null(&input) {
+            return Ok(input);
         }
 
         match decl.var_type {
@@ -301,6 +308,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 
@@ -404,6 +412,7 @@ mod tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         };
         assert_eq!(ask(&decl, Some("Arial")).unwrap(), "Arial");
         assert!(ask(&decl, None)

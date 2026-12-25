@@ -50,7 +50,10 @@ fn substitute(
             ));
         }
         match values.get(&name) {
-            Some(value) => out.push_str(value),
+            Some(value) => match crate::nullable::decode(value) {
+                Some(value) => out.push_str(value),
+                None => return Err(error(format!("artifact variable {name} is null"))),
+            },
             None if strict => return Err(error(format!("unresolved artifact variable {name}"))),
             None => {
                 out.push_str("__meshfox_var_");

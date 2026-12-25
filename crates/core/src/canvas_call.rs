@@ -11,7 +11,7 @@ pub struct CanvasCall {
     pub run: Option<String>,
     #[serde(default)]
     pub stop: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::nullable::deserialize_map")]
     pub set: HashMap<String, String>,
     #[serde(default)]
     pub fresh: bool,

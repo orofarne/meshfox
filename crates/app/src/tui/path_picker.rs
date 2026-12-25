@@ -73,6 +73,8 @@ pub struct PathPickerState {
     pub name: String,
     /// Index into [`PathPickerState::rows`].
     pub selected: usize,
+    /// The variable is `nullable`: `Ctrl-N` chooses "no value".
+    pub nullable: bool,
 }
 
 pub fn join_path(dir: &str, name: &str) -> String {
@@ -120,6 +122,7 @@ impl PathPickerState {
             focus: PickerFocus::List,
             name: String::new(),
             selected: 0,
+            nullable: decl.nullable,
         }
     }
 
@@ -252,6 +255,12 @@ impl PathPickerState {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> PickerAction {
+        if self.nullable
+            && key.code == KeyCode::Char('n')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
+            return PickerAction::Choose(meshfox_core::nullable::NULL.to_string());
+        }
         match self.focus {
             PickerFocus::Filter => self.on_filter_key(key),
             PickerFocus::Name => self.on_name_key(key),

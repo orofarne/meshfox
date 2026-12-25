@@ -47,6 +47,7 @@ pub mod listvars;
 pub use meshfox_model::locate;
 pub mod mdcanvas;
 pub use meshfox_model::merge;
+pub use meshfox_model::nullable;
 pub mod open_rules;
 pub use meshfox_model::options;
 pub use meshfox_model::output;

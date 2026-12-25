@@ -363,6 +363,7 @@ where
     // `$PATH`/`$MESHFOX_CONFIG_*` leaking into `MESHFOX_ENV_NAMES`).
     let env_names: Vec<String> = envs
         .iter()
+        .filter(|(_, v)| v.to_str() != Some(meshfox_core::nullable::NULL))
         .filter(|(k, _)| !meshfox_core::process_env::is_run_context(k))
         .map(|(k, _)| k.to_string_lossy().into_owned())
         .collect();

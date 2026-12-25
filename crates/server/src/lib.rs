@@ -3176,7 +3176,7 @@ struct RunRequest {
     /// environment/cache/default, same as the CLI's `--set`. Every
     /// non-secret entry here is persisted to the var cache before the run
     /// starts, so the next run doesn't ask again.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     vars: HashMap<String, String>,
     /// Names (a subset of `vars`' own keys) of `secret`-declared variables
     /// the user explicitly opted into persisting anyway, via `VarsForm`'s
@@ -3221,6 +3221,10 @@ struct VarStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ext: Vec<String>,
     secret: bool,
+    /// The field may be answered with no value (`@null`, which is also how
+    /// `value` spells it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    nullable: bool,
     resolved: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     value: Option<String>,
@@ -3239,6 +3243,10 @@ struct VarStatus {
     /// the UI just labels its checkbox with it.
     #[serde(skip_serializing_if = "Option::is_none")]
     secret_store: Option<String>,
+    /// For a `secret` field with an answer: `"null"` or `"set"` — what a form
+    /// can show without the value itself, which never leaves the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secret_state: Option<String>,
     /// Why the secret store couldn't be read for this field (locked
     /// keychain, access denied, ...) — the field is asked for again, and
     /// the UI says why instead of leaving it a mystery.
@@ -3325,7 +3333,7 @@ struct ArgumentsRequest {
     #[serde(default)]
     path: Vec<String>,
     block: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     args: std::collections::BTreeMap<String, String>,
 }
 
@@ -3910,6 +3918,14 @@ fn var_status(
         });
     let resolved_value = resolved.values.get(&d.name).cloned();
     let is_resolved = resolved_value.is_some();
+    let secret_state = resolved_value.as_deref().filter(|_| d.secret).map(|v| {
+        if meshfox_core::nullable::is_null(v) {
+            "null"
+        } else {
+            "set"
+        }
+        .to_string()
+    });
     // A `required` declaration with nothing else supplying it lands in
     // `resolved.values` as absent (see `vars::resolve`) even though it has
     // a `default` — fall back to that `default` here purely so the form
@@ -3926,10 +3942,12 @@ fn var_status(
         mode: d.file_mode.map(|m| m.as_str().into()),
         ext: d.ext,
         secret: d.secret,
+        nullable: d.nullable,
         resolved: is_resolved,
         value: if d.secret { None } else { value },
         inherited_from,
         secret_store: d.secret.then(|| store.as_str().into()),
+        secret_state,
         secret_error,
         stored: None,
         choices_pending,
@@ -4047,10 +4065,11 @@ async fn get_configure_vars(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ConfigureVarsRequest {
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     vars: HashMap<String, String>,
     /// New values for `secret` variables, saved to the secret store. A
     /// name that isn't here (or has an empty value) is left untouched.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     secrets: HashMap<String, String>,
     /// `secret` variables whose stored value should be deleted.
     #[serde(default)]
@@ -6113,7 +6132,10 @@ fn remember_session_paths(
         {
             continue;
         }
-        if let Some(value) = values.get(&decl.name) {
+        let value = values
+            .get(&decl.name)
+            .filter(|v| !meshfox_core::nullable::is_null(v));
+        if let Some(value) = value {
             state
                 .session_store
                 .save_path(&decl.name, value)
@@ -8717,6 +8739,7 @@ struct SubmitFormRequest {
     /// `post_configure_vars` already takes toward an unrecognized key.
     /// Never trusted blindly: the form's own field list is re-derived here
     /// from the canvas itself, not from anything the client claims.
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     values: HashMap<String, String>,
 }
 
@@ -8977,10 +9000,16 @@ async fn submit_form(
     {
         let mut session_vars = state.session_vars.lock().unwrap();
         for field in &form.fields {
-            let Some(value) = req.values.get(&field.var) else {
+            let Some(decl) = decls_by_name.get(field.var.as_str()) else {
                 continue;
             };
-            let Some(decl) = decls_by_name.get(field.var.as_str()) else {
+            let Some(value) = req.values.get(&field.var) else {
+                // A form leaves out a `secret` nobody typed into (it never
+                // had the value): the current one stands, and the Send still
+                // reaches the blocks that use it.
+                if decl.secret {
+                    changed.insert(field.var.clone());
+                }
                 continue;
             };
             meshfox_core::validate_value(decl, value)
@@ -10045,7 +10074,7 @@ struct ForceStartServiceRequest {
     confirm: bool,
     path: Vec<String>,
     block: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     vars: HashMap<String, String>,
 }
 
@@ -10219,7 +10248,7 @@ struct DebugStartRequest {
     node_id: String,
     #[serde(default)]
     block_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     vars: HashMap<String, String>,
 }
 
@@ -19462,6 +19491,7 @@ mod var_status_tests {
             casts: Default::default(),
             file_mode: None,
             ext: Vec::new(),
+            nullable: false,
         }
     }
 
@@ -20865,6 +20895,38 @@ mod form_endpoint_tests {
         assert_eq!(resp["fields"].as_array().unwrap().len(), 1);
         assert_eq!(resp["fields"][0]["label"], "AWS Region");
         assert_eq!(resp["fields"][0]["name"], "REGION");
+
+        let _ = std::fs::remove_file(&canvas_path);
+    }
+
+    #[tokio::test]
+    async fn an_omitted_secret_keeps_its_value_and_a_form_is_told_only_its_state() {
+        let canvas_path = write_test_canvas(concat!(
+            "<!-- meshfox:canvas -->\n# Config\n<!-- meshfox:node id=\"config\" -->\n\n",
+            "<!-- meshfox:var name=\"TOKEN\" secret default=\"s3cret\" -->\n",
+            "<!-- meshfox:var name=\"OPT\" secret nullable default=null -->\n\n",
+            "```form name=\"f\"\nfield var=\"TOKEN\"\nfield var=\"OPT\"\n```\n\n",
+            "```bash name=\"show\" env=\"TOKEN,OPT\" autorun\necho ok\n```\n",
+        ));
+        let addr = spawn_test_server(canvas_path.clone()).await;
+
+        let (status, body) = get(addr, "/api/form/fields?nodeId=config&block=f").await;
+        assert_eq!(status, 200, "unexpected body: {body}");
+        assert!(!body.contains("s3cret"), "{body}");
+        let resp: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(resp["fields"][0]["secretState"], "set");
+        assert_eq!(resp["fields"][1]["secretState"], "null");
+
+        let (status, body) = post_json(
+            addr,
+            "/api/form/submit",
+            r#"{"nodeId":"config","block":"f","values":{}}"#,
+        )
+        .await;
+        assert_eq!(status, 200, "unexpected body: {body}");
+        let resp: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(resp["saved"], 0);
+        assert_eq!(resp["autorunTriggered"].as_array().unwrap().len(), 1);
 
         let _ = std::fs::remove_file(&canvas_path);
     }

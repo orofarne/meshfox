@@ -110,12 +110,26 @@ where
     let mut names = Vec::new();
     for (name, value) in locals {
         let name = name.as_ref();
+        let mut value = value.as_ref().to_owned();
+        // A block local in the nullable encoding: `@null` leaves the variable
+        // unset (whatever this process or the config would have given it).
+        if let Some(text) = value.to_str() {
+            match crate::nullable::decode(text) {
+                None => {
+                    values.remove(name);
+                    remove.push(name.to_owned());
+                    continue;
+                }
+                Some(literal) if literal != text => value = literal.into(),
+                Some(_) => {}
+            }
+        }
         if !is_run_context(name) {
             names.push(name.to_string_lossy().into_owned());
         } else if name != OsStr::new(crate::VARS_OUT_ENV) {
             continue;
         }
-        values.insert(name.to_owned(), value.as_ref().to_owned());
+        values.insert(name.to_owned(), value);
     }
     names.sort();
     names.dedup();

@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 /// (`string`, `select`, `dir`, `file`, `date`, `datetime`) a string.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScriptValue {
+    /// A `nullable` variable without a value: Starlark `None`.
+    Null,
     Str(String),
     Int(i64),
     Bool(bool),
@@ -24,6 +26,7 @@ pub enum ScriptValue {
 impl ScriptValue {
     fn write_starlark(&self, out: &mut String) {
         match self {
+            ScriptValue::Null => out.push_str("None"),
             ScriptValue::Str(s) => out.push_str(&crate::constraint::star_str(s)),
             ScriptValue::Int(i) => out.push_str(&i.to_string()),
             ScriptValue::Bool(true) => out.push_str("True"),

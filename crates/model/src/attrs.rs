@@ -121,7 +121,21 @@ pub fn parse_var_comment(line: &str) -> Option<HashMap<String, String>> {
     let trimmed = line.trim();
     let inner = trimmed.strip_prefix("<!--")?.strip_suffix("-->")?.trim();
     let rest = inner.strip_prefix("meshfox:var")?;
-    Some(parse_attrs(rest.trim()))
+    let tokens = tokenize(rest.trim());
+    let mut attrs = attrs_from_tokens(tokens.clone());
+    mark_null_default(&tokens, &mut attrs);
+    Some(attrs)
+}
+
+/// On a `nullable` declaration a *bare* `default=null` is "no value", while
+/// `default="null"` stays the string. Quoting is lost in the attribute map, so
+/// this reads the tokens (SPEC.md, "Nullable variables").
+pub fn mark_null_default(tokens: &[String], attrs: &mut HashMap<String, String>) {
+    let nullable = attrs.get("nullable").is_some_and(|v| v != "false");
+    let last = tokens.iter().rev().find(|t| t.starts_with("default="));
+    if nullable && last.is_some_and(|t| t == "default=null") {
+        attrs.insert("default".to_string(), crate::nullable::NULL.to_string());
+    }
 }
 
 #[cfg(test)]
