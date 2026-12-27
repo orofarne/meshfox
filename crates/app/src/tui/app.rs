@@ -558,6 +558,27 @@ pub struct QuitPrompt {
     pub services: Vec<String>,
 }
 
+fn is_live_service_status(status: &str) -> bool {
+    matches!(
+        status,
+        "running" | "starting" | "restarting" | "stopping" | "stop_failed"
+    )
+}
+
+/// A stop or restart of a live service, waiting for `y` — see
+/// `App::service_confirm`.
+pub struct ServiceConfirm {
+    pub action: ServiceAction,
+    node_id: String,
+    pub block_name: String,
+}
+
+#[derive(Clone, Copy)]
+pub enum ServiceAction {
+    Stop,
+    Restart,
+}
+
 pub struct RunConfirmation {
     pub blocks: Vec<String>,
     restart: bool,
@@ -745,6 +766,8 @@ pub struct App {
     /// waiting on an answer — see `PendingHttpRun`'s own doc comment.
     pub pending_http_run: Option<PendingHttpRun>,
     pub run_confirmation: Option<RunConfirmation>,
+    /// Asked over the services list, before `K`/`r` touch a live service.
+    pub service_confirm: Option<ServiceConfirm>,
     /// The `o` link list — see `LinkPickerState`.
     pub link_picker: Option<LinkPickerState>,
     run_confirmation_approved: bool,
@@ -1675,6 +1698,7 @@ impl App {
             no_exec,
             pending_http_run: None,
             run_confirmation: None,
+            service_confirm: None,
             link_picker: None,
             run_confirmation_approved: false,
             run: None,
@@ -2079,6 +2103,10 @@ impl App {
                 }
                 _ => self.run_confirmation = Some(pending),
             }
+            return;
+        }
+        if self.service_confirm.is_some() {
+            self.on_service_confirm_key(key).await;
             return;
         }
         if self.services_view.is_some() {
@@ -3628,7 +3656,7 @@ impl App {
             }
             return;
         }
-        if self.run_confirmation.is_some() {
+        if self.run_confirmation.is_some() || self.service_confirm.is_some() {
             return;
         }
         if self.services_view.is_some()
@@ -8594,9 +8622,9 @@ impl App {
         keys
     }
 
-    /// `j`/`k`/arrows navigate, `K` stops the selected service (no-op if
-    /// it isn't running), `r` restarts it (no-op if it's already
-    /// running — use `K` first), `q`/Esc closes the view. **Experimental**,
+    /// `j`/`k`/arrows navigate, `K` stops the selected service, `r`
+    /// restarts it (or starts a stopped/crashed one), `q`/Esc closes the
+    /// view. On a live service both ask first — `on_service_confirm_key`. **Experimental**,
     /// see SPEC.md's "Service blocks (experimental)".
     async fn on_services_view_key(&mut self, key: KeyEvent) {
         if let Some(view) = &self.services_view {
@@ -8659,16 +8687,11 @@ impl App {
             KeyCode::Char('K') => {
                 self.status_meta.retry("service", &mut self.status);
                 let (node_id, block) = keys[selected].clone();
-                match crate::worker_client::stop_service(port, &node_id, &block).await {
-                    Ok(()) => self.service_notice(format!("Service {block} stopped")),
-                    Err(e) => self.status_meta.error(
-                        "service",
-                        &mut self.status,
-                        format!("failed to stop {block}: {e}"),
-                    ),
+                if self.service_is_live(&node_id, &block) {
+                    self.ask_service_confirm(ServiceAction::Stop, node_id, block);
+                } else {
+                    self.stop_listed_service(port, &node_id, &block).await;
                 }
-                self.refresh_services().await;
-                self.refresh_service_log(&node_id, &block).await;
             }
             KeyCode::Char('r') => {
                 self.status_meta.retry("service", &mut self.status);
@@ -8705,21 +8728,77 @@ impl App {
                         return;
                     }
                 }
-                match crate::worker_client::restart_service(port, &node_id, &block, false).await {
-                    Ok(pid) => {
-                        self.service_notice(format!("Service {block} restarted (pid {pid})"))
-                    }
-                    Err(e) => self.status_meta.error(
-                        "service",
-                        &mut self.status,
-                        format!("failed to restart {block}: {e}"),
-                    ),
+                if self.service_is_live(&node_id, &block) {
+                    self.ask_service_confirm(ServiceAction::Restart, node_id, block);
+                } else {
+                    self.restart_listed_service(port, &node_id, &block).await;
                 }
-                self.refresh_services().await;
-                self.refresh_service_log(&node_id, &block).await;
             }
             _ => {}
         }
+    }
+
+    fn service_is_live(&self, node_id: &str, block: &str) -> bool {
+        self.service_list
+            .iter()
+            .any(|d| d.node_id == node_id && d.block == block && is_live_service_status(&d.status))
+    }
+
+    fn ask_service_confirm(&mut self, action: ServiceAction, node_id: String, block_name: String) {
+        self.service_confirm = Some(ServiceConfirm {
+            action,
+            node_id,
+            block_name,
+        });
+    }
+
+    /// `y` goes ahead; `n`/Esc/Enter back out, as in the run confirmation.
+    async fn on_service_confirm_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => {
+                let (Some(pending), Some(port)) = (self.service_confirm.take(), self.worker_port)
+                else {
+                    return;
+                };
+                let (node_id, block) = (&pending.node_id, &pending.block_name);
+                match pending.action {
+                    ServiceAction::Stop => self.stop_listed_service(port, node_id, block).await,
+                    ServiceAction::Restart => {
+                        self.restart_listed_service(port, node_id, block).await
+                    }
+                }
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Enter => {
+                self.service_confirm = None;
+            }
+            _ => {}
+        }
+    }
+
+    async fn stop_listed_service(&mut self, port: u16, node_id: &str, block: &str) {
+        match crate::worker_client::stop_service(port, node_id, block).await {
+            Ok(()) => self.service_notice(format!("Service {block} stopped")),
+            Err(e) => self.status_meta.error(
+                "service",
+                &mut self.status,
+                format!("failed to stop {block}: {e}"),
+            ),
+        }
+        self.refresh_services().await;
+        self.refresh_service_log(node_id, block).await;
+    }
+
+    async fn restart_listed_service(&mut self, port: u16, node_id: &str, block: &str) {
+        match crate::worker_client::restart_service(port, node_id, block, false).await {
+            Ok(pid) => self.service_notice(format!("Service {block} restarted (pid {pid})")),
+            Err(e) => self.status_meta.error(
+                "service",
+                &mut self.status,
+                format!("failed to restart {block}: {e}"),
+            ),
+        }
+        self.refresh_services().await;
+        self.refresh_service_log(node_id, block).await;
     }
 
     /// Opens the `t` live-terminals view — every `tty` session this
@@ -9350,13 +9429,7 @@ impl App {
     fn persistent_live_services(&self) -> Vec<(String, String)> {
         self.service_list
             .iter()
-            .filter(|d| {
-                !d.autostop
-                    && matches!(
-                        d.status.as_str(),
-                        "running" | "starting" | "restarting" | "stopping" | "stop_failed"
-                    )
-            })
+            .filter(|d| !d.autostop && is_live_service_status(&d.status))
             .map(|d| (d.node_id.clone(), d.block.clone()))
             .collect()
     }

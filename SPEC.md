@@ -1865,8 +1865,11 @@ alive or not.
   is that it survives a page reload.
 - **TUI** (`meshfox tui`) — a node with a `service` block shows a small
   dot next to its title: white when idle, a smoothly pulsing green while
-  running, red if crashed. `s` opens the services list; inside it, `s`
-  stops the selected service and `r` restarts it. The footer shows a running/crashed
+  running, red if crashed. `s` opens the services list; inside it, `K`
+  stops the selected service and `r` restarts it (or starts a stopped or
+  crashed one). Stopping or restarting a live service asks first (`y`
+  confirms, `n`/Esc/Enter cancels); a block marked `confirm` shows only its
+  own confirmation on restart. The footer shows a running/crashed
   count. Quitting the TUI (`q`) asks what to do when the worker has live
   services without `autostop`: `s` stops them and quits, `k` quits leaving them
   running, `n`/Esc cancels (a failed stop keeps the TUI open). With none, `q`

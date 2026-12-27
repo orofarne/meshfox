@@ -590,6 +590,9 @@ fn render_screen(f: &mut Frame, app: &mut App) {
         render_service_conflict(f, area, conflict);
     } else if let Some(sv) = &app.services_view {
         render_services_view(f, area, &*app, sv);
+        if let Some(pending) = &app.service_confirm {
+            render_service_confirm(f, area, pending);
+        }
     } else if let Some(tv) = &app.tty_sessions_view {
         render_tty_sessions_view(f, area, &*app, tv);
     } else if let Some(sv) = &app.stats_view {
@@ -3543,6 +3546,43 @@ fn render_reset_session_confirm(f: &mut Frame, area: Rect) {
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             "y/enter confirm · n/esc cancel",
+            Style::default().fg(super::theme::muted()),
+        ))),
+        rows[1],
+    );
+}
+
+/// Drawn over the services list — see `App::service_confirm`.
+fn render_service_confirm(f: &mut Frame, area: Rect, pending: &super::app::ServiceConfirm) {
+    let verb = match pending.action {
+        super::app::ServiceAction::Stop => "stop",
+        super::app::ServiceAction::Restart => "restart",
+    };
+    let rect = centered_rect(60, 7, area);
+    f.render_widget(Clear, rect);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(super::theme::fail()))
+        .title(format!(" {verb} service? "));
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(1)])
+        .split(inner);
+
+    f.render_widget(
+        Paragraph::new(format!(
+            "{:?} is running. Really {verb} it?",
+            pending.block_name
+        ))
+        .wrap(Wrap { trim: true }),
+        rows[0],
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            "y confirm · n/esc/enter cancel",
             Style::default().fg(super::theme::muted()),
         ))),
         rows[1],

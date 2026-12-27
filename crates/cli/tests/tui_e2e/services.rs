@@ -172,7 +172,22 @@ fn s_opens_the_services_view_and_k_stops_r_restarts() {
     session.send_keys("s");
     std::thread::sleep(Duration::from_millis(100));
     assert!(is_alive(pid), "s must not stop a service");
+    // K asks first; Enter backs out and leaves the service alone.
     session.send_keys("K");
+    session
+        .wait_for("stop service?", Duration::from_secs(5))
+        .expect("K should ask before stopping");
+    session.send_keys("\r");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        is_alive(pid),
+        "a cancelled stop must leave the service running"
+    );
+    session.send_keys("K");
+    session
+        .wait_for("stop service?", Duration::from_secs(5))
+        .expect("K should ask again");
+    session.send_keys("y");
     session
         .wait_for("stopped", Duration::from_secs(5))
         .expect("the list should flip to stopped after K");
@@ -198,6 +213,19 @@ fn s_opens_the_services_view_and_k_stops_r_restarts() {
     assert!(
         is_alive(restarted_pid),
         "restarted service should actually be running"
+    );
+
+    // Restarting a live service asks too (starting the stopped one above
+    // didn't).
+    session.send_keys("r");
+    session
+        .wait_for("restart service?", Duration::from_secs(5))
+        .expect("r on a running service should ask first");
+    session.send_keys("n");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        is_alive(restarted_pid),
+        "a cancelled restart must leave the same process running"
     );
 
     // Closing the view uncovers the tree again, glyph and all.
