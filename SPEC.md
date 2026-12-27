@@ -1885,6 +1885,18 @@ alive or not.
   hits Ctrl-C — which stops all of them before exiting. A one-shot
   invocation that never started a service behaves exactly as before.
 
+- **`meshfox service`** and the MCP `service_*` tools — `list`, `logs`,
+  `stop` and `restart` for the services of a core, addressed like `run`
+  (`[node...] block`; a unique block name is enough). `list` shows every
+  declared service, `not_started` included; with no core running it starts a
+  short-lived one only to read the canvas. The other commands never start a
+  core. `stop` is the web UI's Stop and succeeds when there is nothing to
+  stop. `restart` works for any service the core has started, stopped or
+  crashed ones included, and needs `--confirm` (or a `y` at a terminal;
+  `confirm: true` over MCP) for a `confirm` block. `logs` reads the core's
+  bounded in-memory buffer, gone when the core exits. There is no `start`:
+  starting is `run`.
+
 **Restart is local only**: restarting a service restarts just that one
 process, with the exact parameters it was last started with — it never
 touches, reruns, or even looks at anything that depends on it.

@@ -45,6 +45,7 @@ mod prune_cmd;
 mod run_output;
 mod secret_cmd;
 mod serve;
+mod service_cmd;
 mod stats_cmd;
 mod status_cmd;
 mod syntax_registry;
@@ -314,6 +315,13 @@ enum Command {
         /// newline-delimited `snapshot`, `step`, `failure` and `done` events.
         #[arg(long)]
         json: bool,
+    },
+    /// List, read, stop and restart the services of an already running core.
+    ///
+    /// Starting one is `run`'s job.
+    Service {
+        #[command(subcommand)]
+        op: service_cmd::Op,
     },
     /// Observe an already running core; Ctrl-C detaches without stopping tasks.
     Console {
@@ -1484,7 +1492,7 @@ fn splice_leading_canvas(mut args: Vec<String>) -> Vec<String> {
             args.insert(2, "--canvas".to_string());
             args.insert(3, canvas);
         }
-        Some("node" | "form") if args.len() >= 3 => {
+        Some("node" | "form" | "service") if args.len() >= 3 => {
             args.insert(3, "--canvas".to_string());
             args.insert(4, canvas);
         }
@@ -1550,12 +1558,12 @@ const ZSH_CANVAS_DISPATCH: &str = r#"_meshfox() {
             new_words=(meshfox run --canvas "$canvas_word" "${words[@]:3}")
             new_current=$(( CURRENT + 1 ))
             ;;
-        node)
+        node|form|service)
             if (( CURRENT == 4 )); then
-                new_words=(meshfox node "${words[@]:3}")
+                new_words=(meshfox "$sub" "${words[@]:3}")
                 new_current=$(( CURRENT - 1 ))
             else
-                new_words=(meshfox node "${words[4]}" --canvas "$canvas_word" "${words[@]:4}")
+                new_words=(meshfox "$sub" "${words[4]}" --canvas "$canvas_word" "${words[@]:4}")
                 new_current=$(( CURRENT + 1 ))
             fi
             ;;
@@ -1735,6 +1743,14 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
                     eprintln!("{error}");
                     std::process::exit(2);
                 }
+            }
+        }
+        Command::Service { op } => {
+            let path = op.canvas().unwrap_or_else(find_canvas);
+            let runtime = tokio::runtime::Runtime::new().expect("async runtime");
+            if let Err(error) = runtime.block_on(service_cmd::run(path, op)) {
+                eprintln!("{error}");
+                std::process::exit(1);
             }
         }
         Command::Console {

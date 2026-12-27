@@ -269,6 +269,22 @@ The exit code is 0 for a running or succeeded chain, 1 for a failed, killed or i
 
 `--json` prints no terminal formatting. Without `--watch` it is one `snapshot` object (`run`, `steps`, `current`, `failures`). With `--watch` it is NDJSON: a first `snapshot`, a `step` line whenever a step changes state, a `failure` line when a step first fails (with `tests` and `tail`) and a final `done` line with the run and its `exitCode`, which suits a monitor or an agent far better than grepping `logs`. Output stored per chain is bounded by `max_chain_output_bytes`; when it was truncated (`run.truncated`) the test totals may be incomplete.
 
+## Services (`service`)
+<!-- meshfox:node id="services-service" -->
+
+`meshfox service` looks at, stops and restarts the `service` blocks of a canvas whose core is already running, addressed like `run` (`[node...] block`; a unique block name is enough):
+
+```text
+meshfox project.canvas.md service list
+meshfox project.canvas.md service logs server --tail 50 --follow
+meshfox project.canvas.md service stop server
+meshfox project.canvas.md service restart back server
+```
+
+`list` shows every declared service with its state, pid, uptime, CPU and memory, `not started` included (`--json` for scripts). `logs` prints the core's retained output; `--follow` keeps going until the service ends, and Ctrl-C only detaches. `stop` waits for the service's cleanup and succeeds if there is nothing to stop. `restart` restarts just that service with its previous parameters, and asks before restarting a `confirm` block (`--confirm` without a terminal).
+
+There is no `start`: that is `run`. None of these starts a core to run anything, so with none running only `list` has something to say.
+
 ## Packing a canvas
 
 `meshfox pack` turns a canvas and everything it reads into one file you can mail, attach or archive, and `meshfox view` (or the [browser editor](#online-editor-in-the-browser)) opens it without unpacking by hand:

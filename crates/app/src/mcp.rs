@@ -84,6 +84,8 @@ fn call_deadline(own_budget: Option<Duration>) -> Duration {
 /// How long a `run` call lets its chain run before killing the step that is
 /// still going: the call's own `timeout_ms`, default 10 minutes, at most an
 /// hour (the call's deadline is this plus a minute — see `call_deadline`).
+/// The longest a service may take to stop (`stop_timeout` caps at an hour).
+const SERVICE_STOP_BUDGET: Duration = Duration::from_secs(3600);
 const DEFAULT_RUN_TIMEOUT_MS: u64 = 600_000;
 /// How many invocations `logs` lists when `limit` isn't given.
 const DEFAULT_LOGS_LIST_LIMIT: usize = 20;
@@ -700,6 +702,39 @@ struct FormResetParams {
     /// Send does. Default false: every field goes back to its default.
     #[serde(default)]
     respect_keep: bool,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema, Default)]
+struct ServiceListParams {}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct ServiceStopParams {
+    /// Service address as in `run`: the node-id path leading to the node,
+    /// then the block name. A block name alone is enough when it is unique.
+    selector: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct ServiceRestartParams {
+    /// Service address as in `run`: the node-id path leading to the node,
+    /// then the block name. A block name alone is enough when it is unique.
+    selector: Vec<String>,
+    /// Approves a block marked `confirm`. Set only after the user agreed.
+    #[serde(default)]
+    confirm: bool,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct ServiceLogsParams {
+    /// Service address as in `run`: the node-id path leading to the node,
+    /// then the block name. A block name alone is enough when it is unique.
+    selector: Vec<String>,
+    /// Read from this line on: the previous call's `next_seq`.
+    #[serde(default)]
+    since_seq: u64,
+    /// At most this many of the newest lines. Default 100.
+    #[serde(default)]
+    tail: Option<usize>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, Default)]
@@ -1441,6 +1476,64 @@ impl CanvasCtx {
             }
         }
         report.finish()
+    }
+
+    /// Every service the canvas declares with its live state: status (`not_started`, `starting`, `running`, `stopping`, `restarting`, `stop_failed`, `crashed`, `stopped`), pid, uptime, CPU, memory, exit code. Start one with `run`.
+    async fn service_list(&self, _params: ServiceListParams) -> Result<CallToolResult, ErrorData> {
+        let port = self.worker_port().await?;
+        let services = crate::service_cmd::rows(port)
+            .await
+            .map_err(invalid_params)?;
+        Ok(CallToolResult::structured(json!({ "services": services })))
+    }
+
+    async fn find_service(
+        &self,
+        selector: &[String],
+    ) -> Result<(u16, crate::service_cmd::Row), ErrorData> {
+        let port = self.worker_port().await?;
+        let rows = crate::service_cmd::rows(port)
+            .await
+            .map_err(invalid_params)?;
+        let row = crate::service_cmd::select(&rows, selector).map_err(invalid_params)?;
+        Ok((port, row.clone()))
+    }
+
+    /// Reads a service's retained output (a bounded in-memory buffer). Read on by passing `next_seq` as `since_seq`; numbering restarts when `service.pid` changes.
+    async fn service_logs(&self, params: ServiceLogsParams) -> Result<CallToolResult, ErrorData> {
+        let (port, row) = self.find_service(&params.selector).await?;
+        let page =
+            crate::service_cmd::log_page(port, row, params.since_seq, params.tail.unwrap_or(100))
+                .await
+                .map_err(invalid_params)?;
+        let page = serde_json::to_value(&page)
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        Ok(CallToolResult::structured(page))
+    }
+
+    /// Stops a service and waits for its cleanup; `stopped: false` means it was not running.
+    async fn service_stop(&self, params: ServiceStopParams) -> Result<CallToolResult, ErrorData> {
+        let (port, row) = self.find_service(&params.selector).await?;
+        let stopped = crate::service_cmd::stop(port, &row)
+            .await
+            .map_err(invalid_params)?;
+        Ok(CallToolResult::structured(
+            json!({ "service": row.address(), "stopped": stopped }),
+        ))
+    }
+
+    /// Restarts just this service with the parameters it was last started with (no `deps`). A block marked `confirm` needs `confirm: true`, after the user agreed.
+    async fn service_restart(
+        &self,
+        params: ServiceRestartParams,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (port, row) = self.find_service(&params.selector).await?;
+        let pid = crate::service_cmd::restart(port, &row, params.confirm)
+            .await
+            .map_err(invalid_params)?;
+        Ok(CallToolResult::structured(
+            json!({ "service": row.address(), "pid": pid }),
+        ))
     }
 
     /// Forgets what this canvas's session remembers — every block's "already ran this session" record and every submitted form value — so the next run executes every block for real. Finished runs stay as history; the canvas file and saved output are untouched. For a single run use run's fresh: true instead.
@@ -2957,6 +3050,70 @@ impl MeshfoxMcpRoot {
             "node_find",
             call_deadline(None),
             |ctx| async move { ctx.node_find(inner).await },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Same as service_list, scoped to canvas_id (see canvas_open) — lists that canvas's declared services with their live state (status, pid, uptime, CPU, memory)."
+    )]
+    async fn service_list(
+        &self,
+        Parameters(WithCanvas { canvas_id, inner }): Parameters<WithCanvas<ServiceListParams>>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(
+            &canvas_id,
+            "service_list",
+            call_deadline(None),
+            |ctx| async move { ctx.service_list(inner).await },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Same as service_logs, scoped to canvas_id (see canvas_open) — reads a service's retained output; pass next_seq as since_seq to read on."
+    )]
+    async fn service_logs(
+        &self,
+        Parameters(WithCanvas { canvas_id, inner }): Parameters<WithCanvas<ServiceLogsParams>>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(
+            &canvas_id,
+            "service_logs",
+            call_deadline(None),
+            |ctx| async move { ctx.service_logs(inner).await },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Same as service_stop, scoped to canvas_id (see canvas_open) — stops a service and waits for its cleanup."
+    )]
+    async fn service_stop(
+        &self,
+        Parameters(WithCanvas { canvas_id, inner }): Parameters<WithCanvas<ServiceStopParams>>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(
+            &canvas_id,
+            "service_stop",
+            call_deadline(Some(SERVICE_STOP_BUDGET)),
+            |ctx| async move { ctx.service_stop(inner).await },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Same as service_restart, scoped to canvas_id (see canvas_open) — restarts just that service; a `confirm` block needs confirm: true after the user agreed."
+    )]
+    async fn service_restart(
+        &self,
+        Parameters(WithCanvas { canvas_id, inner }): Parameters<WithCanvas<ServiceRestartParams>>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(
+            &canvas_id,
+            "service_restart",
+            call_deadline(Some(SERVICE_STOP_BUDGET)),
+            |ctx| async move { ctx.service_restart(inner).await },
         )
         .await
     }
