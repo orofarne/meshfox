@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
+mod block_cmd;
 mod console_cmd;
 mod coordinator;
 mod cores_cmd;
@@ -315,6 +316,11 @@ enum Command {
         /// newline-delimited `snapshot`, `step`, `failure` and `done` events.
         #[arg(long)]
         json: bool,
+    },
+    /// Read one runnable block. Changing one is `node block`.
+    Block {
+        #[command(subcommand)]
+        op: block_cmd::Op,
     },
     /// List, read, stop and restart the services of an already running core.
     ///
@@ -1492,7 +1498,7 @@ fn splice_leading_canvas(mut args: Vec<String>) -> Vec<String> {
             args.insert(2, "--canvas".to_string());
             args.insert(3, canvas);
         }
-        Some("node" | "form" | "service") if args.len() >= 3 => {
+        Some("node" | "form" | "service" | "block") if args.len() >= 3 => {
             args.insert(3, "--canvas".to_string());
             args.insert(4, canvas);
         }
@@ -1558,7 +1564,7 @@ const ZSH_CANVAS_DISPATCH: &str = r#"_meshfox() {
             new_words=(meshfox run --canvas "$canvas_word" "${words[@]:3}")
             new_current=$(( CURRENT + 1 ))
             ;;
-        node|form|service)
+        node|form|service|block)
             if (( CURRENT == 4 )); then
                 new_words=(meshfox "$sub" "${words[@]:3}")
                 new_current=$(( CURRENT - 1 ))
@@ -1743,6 +1749,14 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
                     eprintln!("{error}");
                     std::process::exit(2);
                 }
+            }
+        }
+        Command::Block { op } => {
+            let path = op.canvas().unwrap_or_else(find_canvas);
+            let runtime = tokio::runtime::Runtime::new().expect("async runtime");
+            if let Err(error) = runtime.block_on(block_cmd::run(path, op)) {
+                eprintln!("{error}");
+                std::process::exit(1);
             }
         }
         Command::Service { op } => {

@@ -269,6 +269,19 @@ The exit code is 0 for a running or succeeded chain, 1 for a failed, killed or i
 
 `--json` prints no terminal formatting. Without `--watch` it is one `snapshot` object (`run`, `steps`, `current`, `failures`). With `--watch` it is NDJSON: a first `snapshot`, a `step` line whenever a step changes state, a `failure` line when a step first fails (with `tests` and `tail`) and a final `done` line with the run and its `exitCode`, which suits a monitor or an agent far better than grepping `logs`. Output stored per chain is bounded by `max_chain_output_bytes`; when it was truncated (`run.truncated`) the test totals may be incomplete.
 
+## Reading a block (`block show`)
+<!-- meshfox:node id="reading-a-block-block-show" -->
+
+`meshfox block show` prints one runnable block's code and nothing else, addressed like `run`:
+
+```text
+meshfox project.canvas.md block show build
+meshfox project.canvas.md block show tests smoke > smoke.sh
+meshfox project.canvas.md block show tests smoke --json
+```
+
+The code is what the file says: no arguments or variables substituted, no `extends=` code added. `--json` adds `node_id`, `block`, `lang`, `attrs` and the node's `body_rev`. It reads through the canvas's worker and runs nothing. A runnable `file` node has no inline code, so it is refused with the file's path. Writing a block is `node block`.
+
 ## Services (`service`)
 <!-- meshfox:node id="services-service" -->
 

@@ -116,6 +116,14 @@ async fn mcp_and_cli_list_read_restart_and_stop_a_service() {
     call(&mcp, "run", json!({ "node_id": "root", "block": "srv" }))
         .await
         .unwrap();
+    let block = call(
+        &mcp,
+        "block_show",
+        json!({ "node_id": "root", "block": "srv" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(block["code"], "echo service-marker\nsleep 60", "{block}");
     let running = row(&mcp, "srv").await;
     assert_eq!(running["status"], "running", "{running}");
     let pid = running["pid"].as_u64().unwrap();

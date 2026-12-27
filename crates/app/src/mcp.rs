@@ -704,6 +704,15 @@ struct FormResetParams {
     respect_keep: bool,
 }
 
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct BlockShowParams {
+    /// The node that owns the block, as `run` takes it.
+    node_id: String,
+    /// The block's name; omit for the node's default block.
+    #[serde(default)]
+    block: Option<String>,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema, Default)]
 struct ServiceListParams {}
 
@@ -1476,6 +1485,30 @@ impl CanvasCtx {
             }
         }
         report.finish()
+    }
+
+    /// One runnable block: its code as written in the file (no arguments bound, no `extends` code added), language, attributes and the owning node's `body_rev`. Change it with node_block.
+    async fn block_show(&self, params: BlockShowParams) -> Result<CallToolResult, ErrorData> {
+        let port = self.worker_port().await?;
+        let canvas = crate::worker_client::get_canvas(port)
+            .await
+            .map_err(invalid_params)?;
+        let mut path = canvas
+            .id_path_to(&params.node_id)
+            .ok_or_else(|| invalid_params(format!("no node {:?}", params.node_id)))?;
+        // Same default-block shorthand as `run`.
+        let name = match &params.block {
+            Some(block) => block.clone(),
+            None => {
+                path.pop();
+                params.node_id.clone()
+            }
+        };
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let view = crate::block_cmd::view(&canvas, &path, &name).map_err(invalid_params)?;
+        let view = serde_json::to_value(&view)
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        Ok(CallToolResult::structured(view))
     }
 
     /// Every service the canvas declares with its live state: status (`not_started`, `starting`, `running`, `stopping`, `restarting`, `stop_failed`, `crashed`, `stopped`), pid, uptime, CPU, memory, exit code. Start one with `run`.
@@ -3050,6 +3083,22 @@ impl MeshfoxMcpRoot {
             "node_find",
             call_deadline(None),
             |ctx| async move { ctx.node_find(inner).await },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Same as block_show, scoped to canvas_id (see canvas_open) — returns one runnable block's code, language and attributes."
+    )]
+    async fn block_show(
+        &self,
+        Parameters(WithCanvas { canvas_id, inner }): Parameters<WithCanvas<BlockShowParams>>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(
+            &canvas_id,
+            "block_show",
+            call_deadline(None),
+            |ctx| async move { ctx.block_show(inner).await },
         )
         .await
     }
