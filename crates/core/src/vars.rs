@@ -739,7 +739,9 @@ pub fn canonical_output(decl: &VarDecl, value: &str) -> String {
         ["true", "false"]
             .iter()
             .find(|b| v.eq_ignore_ascii_case(b))
-            .map_or_else(|| v.to_string(), |b| b.to_string())
+            .copied()
+            .unwrap_or(v)
+            .to_string()
     };
     match decl.var_type {
         VarType::Bool => boolean(value),
