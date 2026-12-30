@@ -68,6 +68,13 @@ Start with a task you already have. Each example is a Markdown file you can insp
 
 [Walk through all three examples with commands and expected results](./docs/use-cases.canvas.md)
 
+## Examples
+<!-- meshfox:node id="examples" type="file" -->
+
+[Browse all 29 examples](./examples/README.md)
+
+Choose a task and see what to run, what to expect, and which tools or files you need.
+
 ## Documentation
 <!-- meshfox:node id="documentation" -->
 
