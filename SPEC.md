@@ -830,7 +830,7 @@ Lives inside a node's Markdown text, as fence-info-string attributes:
   "Interactive (`tty`) blocks" below for how the CLI and web UI actually
   run one, and that section's own `autoclose` for returning to the canvas
   automatically once it exits.
-- `service` — **experimental, may change** — optional flag (`service` or
+- `service` — optional flag (`service` or
   `service="true"`); starts a long-lived background process instead of
   one that runs to completion — a dev server, say. Unlike every other
   runnable block, "done" fires the moment the process is *spawned*, not
@@ -842,7 +842,7 @@ Lives inside a node's Markdown text, as fence-info-string attributes:
   A `service` block may freely be a `deps=`/`from=` target of another
   block, or have its own `deps=` — the chain-walk semantics already
   generalize, since "done" is just defined differently for it. See
-  "Service blocks (experimental)" below.
+  "Service blocks" below.
 - `output="markdown"` — optional; changes how a `cache`d run's captured
   stdout is written back (see "Cached output" below). By default it's
   wrapped in a passive ` ```text ` fence, shown verbatim. With
@@ -1833,9 +1833,9 @@ back the moment its process exits, `autoclose` or not.
   auto-detects color support (`cargo`, `git`, ...) sees a real terminal
   and colors its output without needing `--color=always`.
 
-## Service blocks (experimental)
+<a id="service-blocks-experimental"></a>
 
-**Experimental — the attribute name and behavior here may still change.**
+## Service blocks
 
 A `service` block (see its flag above) starts a long-lived background
 process — a dev server, most commonly — instead of one that runs to

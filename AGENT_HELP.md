@@ -130,10 +130,9 @@ command line, if that's what's intended instead of the full chain.
 
 ## MCP, if available
 
-`meshfox mcp` is a stdio MCP server — experimental, and not something this
-binary itself starts (a host launches it: `{"command": "meshfox", "args":
-["mcp"]}`). It takes no arguments; whichever directory it's started in
-becomes its root. It's multi-canvas: `canvas_open`/`canvas_close`/
+The host starts the Meshfox MCP server over stdio with
+`{"command": "meshfox", "args": ["mcp"]}`. The server uses its working
+directory as its root. It's multi-canvas: `canvas_open`/`canvas_close`/
 `canvas_list` manage a registry of open canvases (each its own isolated
 spawned process — a crash or hung debug session on one canvas can't touch
 another), and **every other tool requires a `canvas_id` as its first

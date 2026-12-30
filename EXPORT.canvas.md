@@ -74,7 +74,7 @@ tui-editor-themes.html
 
 [TEMPLATES.md](./TEMPLATES.md)
 
-## PDF export (experimental)
+## PDF export
 <!-- meshfox:node id="pdf-export-experimental" -->
 
 Renders a canvas straight to a PDF file, via a real (headless) Chrome/Chromium rather than a hand-rolled layout engine — a system install is used if one can be found (`CHROME` env var, common binary names on `PATH`, well-known install locations); otherwise a pinned Chromium build is downloaded once and cached for next time. Builds on the same `meshfox_export` data `static` uses (see above), so it gets the same real, browser-computed layout instead of guessing at Markdown-body heights in Rust.
