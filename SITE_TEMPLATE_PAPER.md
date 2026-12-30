@@ -8,7 +8,7 @@ Build the complete site from the repository root:
 meshfox static README.md --template ./site-template-paper --out ./site-dist-paper --force --copy-files --recursive --sitemap --sitemap-git-dates
 ```
 
-The deployment build script also accepts `MESHFOX_SITE_TEMPLATE=./site-template-paper`. Its default remains the archive template.
+The deployment build script uses `site-template-paper` by default. Set `MESHFOX_SITE_TEMPLATE` to select a different template explicitly.
 
 Node anchors and links use the regular static export contract. Following a node anchor opens its folded ancestors. Authored board coordinates are intentionally rendered in document order for reading.
 
@@ -24,3 +24,15 @@ node --test scripts/site-highlight.test.mjs
 Internal links open in the current tab; external HTTP(S) links open in a new tab with `noopener noreferrer`. The canonical origin is also treated as internal during local previews.
 
 The paper entry and palette live in `site-template-paper-src/`, outside the exported asset directory. The shared language/DOM adapter lives in `web/scripts/site-highlight/` and takes themes as arguments; it has no template selection logic. The build uses the existing web package's dependencies and shares its meshfox/Starlark grammars. Only the bundled `highlight.js` and its license ship in `site-template-paper/`.
+
+On small screens section numbers stay beside wrapping titles, perforated margins are narrower, and code/table overflow stays within those blocks. Home/back-to-top links have a 44px touch target; safe-area insets are respected in landscape.
+
+Code blocks include a 44px icon button in a toolbar outside the scrollable source. Copy preserves the original code text, reports success/failure, and falls back to selection-based copying for local HTTP previews. Copy controls are hidden when printing.
+
+Collapsed sibling sections form a compact list on phones, with at least a 48px summary touch target. Open sections retain their reading spacing.
+
+## Contents navigation
+
+The floating Contents button is part of the template on pages with multiple sections. It opens a modeless desktop panel or a full-width modal bottom sheet on phones, preserving the hierarchy, current-section highlight, and heading focus behavior of `CanvasDocumentView`. Canvas pages use node sections; ordinary Markdown pages use their body headings, with stable unique anchors generated when missing.
+
+The panel, button, close control and return link use the matrix font. Choosing a section reveals folded parents and moves keyboard focus to its heading; Escape closes the panel and returns focus to the button. Contents scroll independently. A bottom clearance keeps the footer's back-to-top link accessible. Controls are hidden for printing.

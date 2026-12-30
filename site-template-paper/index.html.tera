@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ site.title }} — meshfox</title>
 {% set description = site.title ~ " — executable Markdown, connected ideas and runnable documentation." %}
 {% if page_kind == "document" %}{% set description = site.root.html_body | striptags | replace(from="\n", to=" ") | truncate(length=160) | trim %}{% endif %}
@@ -15,6 +15,7 @@
 <meta name="color-scheme" content="light dark">
 {% for icon in icons %}<link rel="{{ icon.rel }}" href="{{ icon.href }}"{% if icon.type %} type="{{ icon.type }}"{% endif %}{% if icon.sizes %} sizes="{{ icon.sizes }}"{% endif %}>{% endfor %}
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="contents.css">
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
@@ -28,6 +29,8 @@
 </article>
 <footer><span>BUILT WITH MESHFOX</span><a href="#content">Back to top ↑</a></footer>
 </main>
+<script src="copy.js" defer></script>
 <script src="paper.js" defer></script>
+<script src="contents.js" defer></script>
 </body>
 </html>

@@ -4,11 +4,13 @@
 directory of [Tera](https://keats.github.io/tera/) pages plus whatever assets
 those pages need. This file is the contract between meshfox and a template —
 what a template receives, what meshfox does to it, and what it must do in
-return. Two templates ship in this repo and follow it:
+return. Three templates ship in this repo and follow it:
 
 - [`site-template/`](./site-template) — the project-page layout.
-- [`site-template-archive/`](./site-template-archive) — the investigation
-  board used for this repo's own published site.
+- [`site-template-archive/`](./site-template-archive) — an investigation
+  board layout.
+- [`site-template-paper/`](./site-template-paper) — a continuous-paper reading
+  layout used for this repo's published site, with responsive contents navigation.
 
 **Template API version: 1.** `template.toml` must say so (see
 [`template.toml`](#templatetoml)); a template written for another version is

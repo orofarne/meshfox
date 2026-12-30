@@ -1,7 +1,7 @@
 {% macro node(n, number) %}
 {% if n.foldable %}
 <details class="section depth-{{ n.depth }}" id="node-{{ n.id }}"{% if not n.folded %} open{% endif %}>
-<summary><span class="section-number">{{ number }}</span><span>{{ n.title }}</span><span class="fold-mark" aria-hidden="true"></span></summary>
+<summary><span class="section-number">{{ number }}</span><span class="section-label">{{ n.title }}</span><span class="fold-mark" aria-hidden="true"></span></summary>
 {% else %}
 <section class="section depth-{{ n.depth }}" id="node-{{ n.id }}">
 <h2><span class="section-number">{{ number }}</span>{{ n.title }}</h2>
