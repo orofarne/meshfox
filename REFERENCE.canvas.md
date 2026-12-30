@@ -2,7 +2,20 @@
 # Reference
 <!-- meshfox:node id="reference" -->
 
-Part of the [meshfox documentation](./README.md). The canvas file format, its Markdown extensions, layout, variables, constraints, configuration and syntax highlighting.
+Look up the syntax of a canvas, the behavior of a block, or a setting on the machine that runs it. For a worked example, start with [Guides](./docs/guides.canvas.md).
+
+| Question | Where to look |
+| --- | --- |
+| Which command or flag do I need? | [Command line](./CLI.canvas.md) |
+| What makes a heading a node? | [File format](./SPEC.md) · File structure and Node types |
+| How do I format text, math, and images? | [Markdown extensions](./MARKDOWN.md) |
+| Which blocks run, and in what order? | [Block execution](./docs/reference/blocks.canvas.md) |
+| Where does a value come from? | Variables below · [Inputs and forms](./docs/guides/inputs.canvas.md) |
+| How do I check a rule or generate a table? | Constraints below · [Constraints Demo](./examples/constraints.canvas.md) |
+| Where do I set paths, interpreters, and session limits? | Configuration below |
+| How do I export a PDF or a static site? | [Export](./EXPORT.canvas.md) · [Template API](./TEMPLATES.md) |
+
+Run `meshfox spec` to read the file specification bundled with your installed version. Use `meshfox <command> --help` for that version’s command options.
 
 ## File format
 <!-- meshfox:node id="file-format" type="file" -->
@@ -13,6 +26,11 @@ Part of the [meshfox documentation](./README.md). The canvas file format, its Ma
 <!-- meshfox:node id="markdown-extensions-doc" type="file" -->
 
 [MARKDOWN.md](./MARKDOWN.md)
+
+## Block execution
+<!-- meshfox:node id="block-execution" type="file" -->
+
+[Block names, dependencies, execution flags, and output](./docs/reference/blocks.canvas.md)
 
 ## Auto-layout
 <!-- meshfox:node id="auto-layout" -->
@@ -28,7 +46,27 @@ Edit mode's toolbar also has an **⚙ options** button, next to Auto-layout: it 
 ## Variables
 <!-- meshfox:node id="variables" -->
 
-Document-scoped config values a canvas wants from whoever runs it — declared once as `<!-- meshfox:var ... -->` comments in the root node (the project's own [DEVELOPMENT.canvas.md](./DEVELOPMENT.canvas.md) declares exactly one, `INSTALL_PATH`, in its root node — invisible there since it's an HTML comment, same as every other bit of meshfox bookkeeping). Declaring one doesn't put it in any block's environment by itself, though — a block has to opt in with its own `env=` fence attribute to actually reference it (`env="$INSTALL_PATH"`, see "Install" in that file), and only blocks that do ever resolve or prompt for anything: running any *other* block in that file never asks about `INSTALL_PATH`, however many blocks elsewhere might use it. Asked for interactively the first time some block's `env=` actually needs it, then remembered in a local `.meshfox/<filename>.env` cache (`.gitignore`d, analogous to CMake's `CMakeCache.txt`) so it's not asked for again by any block referencing it afterward. `meshfox configure` walks every declared variable up front regardless of `env=` usage; `meshfox run --set NAME=value` supplies one non-interactively (e.g. for CI); the web UI shows a small form in place of a prompt, scoped to just the clicked block's own chain, only for whatever isn't already resolved. See SPEC.md's "Variables" for the full writeup, including `nullable` (may hold no value, written `@null`), `secret` (never cached, always re-asked) and the `int`/`bool`/`select`/`dir`/`file` types.
+Declare a shared variable in the root of the canvas. A declaration inside a child node has local scope. A block can request it through `env=`. Meshfox prepares the values needed by the selected chain, including dependencies and computed values. For example, [Variables Demo](./examples/vars.canvas.md) uses `env="$GREETING"` in the `greet` block.
+
+```sh norun
+meshfox examples/vars.canvas.md run --set GREETING=Hi plain-default greet
+```
+
+The block prints `Hi, world`. Use `meshfox configure` to review variables before running a chain.
+
+| Source or attribute | Meaning |
+| --- | --- |
+| `default=` | Fallback when no higher-priority value is available |
+| `from=` | Compute the value with another block |
+| `nullable` | Allow an absent value, written `@null` |
+| `session` | Reuse the answer within one invocation without saving it to the variable cache |
+| `secret` | Use the configured secret storage policy |
+| `[[env]]` | Share variable defaults through configuration |
+| `[process_env]` | Set the environment of spawned processes |
+
+**Storage.** The default `secret_store = "plaintext"` can save secret answers in `.meshfox/<filename>.env`. Set `secret_store = "keychain"` to use macOS Keychain or the Linux Secret Service. See **Secret store** in the [specification](./SPEC.md) for platform requirements and behavior when the store is unavailable.
+
+The specification also covers resolution order, type conversion, dynamic choices, and file access. See [Typed values](./examples/typed-vars.canvas.md) for the JSON representation of numbers, booleans, and lists.
 
 ## Constraints
 <!-- meshfox:node id="constraints" -->
@@ -69,7 +107,7 @@ A canvas in `child/` can then use `![sensor](../docs/sensor.webp)` or link to `.
 | `[interpreters.python_venv] python` | unset | Which Python builds the venv for `@python_venv` — a command name or path, e.g. `"python3.12"`; unset uses the `requires-python` of a `toml` block's pyproject, else the `python3` on `PATH`. A venv that no longer matches it is rebuilt. See "A canvas's own Python environment" in [HOWTO.canvas.md](./HOWTO.canvas.md) and SPEC.md's "Choosing the Python for `@python_venv`". |
 | `[tui] theme` | `darkfox` | Color theme of the terminal viewer — interface, SVG output and the editor's syntax colors. A built-in name or a file `<name>.toml` in `.meshfox/themes/tui/` (next to the canvas, or `~/.meshfox/themes/tui/`) — see "Terminal UI" in [INTERFACES.canvas.md](./INTERFACES.canvas.md). `MESHFOX_TUI_THEME=<name>` overrides it for one run (a blank value is ignored). An unknown or broken theme falls back to `darkfox` and says why in the status line. |
 | `[tui] output_height_pct` | `20` | Initial height of the terminal viewer's Output pane, in percent of the terminal (`1`–`90`; anything else is ignored). Dragging the pane's border still changes it for the session. |
-| `[tui] editor` | none | Command that `e` runs in the terminal viewer instead of the built-in source editor, e.g. `nvim +{line} {file}` — see "External editor" under "Terminal UI" in [INTERFACES.canvas.md](./INTERFACES.canvas.md). Unset keeps the built-in editor (`$EDITOR` is not consulted). |
+| `[tui] editor` | none | External editor command, for example `nvim +{line} {file}`. Press `e` to open the built-in source editor, then Ctrl+O to use the configured command. |
 | `[tui.open]` / `[web.open]` / `[open]` | none | Per-file-type commands for opening a `file` node (`o` in the terminal viewer, ↗ in the browser UI), e.g. `"xls,xlsx,*.ods" = "sc-im {file}"` — see "Opening files" under "Terminal UI" in [INTERFACES.canvas.md](./INTERFACES.canvas.md). Without a matching entry the file opens in the OS default application. |
 | `[session] max_output_bytes` | `262144` (256 KiB) | How much of *each* finished run's output the core keeps in `.meshfox/<canvas>.session.sqlite3`; past the limit the oldest lines of that run are dropped, keeping the tail. `0` stores no output at all (runs, freshness and variables are still kept). Read once when the core starts, so restart it to apply a change. |
 | `[tables] cache_max_bytes` | `4294967296` (4 GiB) | Most disk `display="table"` caches may take — the imported tables plus DuckDB's spill files, in `.meshfox/tables/` (or, for a read-only canvas, an owner-only per-process directory under the system temp dir). Past it the least recently used tables not being imported are evicted; a single table that alone doesn't fit is refused with an error naming this key. |

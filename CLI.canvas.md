@@ -2,9 +2,29 @@
 # CLI
 <!-- meshfox:node id="cli" -->
 
-Part of the [meshfox documentation](./README.md).
+Use `meshfox <command> --help` to check a command’s options. For a nested command, try `meshfox node show --help`. The help transcripts below are snapshots from earlier runs. Your installed version may differ.
 
-A few commands, run for real against the installed `meshfox` binary (see [DEVELOPMENT.canvas.md](./DEVELOPMENT.canvas.md) for building/installing it). The output below is cached from actually invoking it (see "Cached output" above) rather than typed by hand, so it can't quietly drift from what the CLI does — and it doubles as an end-to-end check of the runnable-block feature itself: this section's own blocks are ordinary `name=`/`cache` fences, executed the same way any project's would be.
+| Task | Commands |
+| --- | --- |
+| Open or create a canvas | `create`, `view`, `tui` |
+| Inspect and run blocks | `list`, `block`, `run`, `console`, `service` |
+| Supply inputs | `configure`, `form`, `secret` |
+| Inspect a run | `status`, `logs`, `stats`, `session` |
+| Edit a document or move a file | `node`, `mv`, `history`, `undo`, `redo` |
+| Check structure, rules, and generated views | `validate`, `check`, `render` |
+| Share a document | `pack`, `unpack`, `pdf`, `static` (experimental) |
+| Connect clients and manage workers | `serve`, `cores`, `mcp`, `lsp` |
+| Inspect environments and clean up | `env`, `prune` |
+| Look up syntax and configure tools | `spec`, `help`, `completions`, `theme-preview`, `check-updates` |
+
+**Select a canvas.** Place its path before the command. In the last example, `release test` is the path through the tree and `verify` is the block name.
+
+```sh norun
+meshfox docs/concepts.canvas.md list
+meshfox docs/concepts.canvas.md run --fresh release test verify
+```
+
+See [Block execution](./docs/reference/blocks.canvas.md) for dependency rules and [Interfaces](./docs/interfaces.canvas.md) for interactive clients.
 
 ## CLI help
 <!-- meshfox:node id="usage-help" -->
@@ -299,10 +319,11 @@ meshfox project.canvas.md service restart back server
 There is no `start`: that is `run`. None of these starts a core to run anything, so with none running only `list` has something to say.
 
 ## Packing a canvas
+<!-- meshfox:node id="packing-a-canvas" -->
 
-`meshfox pack` turns a canvas and everything it reads into one file you can mail, attach or archive, and `meshfox view` (or the [browser editor](#online-editor-in-the-browser)) opens it without unpacking by hand:
+`meshfox pack` turns a canvas and everything it reads into one file you can mail, attach or archive, and `meshfox view` (or the [browser editor](./docs/interfaces/online.canvas.md)) opens it without unpacking by hand:
 
-```sh
+```sh norun
 meshfox report.canvas.md pack                 # -> report.canvas.tar.xz
 meshfox report.canvas.md pack --list          # what would go in, nothing written
 meshfox report.canvas.md pack --shallow       # not the canvases it links to

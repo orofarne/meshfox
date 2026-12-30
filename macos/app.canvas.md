@@ -29,13 +29,13 @@ what reads this).
 your login shell's — `npm`/`cargo`/anything under `~/.cargo/bin` or
 Homebrew that only ever gets onto `$PATH` via `.zshrc`/`.zprofile` is
 invisible to it, even though it's on your normal interactive shell's
-`$PATH`. Fix this with `[env]` in the same `~/.meshfox/config.toml` (or a
+`$PATH`. Fix this with `[process_env]` in the same `~/.meshfox/config.toml` (or a
 project-local `.meshfox/config.toml`) rather than trying to make launchd
 itself source your shell config — see `crates/core/src/config.rs`'s
 `env_overrides` for the full rationale:
 
 ```toml
-[env]
+[process_env]
 PATH = "$PATH:/opt/homebrew/bin:/Users/<you>/.cargo/bin"
 ```
 
@@ -45,7 +45,7 @@ value in the process actually spawning the block — so `PATH` above
 outright. Applies to every spawned block/interpreter
 (`stream_exec::spawn_bash`/`spawn_process`/`spawn_interpreter`) regardless
 of what launched the worker, not just daemon-spawned ones — a block's own
-`env=` locals still win over a same-named `[env]` entry on conflict.
+`env=` locals still win over a same-named `[process_env]` entry on conflict.
 
 Bundle id `net.orofarne.meshfox`; the app is named plainly "Meshfox"
 everywhere a user sees it (Finder, `/Applications`, the tray icon's own
@@ -219,4 +219,3 @@ The distributed ZIP includes `Uninstall.command`. Run it in Terminal to remove `
 set -euo pipefail
 bash uninstall-app.sh
 ```
-

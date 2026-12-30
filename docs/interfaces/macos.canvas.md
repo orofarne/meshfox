@@ -21,7 +21,7 @@ Use **Open With** in Finder to open a `.canvas.md` file in Meshfox. Check the me
 ## Diagnose a missing command
 <!-- meshfox:node id="diagnose-a-missing-command" -->
 
-A process started by the menu-bar app inherits the macOS launch environment. It may lack paths added in your shell profile. If a block can find a tool in a terminal but fails through the app, check the `[env]` settings in the [app guide](../../macos/app.canvas.md). Restart the affected session after changing its environment.
+A process started by the menu-bar app inherits the macOS launch environment. It may lack paths added in your shell profile. If a block can find a tool in a terminal but fails through the app, check the `[process_env]` settings in the [app guide](../../macos/app.canvas.md). Restart the affected session after changing its environment.
 
 ## Remove the app
 <!-- meshfox:node id="remove-the-app" -->
