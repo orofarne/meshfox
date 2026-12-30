@@ -1,6 +1,6 @@
 # Continuous paper template
 
-A reading layout with perforated margins, dot matrix headings, IBM Plex Sans body text, native section disclosure controls, automatic light/dark colors, and print support. Fonts currently load from Google Fonts and jsDelivr, with system fallbacks when offline.
+A reading layout with perforated margins, dot matrix headings, IBM Plex Sans body text, native section disclosure controls, automatic light/dark colors, and print support. Fonts are bundled locally in `site-template-paper/fonts/`; the site makes no requests to Google Fonts or jsDelivr for typography. System fallbacks remain available.
 
 Build the complete site from the repository root:
 
@@ -36,3 +36,9 @@ Collapsed sibling sections form a compact list on phones, with at least a 48px s
 The floating Contents button is part of the template on pages with multiple sections. It opens a modeless desktop panel or a full-width modal bottom sheet on phones, preserving the hierarchy, current-section highlight, and heading focus behavior of `CanvasDocumentView`. Canvas pages use node sections; ordinary Markdown pages use their body headings, with stable unique anchors generated when missing.
 
 The panel, button, close control and return link use the matrix font. Choosing a section reveals folded parents and moves keyboard focus to its heading; Escape closes the panel and returns focus to the button. Contents scroll independently. A bottom clearance keeps the footer's back-to-top link accessible. Controls are hidden for printing.
+
+## Bundled fonts
+
+`fonts/` contains unmodified DotMatrix Code Regular (matrix headings/navigation) and the complete IBM Plex Sans Regular, Medium and SemiBold WOFF2 files (body text, weights 400/500/600). Both families are licensed under SIL OFL 1.1. Original copyright notices and license texts are preserved in `LICENSE-dotmatrix.txt` and `LICENSE-ibm-plex-sans.txt`; `SOURCES.txt` records download origins, retrieval date and SHA-256 checksums. No font package installation or external font request is needed for building or reading the site. Keep these notices with the fonts when updating or redistributing the template.
+
+Every exported page links to the root `fonts/fonts.css` via `root_href`, so nested pages reuse the same font URLs and browser cache.

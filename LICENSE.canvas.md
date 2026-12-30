@@ -244,3 +244,21 @@ else:
 
 [package.json](web/package.json)
 
+## Static-site fonts
+<!-- meshfox:node id="static-site-fonts" -->
+
+The continuous-paper site template (`site-template-paper/`) bundles unmodified upstream WOFF2 font files. These are static assets, not additional Rust or npm dependencies.
+
+| Font | Weights | License | Copyright |
+|---|---|---|---|
+| DotMatrix Code | Regular (400) | SIL OFL-1.1 | Copyright 2026 The DotMatrix Project Authors |
+| IBM Plex Sans | Regular (400), Medium (500), SemiBold (600) | SIL OFL-1.1 | Copyright © 2017 IBM Corp.; Reserved Font Name "Plex" |
+
+Original copyright and license texts are preserved byte-for-byte beside the font files:
+
+- [DotMatrix license](site-template-paper/fonts/LICENSE-dotmatrix.txt)
+- [IBM Plex Sans license](site-template-paper/fonts/LICENSE-ibm-plex-sans.txt)
+- [Original download sources, retrieval date and SHA-256 checksums](site-template-paper/fonts/SOURCES.txt)
+
+The font files remain under their original OFL-1.1 terms; the site's code and documents keep their own licenses. Each exported page references the site's root `fonts/fonts.css`, so font loading requires no Google Fonts or jsDelivr requests.
+

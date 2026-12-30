@@ -14,6 +14,7 @@
 {% if page_url %}<link rel="canonical" href="{{ page_url }}"><meta property="og:url" content="{{ page_url }}">{% endif %}
 <meta name="color-scheme" content="light dark">
 {% for icon in icons %}<link rel="{{ icon.rel }}" href="{{ icon.href }}"{% if icon.type %} type="{{ icon.type }}"{% endif %}{% if icon.sizes %} sizes="{{ icon.sizes }}"{% endif %}>{% endfor %}
+<link rel="stylesheet" href="{{ root_href }}fonts/fonts.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="contents.css">
 </head>

@@ -1,0 +1,32 @@
+Bundled font files (unmodified upstream WOFF2 files)
+Retrieved: 2026-12-30
+License: SIL Open Font License 1.1; see the accompanying original notices.
+
+DotMatrix Code Regular (CSS alias MfxDot, weight 400)
+Source: https://github.com/Gissio/font_DotMatrix/blob/main/fonts/webfonts/DotMatrixCode-Regular.woff2
+License source: https://github.com/Gissio/font_DotMatrix/blob/main/OFL.txt
+
+IBM Plex Sans (complete webfonts, weights 400 / 500 / 600)
+Source directory: https://github.com/IBM/plex/tree/master/packages/plex-sans/fonts/complete/woff2
+License source: https://github.com/IBM/plex/blob/master/packages/plex-sans/fonts/complete/woff2/license.txt
+
+The local binaries are fixed to the SHA-256 checksums below; visiting a page
+never checks the upstream branches or contacts an external font provider.
+
+DotMatrixCode-Regular.woff2
+  SHA-256: baf48f57a1a9ad87821379377d122a96a9811a31f433835096f8d8bf2b37695c
+
+IBMPlexSans-Medium.woff2
+  SHA-256: 0497fab52b9c10f9efbec00be509b16d449a1e277098f03af929ef1e7cbddb54
+
+IBMPlexSans-Regular.woff2
+  SHA-256: 78efbe80177406a1b80d5925e706e3366290bf0d5309d7b0bd2d7f0d607f3c4c
+
+IBMPlexSans-SemiBold.woff2
+  SHA-256: 0fe2655c3c88b0b4c578b0046333fde7fb60d18419b9d07b4a1e115ac893e7f6
+
+LICENSE-dotmatrix.txt
+  SHA-256: 45cdf8245d8386894b9a2c96b43ed4bddb81948d04335aae48f4f2f54d9c4b83
+
+LICENSE-ibm-plex-sans.txt
+  SHA-256: 91c25c350d3cac39da2736d74f7ba37ef648f5237a4e330a240615bc8d8c4360

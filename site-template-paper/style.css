@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap');
-@font-face{font-family:MfxDot;src:url('https://cdn.jsdelivr.net/gh/Gissio/font_DotMatrix@main/fonts/webfonts/DotMatrixCode-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
 :root{color-scheme:light dark;--paper:light-dark(#f5f3e8,#252a23);--ink:light-dark(#293b30,#e7eddc);--secondary:light-dark(#5b6b59,#b7c3ac);--line:light-dark(#c7cfba,#4a5842);--hole:light-dark(#e3e6df,#181d18);--stripe:light-dark(#e8eddf,#2e382b)}
 *{box-sizing:border-box}html{scroll-padding-top:20px;-webkit-text-size-adjust:100%;text-size-adjust:100%}body{margin:0;padding:32px 12px;background:var(--hole);color:var(--ink);font:18px/1.65 'IBM Plex Sans',system-ui,sans-serif;overflow-wrap:anywhere}
 .paper{position:relative;max-width:920px;margin:auto;background:var(--paper);border:1px solid var(--line);padding:0 52px;box-shadow:0 5px 0 color-mix(in srgb,var(--ink) 8%,transparent)}
