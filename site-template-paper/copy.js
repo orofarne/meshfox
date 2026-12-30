@@ -19,7 +19,8 @@
       document.body.append(area);
       area.select();
       let copied = false;
-      try { copied = document.execCommand('copy'); } catch { /* Unsupported browser. */ }
+      // Deprecated, but the only way to copy where navigator.clipboard is missing.
+      try { copied = document.execCommand('copy'); } catch { /* Unsupported browser. */ } // NOSONAR
       area.remove();
       if (active instanceof HTMLElement) active.focus({ preventScroll: true });
       if (selection) {

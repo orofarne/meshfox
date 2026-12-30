@@ -1,5 +1,41 @@
 // On-page contents for exported canvases and ordinary Markdown documents.
 (() => {
+  function sectionEntry(section) {
+    const heading = section.querySelector(':scope > summary, :scope > h2');
+    if (!heading) return null;
+    const label = heading.querySelector('.section-label');
+    const index = heading.querySelector('.section-number');
+    const plainHeading = heading.cloneNode(true);
+    plainHeading.querySelector('.section-number')?.remove();
+    return { id: section.id, label: (label?.textContent ?? plainHeading.textContent).trim(), index: index?.textContent ?? '', depth: Number(/depth-(\d+)/.exec(section.className)?.[1] ?? 1), element: section, heading };
+  }
+
+  // Gives the heading an id to link to, unless it has one.
+  function ensureId(heading) {
+    if (heading.id) return;
+    const slug = heading.textContent.trim().toLowerCase().normalize('NFKC')
+      .replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-|-$/g, '') || 'section';
+    const base = 'heading-' + slug;
+    let id = base;
+    let suffix = 2;
+    while (document.getElementById(id)) {
+      id = base + '-' + suffix;
+      suffix += 1;
+    }
+    heading.id = id;
+  }
+
+  function headingEntries(article) {
+    const counts = [0, 0, 0, 0, 0];
+    return Array.from(article.querySelectorAll('.node-body h2, .node-body h3, .node-body h4, .node-body h5, .node-body h6'), heading => {
+      const depth = Number(heading.tagName.slice(1)) - 1;
+      counts[depth - 1] += 1;
+      counts.fill(0, depth);
+      ensureId(heading);
+      return { id: heading.id, label: heading.textContent.trim(), index: counts.slice(0, depth).map(n => n || 1).join('.'), depth, element: heading, heading };
+    });
+  }
+
   const article = document.querySelector('.paper > article');
   if (!article) return;
   const title = article.querySelector('h1');
@@ -21,33 +57,9 @@
   const list = panel.querySelector('ol');
   // Root and all node sections, in authored document order, like web UI.
   const entries = [{ id: article.id, label: 'Overview', index: '00', depth: 0, element: article, heading: title }];
-  for (const section of sections) {
-    const heading = section.querySelector(':scope > summary, :scope > h2');
-    if (!heading) continue;
-    const label = heading.querySelector('.section-label');
-    const index = heading.querySelector('.section-number');
-    const plainHeading = heading.cloneNode(true);
-    plainHeading.querySelector('.section-number')?.remove();
-    entries.push({ id: section.id, label: (label?.textContent ?? plainHeading.textContent).trim(), index: index?.textContent ?? '', depth: Number(/depth-(\d+)/.exec(section.className)?.[1] ?? 1), element: section, heading });
-  }
+  entries.push(...sections.map(sectionEntry).filter(Boolean));
   // A plain .md page is one root node: use its body headings as contents.
-  if (!sections.length) {
-    const counts = [0, 0, 0, 0, 0];
-    for (const heading of article.querySelectorAll('.node-body h2, .node-body h3, .node-body h4, .node-body h5, .node-body h6')) {
-      const depth = Number(heading.tagName.slice(1)) - 1;
-      counts[depth - 1] += 1;
-      counts.fill(0, depth);
-      if (!heading.id) {
-        const slug = heading.textContent.trim().toLowerCase().normalize('NFKC')
-          .replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-|-$/g, '') || 'section';
-        const base = 'heading-' + slug;
-        let id = base;
-        for (let suffix = 2; document.getElementById(id); suffix += 1) id = base + '-' + suffix;
-        heading.id = id;
-      }
-      entries.push({ id: heading.id, label: heading.textContent.trim(), index: counts.slice(0, depth).map(n => n || 1).join('.'), depth, element: heading, heading });
-    }
-  }
+  if (!sections.length) entries.push(...headingEntries(article));
   // A page with no subdivisions has nothing to navigate between.
   if (entries.length < 2) return;
   document.body.classList.add('has-contents');
@@ -116,15 +128,18 @@
   });
   mobile.addEventListener('change', () => closePanel());
   addEventListener('beforeprint', () => closePanel(false));
+  // Inside a collapsed section, so not on screen.
+  function isCollapsed(element) {
+    for (let parent = element.parentElement; parent && parent !== article; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement && !parent.open) return true;
+    }
+    return false;
+  }
   let activeId = '';
   function update() {
     let active = entries[0];
     for (const entry of entries.slice(1)) {
-      let hidden = false;
-      for (let parent = entry.element.parentElement; parent && parent !== article; parent = parent.parentElement) {
-        if (parent instanceof HTMLDetailsElement && !parent.open) { hidden = true; break; }
-      }
-      if (!hidden && entry.heading.getBoundingClientRect().top <= 80) active = entry;
+      if (!isCollapsed(entry.element) && entry.heading.getBoundingClientRect().top <= 80) active = entry;
     }
     if (active.id === activeId) return;
     activeId = active.id;
