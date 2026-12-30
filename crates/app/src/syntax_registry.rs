@@ -152,8 +152,12 @@ pub fn build_syntax_set(canvas_root: &Path) -> SyntaxSet {
         .expect("meshfox's own bundled Elixir grammar must parse");
     builder.add(elixir_def);
     for (label, src) in BUNDLED_POOL_ADDITIONS {
-        let def = syntect_tmlanguage::load(src)
+        let mut def = syntect_tmlanguage::load(src)
             .unwrap_or_else(|e| panic!("meshfox's own bundled {label} grammar must parse: {e}"));
+        // The grammar lists no `nu`, the usual fence tag and file extension.
+        if *label == "nushell" {
+            def.file_extensions.push("nu".into());
+        }
         builder.add(def);
     }
     let local_dir = local_syntax_dir(canvas_root);
@@ -508,6 +512,12 @@ mod tests {
     /// (`grammars/tui/`) before they'd load at all — real tokenization, not
     /// just "is present", the same way `build_syntax_set_always_includes_
     /// the_bundled_starlark_grammar` checks Starlark's own patched rule.
+    #[test]
+    fn a_nu_fence_is_highlighted_as_nushell() {
+        let ss = build_syntax_set(&scratch_dir());
+        assert_eq!(ss.find_syntax_by_token("nu").unwrap().name, "nushell");
+    }
+
     #[test]
     fn the_g_anchor_patched_grammars_still_highlight_real_code() {
         let root = scratch_dir(); // never created on disk — no user grammars involved

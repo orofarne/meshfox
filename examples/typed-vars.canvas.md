@@ -67,19 +67,19 @@ if (env.VERBOSE) console.log(`${env.JS_TOTAL} files in all`);
 ## Nushell
 <!-- meshfox:node id="nushell" parent="root" -->
 
-Needs `nu`. The fence's language has to be spelled with `interpreter="nu"`.
+Needs `nu`.
 
 <!-- meshfox:var name="NU_FILES" type="list" from="nushell/scan" -->
 <!-- meshfox:var name="NU_TOTAL" type="int" from="nushell/scan" -->
 
-```nu name="scan" interpreter="nu"
+```nu name="scan"
 let files = ["notes.txt" "my report, final.txt" "data.csv"]
 {NU_FILES: $files, NU_TOTAL: ($files | length)}
 | to json
 | save --force $env.MESHFOX_VARS_OUT_JSON
 ```
 
-```nu name="report" interpreter="nu" env="LIMIT,VERBOSE,NU_FILES,NU_TOTAL" default
+```nu name="report" env="LIMIT,VERBOSE,NU_FILES,NU_TOTAL" default
 let vars = $env.MESHFOX_ENV_JSON | from json
 
 for name in ($vars.NU_FILES | first $vars.LIMIT) { print $name }

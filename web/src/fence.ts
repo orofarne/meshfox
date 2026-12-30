@@ -432,7 +432,14 @@ function fenceIndentOk(line: string): boolean {
  * that just errors when clicked, since the server's own
  * `candidate_fences` never considered it a candidate to begin with. */
 function isSupportedLang(lang: string): boolean {
-  return lang === "bash" || lang === "sh" || lang === "meshfox" || lang === BUTTON_LANG || lang === FORM_LANG;
+  return lang === "bash" || lang === "sh" || lang === "meshfox" || lang === BUTTON_LANG || lang === FORM_LANG
+    || defaultInterpreter(lang) !== undefined;
+}
+
+/** Mirrors `core::block_refs::default_interpreter`: what runs a fence of this
+ * language when it names no `interpreter=`. */
+function defaultInterpreter(lang: string): string | undefined {
+  return lang === "nu" || lang === "nushell" ? "nu" : undefined;
 }
 
 /** Mirrors `core::exec::BUTTON_LANG` — the fence "language" for a `button`
@@ -673,7 +680,8 @@ export function parseBody(
     const outputMarkdown = attrs.output === "markdown" || outputImage;
     const outputAttrs = attrs["output-attrs"];
     // `Node.extended` (resolved server side) supplies what `extends=` inherits.
-    const interpreter = attrs.interpreter ?? (name !== undefined ? extended?.[name]?.interpreter : undefined);
+    const interpreter = attrs.interpreter ?? defaultInterpreter(lang)
+      ?? (name !== undefined ? extended?.[name]?.interpreter : undefined);
     const envRefs = attrs.env !== undefined ? parseEnvList(attrs.env) : [];
     const refs = (raw: string | undefined) => (raw ?? "").split(",").map(s => s.trim()).filter(Boolean);
     const declaredDeps = refs(attrs.deps);

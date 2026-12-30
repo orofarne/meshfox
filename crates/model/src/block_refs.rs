@@ -44,6 +44,13 @@ pub const FORM_LANG: &str = "form";
 /// block in a node that has no real meshfox structure of its own.
 pub fn is_supported_lang(lang: &str) -> bool {
     matches!(lang, "bash" | "sh" | "meshfox" | BUTTON_LANG | FORM_LANG)
+        || default_interpreter(lang).is_some()
+}
+
+/// What runs a fence of this language when it names no `interpreter=`.
+/// `None` for `bash`/`sh`, which run as `bash -c`.
+pub fn default_interpreter(lang: &str) -> Option<&'static str> {
+    matches!(lang, "nu" | "nushell").then_some("nu")
 }
 
 /// True if `word` is a bare `$NAME` token in its entirety — a whole shell

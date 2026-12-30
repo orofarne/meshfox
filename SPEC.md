@@ -688,6 +688,11 @@ Lives inside a node's Markdown text, as fence-info-string attributes:
   of beneath the button. The popover retains producer links and closes on
   pointer/focus departure or Escape; TUI button contracts remain inline.
 
+- ```` ```nu ```` (or ```` ```nushell ````) fences are runnable like `bash`
+  ones, with no attribute needed: they run under [nushell](https://www.nushell.sh),
+  which has to be on `PATH`, as if they said `interpreter="nu"`. Name an
+  `interpreter=` to change how (`nu -n`), and mark `norun` an example that is
+  only to be read.
 - `interpreter="..."` — a shebang-style command, e.g. `interpreter="python3
   -u"`, to run this fence's code under instead of the implicit `bash`/`sh`
   executor: the fence's own body is written to a fresh temp file and run
@@ -4048,7 +4053,8 @@ leading token instead of a `key=value` pair (`crates/core/src/fence.rs`):
     constraint-attr ::= 'constraint' | 'name'
     starlark-render-attr ::= 'render' | 'name' | 'output'
 
-A runnable fence additionally requires `lang` to be `bash` or `sh`, *or* its
+A runnable fence additionally requires `lang` to be `bash`, `sh`, `nu` or
+`nushell`, *or* its
 own `interpreter=` attribute set (or an `extends=` to take one from) (see "Runnable code fences") — `button`
 and `form` (see their own sections above) are runnable-addressable the
 same way without either, having no real code of their own to require a

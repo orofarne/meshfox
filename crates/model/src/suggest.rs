@@ -128,8 +128,10 @@ pub fn document_attr_context(text: &str, row: usize) -> Option<AttrKind> {
                 let info = trimmed[len..].trim();
                 let language = info.split_whitespace().next().unwrap_or("");
                 let attrs = crate::attrs::parse_attrs(info);
-                if matches!(language, "bash" | "sh" | "button" | "starlark")
-                    || attrs.contains_key("interpreter")
+                if matches!(
+                    language,
+                    "bash" | "sh" | "nu" | "nushell" | "button" | "starlark"
+                ) || attrs.contains_key("interpreter")
                 {
                     Some(AttrKind::Fence)
                 } else {

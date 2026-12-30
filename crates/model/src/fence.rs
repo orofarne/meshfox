@@ -862,7 +862,10 @@ fn block_from_attrs(
         .map(|v| parse_deps_list(v))
         .unwrap_or_default();
     let env = parse_env(&attrs);
-    let interpreter = attrs.get("interpreter").cloned();
+    let interpreter = attrs
+        .get("interpreter")
+        .cloned()
+        .or_else(|| crate::block_refs::default_interpreter(&lang).map(str::to_string));
     CodeBlock {
         arguments: Default::default(),
         argument_types: Default::default(),
@@ -1337,6 +1340,19 @@ pub fn parse_info_string(info: &str) -> (String, HashMap<String, String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nushell_fences_run_under_nu_without_saying_so() {
+        let md = "```nu name=\"a\"\n1\n```\n```nushell name=\"b\"\n2\n```\n```nu name=\"c\" interpreter=\"nu -n\"\n3\n```\n";
+        let found: Vec<_> = scan_runnable_blocks("n", md)
+            .into_iter()
+            .map(|b| b.interpreter)
+            .collect();
+        assert_eq!(
+            found,
+            [Some("nu".into()), Some("nu".into()), Some("nu -n".into())]
+        );
+    }
 
     #[test]
     fn confirm_flag_parses_and_does_not_change_freshness() {
