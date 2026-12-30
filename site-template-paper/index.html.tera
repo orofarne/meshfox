@@ -1,0 +1,33 @@
+{% import "_macros.html.tera" as macros %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ site.title }} — meshfox</title>
+{% set description = site.title ~ " — executable Markdown, connected ideas and runnable documentation." %}
+{% if page_kind == "document" %}{% set description = site.root.html_body | striptags | replace(from="\n", to=" ") | truncate(length=160) | trim %}{% endif %}
+<meta name="description" content="{{ description }}">
+<meta property="og:title" content="{{ site.title }}">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:type" content="website">
+{% if page_url %}<link rel="canonical" href="{{ page_url }}"><meta property="og:url" content="{{ page_url }}">{% endif %}
+<meta name="color-scheme" content="light dark">
+{% for icon in icons %}<link rel="{{ icon.rel }}" href="{{ icon.href }}"{% if icon.type %} type="{{ icon.type }}"{% endif %}{% if icon.sizes %} sizes="{{ icon.sizes }}"{% endif %}>{% endfor %}
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main class="paper" id="content">
+<header class="masthead"><a href="{{ root_href }}">MESHFOX / DOCUMENTATION</a><span>{{ meshfox_version }}</span></header>
+<article id="node-{{ site.root.id }}">
+<h1>{{ site.title }}</h1>
+{% if root_href != "./" %}<nav class="back" aria-label="Home"><a href="{{ root_href }}">← All documentation</a></nav>{% endif %}
+<div class="node-body">{{ site.root.html_body | safe }}</div>
+{% for child in site.root.children %}{{ macros::node(n=child, number=loop.index | as_str) }}{% endfor %}
+</article>
+<footer><span>BUILT WITH MESHFOX</span><a href="#content">Back to top ↑</a></footer>
+</main>
+<script src="paper.js" defer></script>
+</body>
+</html>

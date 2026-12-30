@@ -1105,8 +1105,8 @@ pub struct NodePreviews {
 /// stripped first (see `meshfox_core::fence::strip_fence_attrs`) so a runnable
 /// block's `name=`/`cache`/`deps=` don't leak into the rendered
 /// `class="language-..."`, and every image/link URL rewritten per `ctx`
-/// (see `resolve_image_url`/`resolve_link_url`). Every link additionally
-/// gets `target="_blank"` (see `add_target_blank`).
+/// (see `resolve_image_url`/`resolve_link_url`). External web links additionally
+/// get `target="_blank"` (see `add_target_blank`).
 ///
 /// Also handles two of meshfox's own narrow Markdown extensions (see
 /// SPEC.md's "Formal grammar" / TODO.canvas.md's `image-attrs` and
@@ -1457,13 +1457,10 @@ fn splice_img_attrs(img_html: &str, attrs: &meshfox_core::image_attrs::ImageAttr
     }
 }
 
-/// Adds `target="_blank" rel="noopener noreferrer"` to every rendered
-/// `<a href="...">` — a static page has no in-app navigation to protect,
-/// so clicking a link (to GitHub, an external doc, ...) shouldn't lose the
-/// page the reader was on. In-page anchors (`href="#..."` — a footnote
-/// reference/back-reference, or a plain user-written `[jump](#heading)`
-/// link) are left alone: those navigate *within* this same page, where a
-/// new tab would be wrong, not right.
+/// Opens absolute web links in a new tab, leaving relative site navigation,
+/// fragments, and non-web schemes (such as mailto:) to the current context.
+/// A template that knows the site's canonical origin can additionally keep
+/// absolute same-site links in the current tab.
 ///
 /// A plain string scan rather than an `Event`-level rewrite: pulldown-
 /// cmark's own HTML writer (`html::push_html`) has no way to attach extra
@@ -1481,10 +1478,18 @@ fn add_target_blank(html: &str) -> String {
     while let Some(idx) = rest.find(MARKER) {
         out.push_str(&rest[..idx]);
         rest = &rest[idx + MARKER.len()..];
-        if rest.starts_with('#') {
-            out.push_str(MARKER);
-        } else {
+        let href = rest.split('"').next().unwrap_or(rest);
+        if href.starts_with("//")
+            || href
+                .get(..7)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+            || href
+                .get(..8)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+        {
             out.push_str("<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"");
+        } else {
+            out.push_str(MARKER);
         }
     }
     out.push_str(rest);
@@ -2459,6 +2464,38 @@ mod tests {
         assert!(
             body.contains("<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/example/meshfox\">"),
             "{body}"
+        );
+    }
+
+    #[test]
+    fn site_links_stay_in_the_current_tab_while_external_web_links_open_new_tabs() {
+        let html = concat!(
+            "<a href=\"guide/index.html#example\">guide</a>",
+            "<a href=\"../index.html\">parent</a>",
+            "<a href=\"/docs/\">root</a>",
+            "<a href=\"?page=2\">query</a>",
+            "<a href=\"#section\">anchor</a>",
+            "<a href=\"mailto:hello@example.com\">email</a>",
+            "<a href=\"https://example.com\">external</a>",
+            "<a href=\"//example.com/docs\">protocol relative</a>",
+            "<a href=\"HTTPS://example.com\">uppercase scheme</a>",
+        );
+        let out = add_target_blank(html);
+        for href in [
+            "guide/index.html#example",
+            "../index.html",
+            "/docs/",
+            "?page=2",
+            "#section",
+            "mailto:hello@example.com",
+        ] {
+            assert!(out.contains(&format!("<a href=\"{href}\"")), "{out}");
+        }
+        assert_eq!(out.matches("target=\"_blank\"").count(), 3, "{out}");
+        assert_eq!(
+            out.matches("rel=\"noopener noreferrer\"").count(),
+            3,
+            "{out}"
         );
     }
 

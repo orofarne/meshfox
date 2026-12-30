@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["scripts/site-highlight/**/*.ts", "../site-template-paper-src/**/*.ts"]
+}
