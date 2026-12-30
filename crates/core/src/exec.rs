@@ -168,6 +168,30 @@ pub fn script_extension(lang: Option<&str>) -> &'static str {
         Some("sql") => "sql",
         Some("go" | "golang") => "go",
         Some("bash" | "sh" | "shell" | "zsh") => "sh",
+        Some("fish") => "fish",
+        Some("nu" | "nushell") => "nu",
+        Some("powershell" | "pwsh" | "ps1") => "ps1",
+        Some("awk") => "awk",
+        Some("tcl") => "tcl",
+        Some("elixir" | "ex" | "exs") => "exs",
+        Some("erlang" | "erl") => "erl",
+        Some("julia" | "jl") => "jl",
+        Some("r") => "R",
+        Some("swift") => "swift",
+        Some("rust" | "rs") => "rs",
+        Some("zig") => "zig",
+        Some("nim") => "nim",
+        Some("crystal" | "cr") => "cr",
+        Some("dart") => "dart",
+        Some("haskell" | "hs") => "hs",
+        Some("ocaml" | "ml") => "ml",
+        Some("fsharp" | "fsx") => "fsx",
+        Some("kotlin" | "kt" | "kts") => "kts",
+        Some("groovy") => "groovy",
+        Some("clojure" | "clj") => "clj",
+        Some("scheme" | "scm") => "scm",
+        Some("racket" | "rkt") => "rkt",
+        Some("raku") => "raku",
         _ => "tmp",
     }
 }
@@ -439,6 +463,10 @@ mod tests {
         assert_eq!(script_extension(Some("JavaScript")), "js");
         assert_eq!(script_extension(Some("ts")), "ts");
         assert_eq!(script_extension(Some("sql")), "sql");
+        assert_eq!(script_extension(Some("nushell")), "nu");
+        assert_eq!(script_extension(Some("pwsh")), "ps1");
+        assert_eq!(script_extension(Some("elixir")), "exs");
+        assert_eq!(script_extension(Some("R")), "R");
         // No entry, or no language at all: the old extension.
         assert_eq!(script_extension(Some("text")), "tmp");
         assert_eq!(script_extension(Some("toml")), "tmp");

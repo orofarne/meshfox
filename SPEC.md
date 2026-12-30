@@ -722,7 +722,10 @@ Lives inside a node's Markdown text, as fence-info-string attributes:
 
   The temp file's extension follows the fence language (`python` → `.py`,
   `javascript` → `.js`, `typescript` → `.ts`, `ruby` → `.rb`, `perl` →
-  `.pl`, `php`, `lua`, `sql`, `go`, `bash`/`sh` → `.sh`), because runtimes
+  `.pl`, `php`, `lua`, `sql`, `go`, `bash`/`sh`/`zsh` → `.sh`, `fish`,
+  `nu`/`nushell` → `.nu`, `powershell`/`pwsh` → `.ps1`, `elixir` → `.exs`,
+  `julia` → `.jl`, `r` → `.R`, `swift`, `rust` → `.rs`, `haskell` → `.hs`, and
+  other common languages their usual one), because runtimes
   pick a mode from it — Node reads a `.tmp` file as CommonJS only, so an ESM
   `import` needs `.js`. A language with no entry, and the `text`/`toml`
   bodies of `@name` builtins, keep `.tmp`.
