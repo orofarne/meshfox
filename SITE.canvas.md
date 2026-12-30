@@ -1,0 +1,95 @@
+<!-- meshfox:canvas -->
+# Meshfox
+<!-- meshfox:node id="root" -->
+
+**Documents that do things.**
+
+Write instructions in Markdown, run the commands beside them, and save the results in the same file. Meshfox calls this file a **canvas**. You can explore it visually, run it from a terminal, and review changes in Git.
+
+[Get started](./docs/get-started.canvas.md) · [Online editor](https://meshfox-editor.orofarne.net/) · [GitHub](https://github.com/orofarne/meshfox)
+
+The online editor lets you read and edit files in your browser. Install Meshfox locally to run commands. Meshfox is in beta.
+
+## Run one step and its dependencies
+<!-- meshfox:node id="run-one-step-and-its-dependencies" -->
+
+Suppose your tests need a build. In the [first tutorial](./docs/get-started.canvas.md), two Bash commands print messages so you can see the order without setting up a project.
+
+````markdown
+```bash name="build" cache
+echo "building..."
+```
+
+```bash name="test" cache deps="build"
+echo "testing..."
+```
+````
+
+Ask Meshfox to run `test`. In a fresh session, `deps="build"` makes the build run first.
+
+```text
+building...
+testing...
+```
+
+With `cache`, you can keep each result under its command. Open the file in a Markdown viewer to read the last saved output.
+
+## Get started
+<!-- meshfox:node id="get-started" type="file" -->
+
+[Run your first canvas and save the output](./docs/get-started.canvas.md)
+
+## What can you do with a canvas?
+<!-- meshfox:node id="what-can-you-do-with-a-canvas" -->
+
+Start with a task you already have. Each example is a Markdown file you can inspect before running it.
+
+### Write a runbook
+<!-- meshfox:node id="write-a-runbook" type="file" -->
+
+[Follow a build, test, and deployment sequence across sections](./examples/hello.canvas.md)
+
+### Keep project decisions available to an AI agent
+<!-- meshfox:node id="keep-project-decisions-available-to-an-ai-agent" type="file" -->
+
+[Organize notes and check that decisions include a reason](./examples/second-brain.canvas.md)
+
+### Explore a dataset
+<!-- meshfox:node id="explore-a-dataset" type="file" -->
+
+[Preview a pandas DataFrame alongside the Python code that produced it](./examples/pandas-dataframe.canvas.md)
+
+### Use cases
+<!-- meshfox:node id="use-cases" type="file" -->
+
+[Walk through all three examples with commands and expected results](./docs/use-cases.canvas.md)
+
+## Documentation
+<!-- meshfox:node id="documentation" -->
+
+Use the local web interface to explore a canvas, the terminal to run a named step, or the Model Context Protocol (MCP) to give an agent access to the document.
+
+### Guides
+<!-- meshfox:node id="guides" type="file" -->
+
+[Work with files, forms, and dependencies](./HOWTO.canvas.md)
+
+### Interfaces
+<!-- meshfox:node id="interfaces" type="file" -->
+
+[Choose a way to open and edit a canvas](./INTERFACES.canvas.md)
+
+### Command line
+<!-- meshfox:node id="command-line" type="file" -->
+
+[Look up commands and options](./CLI.canvas.md)
+
+### Reference
+<!-- meshfox:node id="reference" type="file" -->
+
+[Check the file format, variables, and validation rules](./REFERENCE.canvas.md)
+
+### Publishing
+<!-- meshfox:node id="publishing" type="file" -->
+
+[Export a PDF or try experimental static HTML export](./EXPORT.canvas.md)
