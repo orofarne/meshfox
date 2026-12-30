@@ -4,7 +4,11 @@
 
 **Documents that do things.**
 
-Write instructions in Markdown, run the commands beside them, and save the results in the same file. Meshfox calls this file a **canvas**. You can explore it visually, run it from a terminal, and review changes in Git.
+Write instructions in Markdown, run commands alongside them, and save the results in the same file. Meshfox calls this file a **canvas**.
+
+**You choose how the document reads, how it looks, and what runs first.**
+
+Read it as a page, let Meshfox arrange it as a tree, or lay out cards by hand as a flowchart or Kanban board. You can put **Test** above **Build** to show the test results first and still have the build run before the tests.
 
 [Get started](./docs/get-started.canvas.md) · [Online editor](https://meshfox-editor.orofarne.net/) · [GitHub](https://github.com/orofarne/meshfox)
 
@@ -68,6 +72,11 @@ Start with a task you already have. Each example is a Markdown file you can insp
 <!-- meshfox:node id="documentation" -->
 
 Use the local web interface to explore a canvas, the terminal to run a named step, or the Model Context Protocol (MCP) to give an agent access to the document.
+
+### Concepts
+<!-- meshfox:node id="concepts" type="file" -->
+
+[See how the document tree, arrows, and dependencies work together](./docs/concepts.canvas.md)
 
 ### Guides
 <!-- meshfox:node id="guides" type="file" -->
