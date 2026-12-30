@@ -1042,3 +1042,74 @@ fn static_autoescape_preserves_slashes_but_escapes_html_delimiters() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn pretty_urls_changes_links_between_pages_but_not_the_files_written() {
+    let template_dir = unique_dir("template-pretty-urls");
+    write_file(
+        &template_dir.join("index.html.tera"),
+        "{{ site.root.html_body | safe }}{% for n in site.root.children %}{% if n.target %}target={{ n.target | safe }}{% endif %}{% endfor %}|{{ page_url }}",
+    );
+    write_file(
+        &template_dir.join("template.toml"),
+        "api_version = 1\nbase_url = \"https://example.com\"\n",
+    );
+
+    let dir = unique_dir("canvas-pretty-urls");
+    let canvas_path = dir.join("doc.canvas.md");
+    write_file(
+        &canvas_path,
+        concat!(
+            "<!-- meshfox:canvas -->\n",
+            "# Root\n<!-- meshfox:node id=\"root\" -->\n\n",
+            "[sec](guide.canvas.md?v=1#sec)\n\n",
+            "## Spec\n<!-- meshfox:node id=\"spec\" type=\"file\" -->\n\n[spec](SPEC.md)\n",
+        ),
+    );
+    write_file(
+        &dir.join("guide.canvas.md"),
+        concat!(
+            "<!-- meshfox:canvas -->\n",
+            "# Guide\n<!-- meshfox:node id=\"root\" -->\n\n",
+            "[back](doc.canvas.md) [here](guide.canvas.md#sec)\n",
+        ),
+    );
+    write_file(&dir.join("SPEC.md"), "# Spec\n\n[up](doc.canvas.md)\n");
+
+    for pretty in [false, true] {
+        let out_dir = unique_dir("out-pretty-urls");
+        let mut cmd = meshfox();
+        cmd.arg("static")
+            .arg(&canvas_path)
+            .arg("--template")
+            .arg(&template_dir)
+            .arg("--out")
+            .arg(&out_dir)
+            .args(["--copy-files", "--recursive", "--sitemap"]);
+        if pretty {
+            cmd.arg("--pretty-urls");
+        }
+        assert!(cmd.status().expect("failed to run meshfox").success());
+
+        let index = if pretty { "" } else { "index.html" };
+        let read = |rel: &str| std::fs::read_to_string(out_dir.join(rel)).unwrap();
+        let root = read("index.html");
+        let guide = read("guide/index.html");
+        let spec = read("SPEC/index.html");
+        for (page, want) in [
+            (&root, format!("href=\"guide/{index}?v=1#node-sec\"")),
+            (&root, format!("target=SPEC/{index}")),
+            (&guide, format!("href=\"../{index}\"")),
+            (&guide, format!("href=\"./{index}#node-sec\"")),
+            (&spec, format!("href=\"../{index}\"")),
+        ] {
+            assert!(page.contains(&want), "{want} missing from {page}");
+        }
+        assert!(guide.contains("|https://example.com/guide/"), "{guide}");
+        assert!(read("sitemap.xml").contains("<loc>https://example.com/guide/</loc>"));
+        let _ = std::fs::remove_dir_all(&out_dir);
+    }
+
+    let _ = std::fs::remove_dir_all(&template_dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}

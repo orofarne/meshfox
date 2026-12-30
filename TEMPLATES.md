@@ -73,6 +73,13 @@ With `--recursive`, each nested canvas is rendered with the same template into
 its own subdirectory, and `site` is *that* canvas's data. Use `page_url` for
 absolute metadata URLs and relative links for local assets.
 
+Links between those pages name the file (`guide/index.html`,
+`guide/index.html#node-cli`), so the site also works opened from disk. With
+`--pretty-urls` they name the directory (`guide/`, `guide/#node-cli`), the form
+`page_url` and the sitemap always use; this needs a web server that serves
+`index.html` for a directory. The files written are the same either way, and
+`root_href` already names a directory.
+
 ### Document pages
 
 With `--copy-files --recursive`, a `file` node whose target is a plain `.md`

@@ -891,6 +891,13 @@ enum Command {
         /// either.
         #[arg(long)]
         sitemap_git_dates: bool,
+        /// Link to other pages of the site by directory (`guide/`,
+        /// `guide/#node-x`) instead of `guide/index.html`, matching the
+        /// URLs `--sitemap` and `page_url` already use. The files written
+        /// are the same. Needs a web server that serves `index.html` for a
+        /// directory: leave it off for a site opened from disk (`file://`).
+        #[arg(long)]
+        pretty_urls: bool,
     },
     /// Experimental: export a canvas as a PDF, via a real (headless)
     /// Chrome/Chromium — a system install is used if one can be found
@@ -2038,6 +2045,7 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
             recursive,
             sitemap,
             sitemap_git_dates,
+            pretty_urls,
         } => {
             let canvas_path = canvas.resolve().unwrap_or_else(find_canvas);
             static_cmd(
@@ -2049,6 +2057,7 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
                 recursive,
                 sitemap,
                 sitemap_git_dates,
+                pretty_urls,
             )
         }
         Command::Pack {
@@ -6793,14 +6802,7 @@ struct SitemapEntry {
 /// form to the directory one, and a search engine treats a sitemap `<loc>`
 /// that redirects as a non-canonical URL and defers it.
 fn sitemap_page_path(out_rel: &str) -> &str {
-    let rel = out_rel.trim_start_matches('/');
-    if rel == "index.html" {
-        ""
-    } else {
-        rel.strip_suffix("/index.html")
-            .map(|dir| &rel[..dir.len() + 1])
-            .unwrap_or(rel)
-    }
+    meshfox_export::pretty_page_path(out_rel.trim_start_matches('/'))
 }
 
 /// Join a literal output path to the site URL. Encode path bytes, preserving
@@ -7016,6 +7018,7 @@ fn static_cmd(
     recursive: bool,
     sitemap: bool,
     sitemap_git_dates: bool,
+    pretty_urls: bool,
 ) {
     if recursive && !copy_files {
         eprintln!("meshfox static: --recursive requires --copy-files");
@@ -7101,6 +7104,7 @@ fn static_cmd(
         &config,
         copy_files,
         recursive,
+        pretty_urls,
         &mut visited,
         &mut sitemap_entries,
     ));
@@ -7166,6 +7170,7 @@ fn render_canvas_site<'a>(
     config: &'a TemplateConfig,
     copy_files: bool,
     recursive: bool,
+    pretty_urls: bool,
     visited: &'a mut HashSet<PathBuf>,
     sitemap_entries: &'a mut Vec<SitemapEntry>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = usize> + 'a>> {
@@ -7230,6 +7235,7 @@ fn render_canvas_site<'a>(
                         Some(&previews),
                         copy_files,
                         recursive,
+                        pretty_urls,
                         &access,
                     )
                     .unwrap_or_else(|errors| {
@@ -7250,6 +7256,7 @@ fn render_canvas_site<'a>(
                     &root_canvas_path,
                     &current_slot,
                     config.links_base_url.as_deref(),
+                    pretty_urls,
                     &access,
                 )
                 .unwrap_or_else(|errors| {
@@ -7399,6 +7406,7 @@ fn render_canvas_site<'a>(
                 config,
                 copy_files,
                 recursive,
+                pretty_urls,
                 visited,
                 sitemap_entries,
             )

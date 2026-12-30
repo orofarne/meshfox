@@ -362,6 +362,7 @@ pub fn build_for_static_export(
         previews,
         copy_files,
         recursive,
+        false,
         &access,
     )
 }
@@ -377,6 +378,7 @@ pub fn build_for_static_export_with_access(
     previews: Option<&NodePreviews>,
     copy_files: bool,
     recursive: bool,
+    pretty_urls: bool,
     access: &meshfox_core::FileAccess,
 ) -> Result<(SiteData, Vec<Asset>, Vec<CanvasLinkTarget>), Vec<CopyFilesTargetError>> {
     let canvas_dir = canvas_dir
@@ -405,6 +407,7 @@ pub fn build_for_static_export_with_access(
         previews,
         copy_files,
         recursive,
+        pretty_urls,
     };
 
     let mut assets: Vec<Asset> = Vec::new();
@@ -445,6 +448,7 @@ pub fn build_document_for_static_export(
     root_canvas_path: &Path,
     current_slot: &str,
     links_base_url: Option<&str>,
+    pretty_urls: bool,
     access: &meshfox_core::FileAccess,
 ) -> Result<(SiteData, Vec<Asset>), Vec<CopyFilesTargetError>> {
     let source = std::fs::read_to_string(markdown_path).map_err(|e| {
@@ -513,6 +517,7 @@ pub fn build_document_for_static_export(
         None,
         true,
         true,
+        pretty_urls,
         access,
     )?;
     Ok((site, assets))
@@ -984,6 +989,9 @@ struct RenderCtx<'a> {
     /// rewritten to a link at that canvas's own rendered page instead, and
     /// queued into `CanvasLinkTarget` for the caller to actually render.
     recursive: bool,
+    /// `--pretty-urls`: links to other rendered pages name the directory
+    /// (`x/`) rather than its `index.html`. See `pretty_page_path`.
+    pretty_urls: bool,
 }
 
 /// A `file`-node's target resolved to a `.canvas.md` file while
@@ -1821,6 +1829,27 @@ fn relative_slot_path(from_slot: &str, to_slot: &str) -> String {
 /// through anyway rather than special-cased away, in case that invariant
 /// ever changes.
 ///
+/// The URL form of a rendered page's output path: a directory's `index.html`
+/// is addressed as the directory itself (`x/index.html` -> `x/`, a bare
+/// `index.html` -> ``), any other path is left alone. The one rule behind
+/// `--pretty-urls` links, `page_url` and the sitemap's `<loc>`.
+pub fn pretty_page_path(path: &str) -> &str {
+    match path.strip_suffix("index.html") {
+        Some(dir) if dir.is_empty() || dir.ends_with('/') => dir,
+        _ => path,
+    }
+}
+
+/// A relative `href` from the current page to the page rendered in `href_dir`.
+fn page_href(href_dir: &str, ctx: &RenderCtx) -> String {
+    let file = format!("{href_dir}/index.html");
+    if ctx.pretty_urls {
+        pretty_page_path(&file).to_string()
+    } else {
+        file
+    }
+}
+
 /// The relative `href` of `resolved`'s own rendered canvas page (a
 /// `other.canvas.md#node-id` deep link carries its fragment over as
 /// `#node-<id>`), queuing the canvas into `canvas_links` for the caller to
@@ -1848,11 +1877,16 @@ fn canvas_page_href(
         canvas_link_subdir(&resolved, root_canvas_dir)
     };
     let href_dir = relative_slot_path(ctx.current_slot, &target_slot);
-    let fragment = url.split_once('#').map(|(_, f)| f);
-    let href = match fragment {
-        Some(f) if !f.is_empty() => format!("{href_dir}/index.html#node-{f}"),
-        _ => format!("{href_dir}/index.html"),
-    };
+    let (path, fragment) = url.split_once('#').unwrap_or((url, ""));
+    let mut href = page_href(&href_dir, ctx);
+    if let Some((_, query)) = path.split_once('?') {
+        href.push('?');
+        href.push_str(query);
+    }
+    if !fragment.is_empty() {
+        href.push_str("#node-");
+        href.push_str(fragment);
+    }
     canvas_links.push(CanvasLinkTarget {
         resolved,
         kind: PageKind::Canvas,
@@ -1939,7 +1973,7 @@ fn resolve_file_target_for_copy(
                 kind: PageKind::Document,
                 subdir: target_slot,
             });
-            format!("{href_dir}/index.html")
+            page_href(&href_dir, ctx)
         }
         Some(resolved) => {
             let canonical_base_dir = base_dir
@@ -3550,6 +3584,7 @@ mod tests {
             &root_path,
             "SPEC",
             None,
+            false,
             &access,
         )
         .unwrap();

@@ -37,4 +37,4 @@ export PATH="/tmp/duckdb-cli:$PATH" # meshfox static and the to-parquet block bo
     run --canvas examples/tables.canvas.md events-parquet-source to-parquet
 
 /tmp/x86_64-unknown-linux-gnu/meshfox static README.md --template "${MESHFOX_SITE_TEMPLATE:-./site-template-paper}" --out ./site-dist --force \
-    --copy-files --recursive --sitemap --sitemap-git-dates
+    --copy-files --recursive --sitemap --sitemap-git-dates --pretty-urls
