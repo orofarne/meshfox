@@ -93,7 +93,7 @@ Use the local web interface to explore a canvas, the terminal to run a named ste
 ### Interfaces
 <!-- meshfox:node id="interfaces" type="file" -->
 
-[Choose a way to open and edit a canvas](./INTERFACES.canvas.md)
+[Compare interfaces for reading, editing, running, and checking a document](./docs/interfaces.canvas.md)
 
 ### Command line
 <!-- meshfox:node id="command-line" type="file" -->
