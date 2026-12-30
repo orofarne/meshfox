@@ -206,6 +206,7 @@ Direct `devDependencies` — build/test tooling only, never shipped:
 | @types/react | MIT |
 | @types/react-dom | MIT |
 | @vitejs/plugin-react | MIT |
+| binaryen | Apache-2.0 |
 | typescript | Apache-2.0 |
 | vite | MIT |
 
