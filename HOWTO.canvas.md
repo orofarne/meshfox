@@ -155,6 +155,11 @@ Docker Compose stack. Ordinary `service` blocks now receive SIGTERM with a
 
 [examples/services.canvas.md](./examples/services.canvas.md)
 
+### Compare Bash and Nushell
+<!-- meshfox:node id="compare-bash-and-nushell" type="file" -->
+
+[Run the same five tasks with Bash and Nushell](./examples/bash-vs-nu.canvas.md)
+
 ## Importing a file that sits beside the canvas
 <!-- meshfox:node id="importing-a-file-that-sits-beside-the-canvas" -->
 
@@ -519,6 +524,16 @@ so the example works before you pick a video of your own.
 <!-- meshfox:node id="example-11" type="file" -->
 
 [examples/ffmpeg.canvas.md](./examples/ffmpeg.canvas.md)
+
+### Submit and reset a form
+<!-- meshfox:node id="submit-and-reset-a-form" type="file" -->
+
+[Record a purchase and choose which fields to reset](./examples/forms.canvas.md)
+
+### Read and return typed values
+<!-- meshfox:node id="read-and-return-typed-values" type="file" -->
+
+[Pass numbers, booleans and lists between blocks using JSON](./examples/typed-vars.canvas.md)
 
 ## Dates, times and calendars
 <!-- meshfox:node id="dates-times-and-calendars" -->
