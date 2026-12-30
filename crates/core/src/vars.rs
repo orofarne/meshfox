@@ -732,6 +732,29 @@ pub fn validate_value(decl: &VarDecl, value: &str) -> Result<(), String> {
     }
 }
 
+/// A block's computed value in canonical spelling: `True`/`FALSE` and the
+/// like (what a language prints for a boolean) become `true`/`false`.
+pub fn canonical_output(decl: &VarDecl, value: &str) -> String {
+    let boolean = |v: &str| {
+        ["true", "false"]
+            .iter()
+            .find(|b| v.eq_ignore_ascii_case(b))
+            .map_or_else(|| v.to_string(), |b| b.to_string())
+    };
+    match decl.var_type {
+        VarType::Bool => boolean(value),
+        VarType::List if decl.of == Some(VarType::Bool) => {
+            match crate::listvars::parse_list(value) {
+                Ok(items) => {
+                    crate::listvars::to_json(&items.iter().map(|i| boolean(i)).collect::<Vec<_>>())
+                }
+                Err(_) => value.to_string(),
+            }
+        }
+        _ => value.to_string(),
+    }
+}
+
 /// [`validate_value`] for an already decoded value.
 fn validate_literal(decl: &VarDecl, value: &str) -> Result<(), String> {
     match decl.var_type {

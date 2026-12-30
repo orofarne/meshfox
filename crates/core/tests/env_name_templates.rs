@@ -46,7 +46,7 @@ fn selected_env_is_lazy_and_freshness_is_independent() {
         ("URL_hy".into(), "hy-a$literal".into()),
     ]);
     assert_eq!(
-        meshfox_core::args::block_env(&block, &values)["URL"],
+        meshfox_core::args::block_env(&block, &values, &[])["URL"],
         "hy-a$literal"
     );
     let before = meshfox_core::closure_fingerprint(&canvas, &addr, &values).unwrap();
@@ -131,7 +131,7 @@ true
     assert!(meshfox_core::env_var_names_for_chain(&canvas, &chain).contains("lang"));
     let block = meshfox_core::deps::find_block(&canvas, chain.last().unwrap()).unwrap();
     let values = HashMap::from([("lang".into(), "global-url".into())]);
-    let env = meshfox_core::args::block_env(&block, &values);
+    let env = meshfox_core::args::block_env(&block, &values, &[]);
     assert_eq!(env["URL"], "global-url");
     assert_eq!(env["lang"], "local");
 }

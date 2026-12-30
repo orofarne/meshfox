@@ -124,7 +124,13 @@ pub(super) async fn cleanup(
 ) -> Result<(i32, Vec<run_registry::SeqLine>), String> {
     let mut block = meshfox_core::deps::find_block(canvas, addr).map_err(|e| e.to_string())?;
     environment.remove(meshfox_core::VARS_OUT_ENV);
-    environment.extend(meshfox_core::args::block_env(&block, values));
+    environment.remove(meshfox_core::VARS_OUT_JSON_ENV);
+    environment.remove(meshfox_core::envjson::ENV_JSON_ENV);
+    environment.extend(meshfox_core::args::block_env(
+        &block,
+        values,
+        &meshfox_core::declared_vars(canvas).unwrap_or_default(),
+    ));
     if block.interpreter.is_some() {
         block.interpreter = meshfox_core::args::resolve_interpreter(&block, values);
     }

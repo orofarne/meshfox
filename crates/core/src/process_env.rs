@@ -44,7 +44,12 @@ pub fn is_run_context(name: &OsStr) -> bool {
     let name = name.to_string_lossy();
     matches!(
         name.as_ref(),
-        "MESHFOX_ENV_NAMES" | "MESHFOX_VARS_OUT" | "MESHFOX_BLOCK_LANG" | "MESHFOX_VENV_DIR"
+        "MESHFOX_ENV_NAMES"
+            | "MESHFOX_ENV_JSON"
+            | "MESHFOX_VARS_OUT"
+            | "MESHFOX_VARS_OUT_JSON"
+            | "MESHFOX_BLOCK_LANG"
+            | "MESHFOX_VENV_DIR"
     ) || name.starts_with("MESHFOX_CONFIG_")
 }
 
@@ -54,7 +59,8 @@ pub struct RunEnvironment {
 }
 
 /// Config overrides < block locals < fresh builtin context. Reserved context
-/// cannot be restored by process_env; VARS_OUT is supplied by the runner.
+/// cannot be restored by process_env; VARS_OUT* and ENV_JSON are supplied by
+/// the runner.
 pub fn prepare<I, K, V>(
     cwd: Option<&Path>,
     locals: I,
@@ -94,7 +100,9 @@ where
         .collect();
     for name in [
         "MESHFOX_ENV_NAMES",
+        "MESHFOX_ENV_JSON",
         "MESHFOX_VARS_OUT",
+        "MESHFOX_VARS_OUT_JSON",
         "MESHFOX_BLOCK_LANG",
         "MESHFOX_VENV_DIR",
     ] {
@@ -126,7 +134,14 @@ where
         }
         if !is_run_context(name) {
             names.push(name.to_string_lossy().into_owned());
-        } else if name != OsStr::new(crate::VARS_OUT_ENV) {
+        } else if ![
+            crate::VARS_OUT_ENV,
+            crate::VARS_OUT_JSON_ENV,
+            crate::envjson::ENV_JSON_ENV,
+        ]
+        .iter()
+        .any(|passed| name == OsStr::new(passed))
+        {
             continue;
         }
         values.insert(name.to_owned(), value);

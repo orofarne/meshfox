@@ -963,8 +963,9 @@ cached-output hash. Unrelated configuration does not invalidate the run.
 Execution processes inherit ordinary user environment variables. Meshfox
 replaces per-invocation context instead of inheriting it from a parent run:
 `MESHFOX_ENV_NAMES` is always the current block's local variable/argument
-names (empty when absent), `MESHFOX_VARS_OUT` is present only when the runner
-allocates an output path, and `MESHFOX_BLOCK_LANG`/`MESHFOX_VENV_DIR` are set
+names (empty when absent), `MESHFOX_ENV_JSON` is their typed form (see "Typed
+values"), `MESHFOX_VARS_OUT` and `MESHFOX_VARS_OUT_JSON` are present only when
+the runner allocates output paths, and `MESHFOX_BLOCK_LANG`/`MESHFOX_VENV_DIR` are set
 only for the builtin that needs them. Inherited `MESHFOX_CONFIG_*` values
 are removed; builtin configuration is freshly exported. `[process_env]`
 cannot restore stale values for these reserved context keys. Coordinator
@@ -3181,6 +3182,34 @@ suggested default) end up actually coming from running a script:
   (`default`/`choices`) and with `from=` — see each attribute's own
   entry above. `meshfox validate` catches a `default_var`/`choices_var`
   naming a variable nothing declares, and a reference cycle.
+
+### Typed values (`MESHFOX_ENV_JSON`, `MESHFOX_VARS_OUT_JSON`)
+
+Environment variables hold only text. Beside them, every block run gets
+`MESHFOX_ENV_JSON`: one JSON object with each of its `env=` entries and
+arguments under the name the block knows it by (`{}` when it has none).
+
+- `int` is a number, `bool` a boolean, `list` an array (of numbers or
+  booleans with `of="int"`/`of="bool"`), null is `null`; everything else,
+  dates included, is a string.
+- A `|format` in `env=` shapes only the environment variable: the JSON always
+  holds the array.
+- Past 96 KiB the variable is left out, so that the block can still start, and
+  the run says so.
+
+A `from=` source block may answer in JSON too, writing one object to the file
+named by `MESHFOX_VARS_OUT_JSON`:
+
+```python
+json.dump({"PORT": 80, "TAGS": ["a b", "c"], "EMPTY": None},
+          open(os.environ["MESHFOX_VARS_OUT_JSON"], "w"))
+```
+
+Strings arrive exactly as written, with surrounding spaces and line breaks,
+and `"@null"` is the literal text; only `null` means no value. The values are
+checked against the variable's `type` like any other. It may be used alongside
+`MESHFOX_VARS_OUT`, but naming one variable in both is an error. In either
+file a `bool` may be spelled in any letter case (`True`).
 
 ### Casting between variables (`NAME|format`)
 

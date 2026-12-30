@@ -33,6 +33,7 @@ pub mod deps;
 pub mod diagnostics;
 mod dotenv;
 pub mod env_state;
+pub mod envjson;
 pub mod exec;
 pub use meshfox_model::fence;
 pub mod file_read;
@@ -124,10 +125,10 @@ pub use tree::{RunnableBlock, TreeError};
 pub use varcache::VarCache;
 pub use varout::{
     allocate_path as allocate_vars_out_path, from_targets,
-    read_and_cleanup as read_and_cleanup_vars_out, VARS_OUT_ENV,
+    read_and_cleanup as read_and_cleanup_vars_out, vars_out_env, VARS_OUT_ENV, VARS_OUT_JSON_ENV,
 };
 pub use vars::{
-    close_over_display_refs, close_over_var_refs, declared_vars, filter_choices,
+    canonical_output, close_over_display_refs, close_over_var_refs, declared_vars, filter_choices,
     invalid_vars_error, map_block_env, pending_choices_source, preview_with_shared,
     resolve as resolve_vars, resolve_block_env, resolve_block_env_with_shared, resolve_with_shared,
     script_vars_for_canvas_path, script_vars_with, validate_env_refs, validate_value,

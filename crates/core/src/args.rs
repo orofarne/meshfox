@@ -707,6 +707,9 @@ fn bind_in(
         };
         let canonical = canonical_value(arg, &value)?;
         block.arguments.insert(arg.name.clone(), canonical);
+        block
+            .argument_types
+            .insert(arg.name.clone(), arg.var_type.as_str().into());
     }
     // `--name=value` per argument in declaration order, after the script
     // path; `argv="false"` leaves the interpreter with the environment only.
@@ -936,6 +939,7 @@ fn prepare_in(
 pub fn block_env(
     block: &CodeBlock,
     values: &std::collections::HashMap<String, String>,
+    decls: &[vars::VarDecl],
 ) -> std::collections::HashMap<String, String> {
     let mut local_values = values.clone();
     local_values.extend(block.arguments.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -951,6 +955,10 @@ pub fn block_env(
         }
     }
     env.extend(block.arguments.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let json = crate::envjson::env_json(block, values, decls);
+    if json.len() <= crate::envjson::ENV_JSON_LIMIT {
+        env.insert(crate::envjson::ENV_JSON_ENV.into(), json);
+    }
     env
 }
 
@@ -1140,7 +1148,7 @@ mod tests {
             ("GLOBAL".into(), "wrong".into()),
             ("tool".into(), "global-tool".into()),
         ]);
-        assert_eq!(block_env(&block, &vars)["ALIAS"], "$GLOBAL");
+        assert_eq!(block_env(&block, &vars, &[])["ALIAS"], "$GLOBAL");
         assert!(resolve_interpreter(&block, &vars)
             .unwrap()
             .contains("$GLOBAL"));
@@ -1163,6 +1171,7 @@ mod tests {
         let env = block_env(
             &first,
             &std::collections::HashMap::from([("lang".into(), "global".into())]),
+            &[],
         );
         assert_eq!(env["lang"], "hy");
         assert_eq!(

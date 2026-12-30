@@ -25,6 +25,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// file's path under.
 pub const VARS_OUT_ENV: &str = "MESHFOX_VARS_OUT";
 
+/// The JSON twin of [`VARS_OUT_ENV`]: one object, values with their types.
+pub const VARS_OUT_JSON_ENV: &str = "MESHFOX_VARS_OUT_JSON";
+
+/// What a `from=` source block allocated at `path` gets in its environment.
+pub fn vars_out_env(path: &Path) -> [(String, String); 2] {
+    [
+        (VARS_OUT_ENV.into(), path.display().to_string()),
+        (
+            VARS_OUT_JSON_ENV.into(),
+            json_path(path).display().to_string(),
+        ),
+    ]
+}
+
+fn json_path(path: &Path) -> PathBuf {
+    path.with_extension("json")
+}
+
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// A path for a fresh vars-out file, unique enough that two blocks running
@@ -43,10 +61,19 @@ pub fn allocate_path() -> PathBuf {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!("meshfox-vars-{}-{n}.env", std::process::id()))
     };
-    match crate::exec::create_exclusive(next) {
-        Ok((path, _)) => path,
+    loop {
         // The temp dir can't be written: nothing could use the path anyway.
-        Err(_) => next(),
+        let Ok((path, _)) = crate::exec::create_exclusive(next) else {
+            return next();
+        };
+        // The JSON twin is claimed the same way; a taken name means a new pair.
+        let claimed = std::fs::File::create_new(json_path(&path));
+        match claimed {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&path);
+            }
+            _ => return path,
+        }
     }
 }
 
@@ -58,12 +85,25 @@ pub fn allocate_path() -> PathBuf {
 /// error; deletion is best-effort (a file that's already gone, e.g. the
 /// block deleted it itself, isn't a failure either).
 pub fn read_and_cleanup(path: &Path) -> io::Result<HashMap<String, String>> {
-    let values = match std::fs::read_to_string(path) {
-        Ok(contents) => crate::dotenv::parse_with_lists(&contents),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => HashMap::new(),
-        Err(e) => return Err(e),
+    let read = |path: &Path| match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        other => other,
     };
+    let text = read(path);
+    let json = read(&json_path(path));
     let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(json_path(path));
+    let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidData, message);
+    let mut values = crate::dotenv::parse_with_lists(&text?);
+    let typed = crate::envjson::parse_outputs(&json?)
+        .map_err(|e| invalid(format!("{VARS_OUT_JSON_ENV}: {e}")))?;
+    for (name, value) in typed {
+        if values.insert(name.clone(), value).is_some() {
+            return Err(invalid(format!(
+                "{name:?} is set in both {VARS_OUT_ENV} and {VARS_OUT_JSON_ENV}"
+            )));
+        }
+    }
     Ok(values)
 }
 

@@ -3858,10 +3858,12 @@ async fn run_from_source_for_status(
         return Err(format!("`{label}` is a block that cannot be run here"));
     }
     let path = meshfox_core::allocate_vars_out_path();
+    let decls = meshfox_core::declared_vars(canvas).unwrap_or_default();
     let mut env = published.clone();
+    env.extend(meshfox_core::vars_out_env(&path));
     env.insert(
-        meshfox_core::VARS_OUT_ENV.to_string(),
-        path.display().to_string(),
+        meshfox_core::envjson::ENV_JSON_ENV.to_string(),
+        meshfox_core::envjson::env_json(&block, published, &decls),
     );
     let mut block = block;
     if block.interpreter.is_some() {
@@ -3895,8 +3897,14 @@ async fn run_from_source_for_status(
             format!("`{label}` {code}: {}", tail.trim())
         });
     }
-    meshfox_core::read_and_cleanup_vars_out(&path)
-        .map_err(|e| format!("`{label}` wrote no variables: {e}"))
+    let mut values = meshfox_core::read_and_cleanup_vars_out(&path)
+        .map_err(|e| format!("`{label}` wrote no variables: {e}"))?;
+    for decl in &decls {
+        if let Some(value) = values.get_mut(&decl.name) {
+            *value = meshfox_core::canonical_output(decl, value);
+        }
+    }
+    Ok(values)
 }
 
 /// Builds one `VarStatus` from a declaration and the already-computed
@@ -7880,7 +7888,20 @@ async fn run_block_impl_sized(
             // Only this block's own `env=` list, relabeled to its local
             // names — not the whole chain's resolved variables — same
             // "opt-in per block" scoping the CLI applies.
-            let mut block_env = meshfox_core::args::block_env(&block, &resolved_vars);
+            let mut block_env = meshfox_core::args::block_env(&block, &resolved_vars, &decls);
+            if !block_env.contains_key(meshfox_core::envjson::ENV_JSON_ENV) {
+                yield Ok(ndjson_line(&RunEvent::Output {
+                    node_id: addr.node_id.clone(),
+                    block: addr.block_name.clone(),
+                    stream: stream_exec::OutputStream::Stderr,
+                    text: format!(
+                        "meshfox: {} is not set: the values are over {} KiB",
+                        meshfox_core::envjson::ENV_JSON_ENV,
+                        meshfox_core::envjson::ENV_JSON_LIMIT / 1024
+                    ),
+                    child: None,
+                }));
+            }
             // If some declared variable is `from=`-sourced from *this*
             // block, give it a fresh output file to write `NAME=value`
             // lines to (see `meshfox_core::varout`) — read back below,
@@ -7891,10 +7912,7 @@ async fn run_block_impl_sized(
                 None
             } else {
                 let path = meshfox_core::allocate_vars_out_path();
-                block_env.insert(
-                    meshfox_core::VARS_OUT_ENV.to_string(),
-                    path.display().to_string(),
-                );
+                block_env.extend(meshfox_core::vars_out_env(&path));
                 Some(path)
             };
             let executes_body = !block.service || !state.services.lock().unwrap()
@@ -8381,8 +8399,11 @@ async fn run_block_impl_sized(
                 match meshfox_core::read_and_cleanup_vars_out(path) {
                     Ok(produced) if exit_code == 0 => {
                         for decl in &from_decls {
-                            match produced.get(&decl.name) {
-                                Some(value) => match meshfox_core::validate_value(decl, value) {
+                            let value = produced
+                                .get(&decl.name)
+                                .map(|value| meshfox_core::canonical_output(decl, value));
+                            match value {
+                                Some(value) => match meshfox_core::validate_value(decl, &value) {
                                     Ok(()) => {
                                         resolved_vars.insert(decl.name.clone(), value.clone());
                                     }
@@ -10175,7 +10196,7 @@ async fn force_start_service(
         ));
     }
 
-    let block_env = meshfox_core::args::block_env(&block, &resolved_vars);
+    let block_env = meshfox_core::args::block_env(&block, &resolved_vars, &decls);
     let mut resolved_block = block.clone();
     if block.interpreter.is_some() {
         resolved_block.interpreter =
@@ -10360,7 +10381,7 @@ async fn debug_start(
     drop(cache);
 
     remember_session_paths(&state, &relevant, &resolved.values)?;
-    let envs = meshfox_core::map_block_env(&block.env, &resolved.values);
+    let envs = meshfox_core::args::block_env(&block, &resolved.values, &relevant);
     let cwd = node.cwd(canvas_root_dir(&state.canvas_path));
 
     let session = debug_session::DebugSession::spawn(&cwd, envs).map_err(|e| {

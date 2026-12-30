@@ -11,6 +11,8 @@ use std::ops::Range;
 pub struct CodeBlock {
     /// Effective immutable arguments of this application; empty on definitions.
     pub arguments: std::collections::BTreeMap<String, String>,
+    /// Each argument's declared `type=`, by name.
+    pub argument_types: std::collections::BTreeMap<String, String>,
     pub lang: String,
     pub name: Option<String>,
     pub cache: bool,
@@ -863,6 +865,7 @@ fn block_from_attrs(
     let interpreter = attrs.get("interpreter").cloned();
     CodeBlock {
         arguments: Default::default(),
+        argument_types: Default::default(),
         lang,
         name: Some(name),
         cache,

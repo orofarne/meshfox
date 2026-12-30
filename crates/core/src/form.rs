@@ -277,6 +277,7 @@ mod tests {
         // `CodeBlock` that skipped that filter -- exercised directly here.
         let block = crate::fence::CodeBlock {
             arguments: Default::default(),
+            argument_types: Default::default(),
             lang: crate::exec::FORM_LANG.to_string(),
             name: None,
             cache: false,
