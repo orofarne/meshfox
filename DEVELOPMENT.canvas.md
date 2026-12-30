@@ -239,10 +239,10 @@ Rust formatting: `cargo fmt --check` fails (and prints the diff) if any crate is
 cargo fmt --all -- --check
 ```
 
-License inventory: `LICENSE.canvas.md` tracks every third-party dependency and its license check, so it must stay a valid canvas (`meshfox validate` checks the whole document structure). Part of `full-check`:
+License inventory: `LICENSE.canvas.md` tracks every third-party dependency and its license, and its `starlark constraint` fences hold each table to the manifests. `meshfox check` runs those constraints (after the same structural checks as `meshfox validate`), so a dependency added without a row fails here. Part of `full-check`:
 
 ```sh name="license-canvas"
-cargo run -q -p meshfox-cli -- validate LICENSE.canvas.md
+cargo run -q -p meshfox-cli -- check LICENSE.canvas.md
 ```
 
 ## Release build
@@ -268,7 +268,7 @@ echo "binary: target/release/meshfox"
 ## Full check
 <!-- meshfox:node id="full-check" -->
 
-Run unit tests (macOS host and the Linux VM), the WebAssembly model's checks, typecheck, Rust formatting (`cargo fmt --check`), validation of the license canvas, and e2e tests (including the in-browser build's and the TUI's pty suite):
+Run unit tests (macOS host and the Linux VM), the WebAssembly model's checks, typecheck, Rust formatting (`cargo fmt --check`), the license canvas's constraints, and e2e tests (including the in-browser build's and the TUI's pty suite):
 
 ```bash name="full-check" deps="unit-tests/run!,unit-tests/web!,unit-tests/wasm!,linux-tests/run!,linting/typecheck!,linting/rustfmt!,linting/license-canvas!,e2e-tests/run!,e2e-tests/wasm-editor!,e2e-tests/tty-images!,editor-tests/neovim-tests!,editor-tests/vscode-e2e!,tui-end-to-end-tests/tui-e2e-run!,release-build/release-build!"
 echo "done"
