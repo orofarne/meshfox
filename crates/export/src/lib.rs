@@ -79,6 +79,8 @@
 //!     the two can differ, e.g. this repo's own canvases publish as plain
 //!     Markdown on GitHub, not alongside the static site built from them.
 
+mod ansi;
+
 use meshfox_core::canvas::{ArrowEnd, Canvas, FileDisplay, Node, NodeType};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -1135,6 +1137,7 @@ fn render_markdown(
     let mut first_link_override = first_link_override.map(str::to_string);
     use pulldown_cmark::{html, Event, Options, Parser, Tag, TagEnd};
     let stripped = meshfox_core::fence::strip_fence_attrs(text);
+    let stripped = strip_ansi_outside_fences(&stripped);
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_FOOTNOTES
@@ -1229,6 +1232,31 @@ fn render_markdown(
                 }));
                 i += 1;
             }
+            // Saved output is a `text` fence; with escape codes in it, it
+            // is drawn in color, as the web UI does. No `language-` class,
+            // so the page's highlighter leaves the spans alone.
+            Event::Start(Tag::CodeBlock(kind)) if is_plain_text_block(&kind) => {
+                let mut code = String::new();
+                let mut end = i + 1;
+                while let Some(Event::Text(t)) = raw.get(end) {
+                    code.push_str(t);
+                    end += 1;
+                }
+                if code.contains('\x1b') {
+                    events.push(Event::Html(
+                        format!(
+                            "<pre class=\"mesh-ansi\"><code>{}</code></pre>\n",
+                            ansi::to_html(&code)
+                        )
+                        .into(),
+                    ));
+                    i = end + 1;
+                } else {
+                    events.push(Event::Start(Tag::CodeBlock(kind)));
+                    in_code = true;
+                    i += 1;
+                }
+            }
             event @ Event::Start(Tag::CodeBlock(_)) => {
                 in_code = true;
                 events.push(event);
@@ -1274,6 +1302,31 @@ fn render_markdown(
     let mut out = String::new();
     html::push_html(&mut out, events.into_iter());
     add_target_blank(&out)
+}
+
+fn is_plain_text_block(kind: &pulldown_cmark::CodeBlockKind) -> bool {
+    match kind {
+        pulldown_cmark::CodeBlockKind::Fenced(info) => matches!(info.trim(), "" | "text"),
+        pulldown_cmark::CodeBlockKind::Indented => false,
+    }
+}
+
+/// Drops escape codes from the Markdown itself (an `output="markdown"`
+/// block's saved stdout) before parsing: their `[` would otherwise be read as
+/// link syntax. Fenced code is left as it is.
+fn strip_ansi_outside_fences(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\x1b') {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for fence in meshfox_core::fence::scan_raw_fences(text) {
+        out.push_str(&ansi::strip(&text[cursor..fence.span.start]));
+        out.push_str(&text[fence.span.clone()]);
+        cursor = fence.span.end;
+    }
+    out.push_str(&ansi::strip(&text[cursor..]));
+    out.into()
 }
 
 /// A `button` fence has no code of its own: it exists to run its `deps=`
@@ -2109,6 +2162,22 @@ mod tests {
 
     fn canvas(md: &str) -> Canvas {
         parse(md).unwrap()
+    }
+
+    #[test]
+    fn saved_output_with_ansi_codes_is_drawn_in_color() {
+        let c = canvas(concat!(
+            "# Root\n<!-- meshfox:node id=\"root\" -->\n\n",
+            "```text\nexit code: 0\n\n\x1b[32mok\x1b[0m <done>\n```\n\n",
+            "**\x1b[1mbold\x1b[0m** [link](#node-root)\n",
+        ));
+        let html = build_site(&c).root.html_body;
+        assert!(!html.contains('\x1b') && !html.contains("[32m"), "{html}");
+        assert!(
+            html.contains("<pre class=\"mesh-ansi\"><code>exit code: 0\n\n<span style=\"color:rgb(0,187,0)\">ok</span> &lt;done&gt;\n</code></pre>"),
+            "{html}"
+        );
+        assert!(html.contains("<strong>bold</strong>"), "{html}");
     }
 
     #[test]

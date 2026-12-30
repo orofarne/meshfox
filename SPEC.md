@@ -3862,6 +3862,8 @@ renders in color in the web UI and TUI, both while a block is still streaming
 and for a previously-cached block's saved output. The TUI supports standard,
 256-color and RGB foreground/background colors, bold, dim, italic, underline,
 reverse, hidden and strikethrough styles, including styles spanning lines.
+`meshfox static` and `meshfox pdf` draw saved output's colors and styles the
+same way; in an `output="markdown"` block's Markdown the codes are dropped.
 ANSI colors also render in the TUI output console, service logs and run history;
 cursor movement and other terminal controls are ignored. Commands run without a
 pseudo-terminal, so a tool that auto-detects "not a real terminal" and
