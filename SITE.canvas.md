@@ -81,7 +81,7 @@ Use the local web interface to explore a canvas, the terminal to run a named ste
 ### Guides
 <!-- meshfox:node id="guides" type="file" -->
 
-[Work with files, forms, and dependencies](./HOWTO.canvas.md)
+[Find a guide by task](./docs/guides.canvas.md)
 
 ### Interfaces
 <!-- meshfox:node id="interfaces" type="file" -->
