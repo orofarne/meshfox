@@ -11844,6 +11844,16 @@ pub async fn serve_as_worker(
     axum::serve(listener, app).await
 }
 
+/// Set by a command for which Ctrl-C is a way of giving up, not of finishing.
+static CTRL_C_INTERRUPTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on an embedded worker's handler ends the process on Ctrl-C with
+/// 130, as an interrupted command does. Without this it is 0: stopping a
+/// server is how it normally ends.
+pub fn ctrl_c_is_an_interruption() {
+    CTRL_C_INTERRUPTS.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// How many callers in this process mean to exit it themselves — see
 /// [`ExitHold`].
 static EXIT_HOLDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -11904,11 +11914,11 @@ fn spawn_shutdown_signal_handler(state: Arc<AppState>) {
         else {
             return;
         };
-        tokio::select! {
-            _ = sigterm.recv() => {}
-            _ = sighup.recv() => {}
-            _ = tokio::signal::ctrl_c() => {}
-        }
+        let interrupted = tokio::select! {
+            _ = sigterm.recv() => false,
+            _ = sighup.recv() => false,
+            _ = tokio::signal::ctrl_c() => true,
+        };
         // Keep entries visible until shutdown completes: concurrent CLI
         // Ctrl-C requests must join the same stop instead of observing an
         // empty registry and exiting before graceful cleanup is finished.
@@ -11980,7 +11990,9 @@ fn spawn_shutdown_signal_handler(state: Arc<AppState>) {
         {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        std::process::exit(0);
+        let interrupted =
+            interrupted && CTRL_C_INTERRUPTS.load(std::sync::atomic::Ordering::SeqCst);
+        std::process::exit(if interrupted { 130 } else { 0 });
     });
 }
 

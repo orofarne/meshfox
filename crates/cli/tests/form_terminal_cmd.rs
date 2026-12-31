@@ -264,3 +264,31 @@ fn ctrl_c_at_a_form_stops_the_run_at_once() {
         pressed.elapsed()
     );
 }
+
+#[test]
+fn ctrl_c_at_any_question_exits_130() {
+    let canvas = concat!(
+        "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n\n",
+        "<!-- meshfox:var name=\"PLAIN\" prompt=\"ASK\" -->\n",
+        "<!-- meshfox:var name=\"HIDDEN\" prompt=\"ASK\" secret -->\n\n",
+        "```bash name=\"plain\" env=\"$PLAIN\"\ntrue\n```\n\n",
+        "```bash name=\"hidden\" env=\"$HIDDEN\"\ntrue\n```\n\n",
+        "```bash name=\"gated\" confirm\ntrue\n```\n",
+    );
+    for (args, question) in [
+        (&["run", "plain"][..], "ASK: "),
+        (&["run", "hidden"], "ASK: "),
+        (&["run", "gated"], "]"),
+        (&["configure"], "ASK"),
+    ] {
+        let project = Project::new();
+        std::fs::write(project.canvas(), canvas).unwrap();
+        let mut term = project.terminal(args, false);
+        term.read_until(question);
+        // Let the hidden input take over the terminal before the key.
+        std::thread::sleep(Duration::from_millis(300));
+        term.send("\x03");
+        let status = term.child.wait().expect("meshfox exits");
+        assert_eq!(status.exit_code(), 130, "{args:?}: {status:?}");
+    }
+}

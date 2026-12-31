@@ -337,7 +337,13 @@ fn ask_secret(decl: &VarDecl, cancel: Option<&AtomicBool>) -> io::Result<String>
     let prompt = format!("{}: ", decl.prompt);
     match cancel {
         Some(cancel) => cancellable_input::read_hidden_line(&prompt, cancel),
-        None => rpassword::prompt_password(prompt),
+        // This reads Ctrl-C itself, so no signal is raised for it.
+        None => rpassword::prompt_password(prompt).inspect_err(|e| {
+            if e.kind() == io::ErrorKind::Interrupted {
+                eprintln!();
+                crate::terminal_status::exit(130);
+            }
+        }),
     }
 }
 

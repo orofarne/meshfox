@@ -2476,6 +2476,7 @@ fn shared_origin_note(origin: &meshfox_core::SharedOrigin) -> String {
 }
 
 fn configure(canvas_path: &Path, clear: Vec<String>) {
+    meshfox_server::ctrl_c_is_an_interruption();
     // The worker owns the variable cache and works out what is configurable
     // and which choices a `select` really has (a `choices_var=` source may
     // have to run), exactly as it does for the web UI's and the TUI's
@@ -3668,6 +3669,7 @@ async fn run_via_worker(
     overrides: HashMap<String, String>,
     detach: bool,
 ) {
+    meshfox_server::ctrl_c_is_an_interruption();
     // Answers typed during this invocation, so a second requested block
     // doesn't ask again.
     let mut answered: HashMap<String, String> = HashMap::new();
