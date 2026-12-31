@@ -13,7 +13,7 @@ Look up the syntax of a canvas, the behavior of a block, or a setting on the mac
 | Where does a value come from? | [Variables and forms](./docs/reference/variables.canvas.md) · [Inputs and forms](./docs/guides/inputs.canvas.md) |
 | How do I check a rule or generate a table? | [Starlark reference](./docs/reference/starlark.canvas.md) · [Constraints Demo](./examples/constraints.canvas.md) |
 | Where do I set paths, interpreters, and session limits? | [Configuration](./docs/reference/configuration.canvas.md) |
-| How do I export a PDF or a static site? | [Export](./EXPORT.canvas.md) · [Template API](./TEMPLATES.md) |
+| How do I export a PDF, build a site, or pack a canvas? | [Export](./EXPORT.canvas.md) · [Template API](./TEMPLATES.md) |
 
 Run `meshfox spec` to read the file specification bundled with your installed version. Use `meshfox <command> --help` for that version’s command options.
 
