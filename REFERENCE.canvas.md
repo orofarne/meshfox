@@ -10,7 +10,7 @@ Look up the syntax of a canvas, the behavior of a block, or a setting on the mac
 | What makes a heading a node? | [File format](./SPEC.md) · File structure and Node types |
 | How do I format text, math, and images? | [Markdown extensions](./MARKDOWN.md) |
 | Which blocks run, and in what order? | [Block execution](./docs/reference/blocks.canvas.md) |
-| Where does a value come from? | Variables below · [Inputs and forms](./docs/guides/inputs.canvas.md) |
+| Where does a value come from? | [Variables and forms](./docs/reference/variables.canvas.md) · [Inputs and forms](./docs/guides/inputs.canvas.md) |
 | How do I check a rule or generate a table? | Constraints below · [Constraints Demo](./examples/constraints.canvas.md) |
 | Where do I set paths, interpreters, and session limits? | Configuration below |
 | How do I export a PDF or a static site? | [Export](./EXPORT.canvas.md) · [Template API](./TEMPLATES.md) |
@@ -67,6 +67,11 @@ The block prints `Hi, world`. Use `meshfox configure` to review variables before
 **Storage.** The default `secret_store = "plaintext"` can save secret answers in `.meshfox/<filename>.env`. Set `secret_store = "keychain"` to use macOS Keychain or the Linux Secret Service. See **Secret store** in the [specification](./SPEC.md) for platform requirements and behavior when the store is unavailable.
 
 The specification also covers resolution order, type conversion, dynamic choices, and file access. See [Typed values](./examples/typed-vars.canvas.md) for the JSON representation of numbers, booleans, and lists.
+
+### Variables and forms
+<!-- meshfox:node id="variables-and-forms" type="file" -->
+
+[Look up value precedence, types, storage, and form behavior](./docs/reference/variables.canvas.md)
 
 ## Constraints
 <!-- meshfox:node id="constraints" -->
