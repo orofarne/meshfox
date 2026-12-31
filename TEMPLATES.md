@@ -1,30 +1,57 @@
-# Writing a `meshfox static` template
+# Static site templates
 
-`meshfox static` turns a canvas into a static site through a template: a
-directory of [Tera](https://keats.github.io/tera/) pages plus whatever assets
-those pages need. This file is the contract between meshfox and a template —
-what a template receives, what meshfox does to it, and what it must do in
-return. Three templates ship in this repo and follow it:
+**Static HTML export is experimental.** The current template API version is **1**.
 
-- [`site-template/`](./site-template) — the project-page layout.
-- [`site-template-archive/`](./site-template-archive) — an investigation
-  board layout.
-- [`site-template-paper/`](./site-template-paper) — a continuous-paper reading
-  layout used for this repo's published site, with responsive contents navigation.
+A Meshfox template is a directory of [Tera](https://keats.github.io/tera/) files and assets. Tera combines HTML with values from the document. You decide how to present the node tree, whether to use canvas coordinates and how to draw connections.
 
-**Template API version: 1.** `template.toml` must say so (see
-[`template.toml`](#templatetoml)); a template written for another version is
-refused instead of being rendered against context it does not expect. The
-version changes whenever a change could break a template that ignores it:
-a renamed or removed context key or field, a different type, a different
-escaping or file-handling rule.
+Start with a single reading page. The reference below covers site settings, nested pages, the data model and escaping. For command options and other output formats, see [Export](./EXPORT.canvas.md).
 
-```sh
-meshfox static README.md --template site-template -o /tmp/site --force
+## Build a reading page
+
+From the repository root, create a directory named `my-template`. Save the following as `my-template/index.html.tera`. This page follows the document’s reading order even when nodes have manual positions.
+
+```html
+{% macro section(n) %}
+<section id="node-{{ n.id }}">
+  {% if n.depth == 0 %}
+    <h1>{{ n.title }}</h1>
+  {% else %}
+    <div role="heading" aria-level="{{ n.depth + 1 }}">{{ n.title }}</div>
+  {% endif %}
+  {{ n.html_body | safe }}
+  {% for child in n.children %}
+    {{ self::section(n=child) }}
+  {% endfor %}
+</section>
+{% endmacro section %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ site.title }}</title>
+  <style>
+    body { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.6 system-ui; }
+    [role="heading"] { margin-top: 1.5em; font-size: 1.3rem; font-weight: bold; }
+    pre { overflow: auto; padding: 1rem; background: #f2f5f7; }
+    img { max-width: 100%; height: auto; }
+  </style>
+</head>
+<body>
+  <main>{{ self::section(n=site.root) }}</main>
+</body>
+</html>
 ```
 
-See `meshfox static -h` for the command's own flags (`--copy-files`,
-`--recursive`, `--sitemap`, ...); this file is about the template side.
+Build the site in a new output directory.
+
+```sh
+meshfox static examples/hello.canvas.md --template my-template --out hello-site
+```
+
+Open `hello-site/index.html`. Look for **Hello Project**, then **Tests** and its child **Smoke Test**. Append `#node-smoke-test` to the page URL to jump to that section.
+
+The macro is a reusable piece of markup. It starts at `site.root` and calls itself once for each child. Meshfox escapes the title as text. Only the HTML already rendered from Markdown uses `safe`.
 
 ## Directory layout
 
@@ -35,92 +62,137 @@ See `meshfox static -h` for the command's own flags (`--copy-files`,
 | `template.toml` | The template's own settings. Read, never copied to `--out`. |
 | anything else | Copied to `--out` verbatim (CSS, JS, fonts, images). |
 
-There is no required page, but a site needs an `index.html.tera`. All pages
-are rendered with the same context.
+To share the macro across pages, move the entire macro definition to `_sections.html.tera`. Keep the recursive call to `self::section` inside the macro. Import the file at the top of each page and call the macro from `main`.
 
-## `template.toml`
+```html
+{% import "_sections.html.tera" as sections %}
+<main>{{ sections::section(n=site.root) }}</main>
+```
 
-Optional as a file (a template without one gets no `base_url`, no
-`links_base_url`, no `icons`), but if it exists it **must** contain
-`api_version`, and **any key not listed here is an error** — a typo is
-reported instead of being silently ignored.
+The repository includes three larger examples.
 
-| Key | Type | Meaning |
-|---|---|---|
-| `api_version` | integer, required | The template API version this template was written against: `1`. |
-| `base_url` | string | This site's own canonical absolute URL, with no trailing path (`https://example.com`). Prefix of every `<loc>` in the `--sitemap` file, which is refused without it. Not used to rewrite links. |
-| `links_base_url` | string | Prefixed onto a relative link that `static` does not copy into `--out` (a plain Markdown link, or a `file`/`link` node's target when it is not `display="code"`). Use it when the canvas's own files are published somewhere other than the site, e.g. a repository. Images and `display="code"`/`display="table"` targets are unaffected. |
-| `[[icons]]` | array of tables | `<link>` tags for the page's icons, exposed to templates as `icons`. Each has `rel` and `href` (required), and optional `sizes` and `type`. Each `href` should be a relative path to a file the template itself ships; nothing is fetched or copied from elsewhere. Unknown keys inside an `[[icons]]` table are an error too. |
+| Template | What to inspect |
+| --- | --- |
+| [Project page](./site-template/) | A tree of cards with connectors |
+| [Archive](./site-template-archive/) | A board with spatial groups |
+| [Paper](./site-template-paper/) | A reading layout with responsive contents navigation |
 
-`base_url` and `links_base_url` differ on purpose: the first is where *this
-site* lives, the second is where the *content it points at* lives.
+## Template settings
 
-## Context
+The first example works without a configuration file. Add `my-template/template.toml` when you need canonical URLs, links to a source repository or icons. This example assumes you also put `favicon.png` in the template directory.
 
-Every page is rendered with these variables:
+```toml
+api_version = 1
+base_url = "https://docs.example.org"
+links_base_url = "https://example.org/source/"
+
+[[icons]]
+rel = "icon"
+href = "favicon.png"
+type = "image/png"
+```
+
+Meshfox rejects an unsupported API version, a missing version in an existing file or an unknown key. Breaking changes to field names, types, escaping or file handling require a new API version.
+
+| Key | Type | Purpose |
+| --- | --- | --- |
+| `api_version` | integer, required | Use `1` for this API. |
+| `base_url` | string | Public site URL. Meshfox uses it for `page_url` and requires it for `--sitemap`. |
+| `links_base_url` | string | Prefix for relative links left outside the export, such as links to source files. |
+| `[[icons]]` | array of tables | One icon per entry. Supply `rel` and `href`. The `type` and `sizes` strings are optional. |
+
+Add these elements inside `head`. The template supplies the icon files. Meshfox does not download them.
+
+```html
+{% if page_url %}<link rel="canonical" href="{{ page_url }}">{% endif %}
+{% for icon in icons %}
+  <link rel="{{ icon.rel }}" href="{{ icon.href }}"
+    {% if icon.type is defined %}type="{{ icon.type }}"{% endif %}
+    {% if icon.sizes is defined %}sizes="{{ icon.sizes }}"{% endif %}>
+{% endfor %}
+```
+
+## Page variables
+
+The **context** is the set of variables Tera receives for a page. Each page gets its own `page_url`. Pages generated for the same source share the same `site`.
 
 | Variable | Type | Meaning |
 |---|---|---|
 | `site` | `SiteData` | The canvas: `site.title`, `site.root` (a `NodeView` tree), `site.edges`. Described below. |
-| `icons` | list of `{rel, href, sizes?, type?}` | The `[[icons]]` of `template.toml`; empty when there are none. A key that is not set is absent — test it with `{% if icon.sizes %}`. |
+| `icons` | list of `{rel, href, sizes?, type?}` | Icon entries from `template.toml`. The list defaults to empty. A key that is not set is absent — test it with `{% if icon.sizes %}`. |
 | `meshfox_version` | string | The version of the `meshfox` binary doing the export. |
-| `canvas_commit` | string, maybe absent | The short git `HEAD` of the repository the canvas lives in. Absent outside a git working tree, so use `{% if canvas_commit %}` or `default(value=...)`. |
+| `canvas_commit` | string or null | Short Git revision of the source repository. Null when Git cannot resolve it. |
 | `page_kind` | string | `"canvas"` for a `.canvas.md` page, `"document"` for a plain Markdown file rendered with `--recursive` (see below). |
-| `page_url` | string or null | Absolute URL of the current template output when `base_url` is configured, otherwise null. Directory index pages use trailing-slash URLs; output path components are percent-encoded. Use `{% if page_url %}` for canonical and Open Graph URL tags. Shared with sitemap URL generation. |
+| `page_url` | string or null | Absolute URL of the current template output when `base_url` is configured, otherwise null. Directory index URLs end in a slash. Path components are percent-encoded. Use `{% if page_url %}` for canonical and Open Graph URL tags. Shared with sitemap URL generation. |
 | `root_href` | string | Relative URL of the site root from this page: `./` for the root page, `../` one level down, and so on. |
 
-With `--recursive`, each nested canvas is rendered with the same template into
-its own subdirectory, and `site` is *that* canvas's data. Use `page_url` for
-absolute metadata URLs and relative links for local assets.
+## Nested pages
+
+To include the canvas linked from Hello Project, build into a second directory.
+
+```sh
+meshfox static examples/hello.canvas.md --template my-template --out hello-docs --copy-files --recursive
+```
+
+Open `hello-docs/vars/index.html`. Its title is **Variables Demo** because `site` now describes the linked canvas. With the sample `base_url`, its canonical URL is `https://docs.example.org/vars/`.
+
+For a nested index page, use `root_href` to reach the top-level index. This example also shows how to test an optional value.
+
+```html
+{% if root_href != "./" %}<a href="{{ root_href }}index.html">Home</a>{% endif %}
+{% if canvas_commit %}<small>Revision {{ canvas_commit }}</small>{% endif %}
+```
 
 Links between those pages name the file (`guide/index.html`,
 `guide/index.html#node-cli`), so the site also works opened from disk. With
 `--pretty-urls` they name the directory (`guide/`, `guide/#node-cli`), the form
-`page_url` and the sitemap always use; this needs a web server that serves
+`page_url` and the sitemap always use. This needs a web server that serves
 `index.html` for a directory. The files written are the same either way, and
 `root_href` already names a directory.
 
 ### Document pages
 
-With `--copy-files --recursive`, a `file` node whose target is a plain `.md`
-file (not a `.canvas.md`) is rendered as a page of its own, at the target's
-path without the extension (`SPEC.md` → `SPEC/index.html`), through the same
-template. `page_kind` is `"document"`, and `site` holds a canvas of exactly
-one node: `site.title` and `site.root.title` are the file's first `# `
-heading (or its file name when it has none), `site.root.html_body` is the rest
-of the file, its headings staying headings of that one body, and
-`site.root.children` and `site.edges` are empty. A template is expected to show
-it as one node read in full, not as a board; the shipped templates reuse the
-full-screen reading sheet (`lamp.js`) as the page itself. Without
-`--recursive` such a file is copied verbatim instead, as before. Links inside
-the file follow the usual rules (`links_base_url` for a relative one).
+A file node that links to plain Markdown can become a reading page. With `--copy-files` alone, Meshfox copies the file. Add `--recursive` to render it through the template. For example, `SPEC.md` becomes `SPEC/index.html`.
+
+On a document page, `page_kind` is `"document"`. The first level-one heading supplies both `site.title` and `site.root.title`. The file name is the fallback. The remaining Markdown becomes `site.root.html_body`, including its subheadings. Both `site.root.children` and `site.edges` are empty.
+
+The reading page above already handles this case. In the single-file example, replace the macro call inside `main` with this branch to give plain Markdown a separate layout.
+
+```html
+{% if page_kind == "document" %}
+  <article><h1>{{ site.title }}</h1>{{ site.root.html_body | safe }}</article>
+{% else %}
+  {{ self::section(n=site.root) }}
+{% endif %}
+```
+
+## Data model
 
 ### `SiteData`
 
-| Field | Type | |
+| Field | Type | Meaning |
 |---|---|---|
 | `title` | string | The canvas's title (its root node's title). |
 | `root` | `NodeView` | The root of the tree; there is always exactly one. |
-| `edges` | list of `EdgeView` | Every structural and extra connection. |
+| `edges` | list of `EdgeView` | Every parent-child connection and extra edge. |
 
 ### `NodeView`
 
-Fields marked *optional* are **absent** (not `null`) when they have no value;
-test them with `is defined` or `{% if %}`.
+Meshfox omits optional fields when they have no value. Test for their presence with `{% if n.position is defined %}`.
 
-| Field | Type | |
+| Field | Type | Meaning |
 |---|---|---|
 | `id` | string | The node id. |
 | `title` | string | The node title, plain text. |
 | `level` | integer | The Markdown heading level the node was written at. It can differ from `depth`. |
-| `depth` | integer | Real depth in the tree; the root is `0`. |
-| `node_type` | string | `"text"`, `"file"`, `"link"` or `"group"`. (`"include"` only appears for a canvas that was never resolved, which `meshfox static` always does first.) A root (`depth` 0) of type `group` is a free board: the page header already shows its title, so the shipped templates draw no card for it, only its members. |
-| `position` | `Position`, optional | Present only when the node has all of `x`, `y`, `width` and `height` authored. Render at exactly these pixels; a node without it is plain flowed HTML and the browser sizes it. `x`/`y` are absolute: for a member of a `group` they are its group-relative coordinates resolved against the group's. Absent when a group above the node has no position of its own to resolve against. |
-| `authored_position` | `Position`, optional | The same four values exactly as written on the node, before a group's relative positions are resolved. A group can lay its children out on its own local board with these. |
-| `spatial_children` | boolean | Every direct child has an authored box, so the template may draw them on a coordinate board inside this node. |
+| `depth` | integer | Depth in the tree. The root is `0`. |
+| `node_type` | string | `"text"`, `"file"`, `"link"` or `"group"`. (`"include"` only appears for a canvas that was never resolved, which `meshfox static` always does first.) For a root group, a board layout can show the title in the page header and draw only the members. |
+| `position` | `Position`, optional | Present only when the node has all of `x`, `y`, `width` and `height` authored. Use these pixels for an absolute layout. A reading layout can ignore them. `x`/`y` are absolute: for a member of a `group` they are its group-relative coordinates resolved against the group's. Absent when a group above the node has no position of its own to resolve against. |
+| `authored_position` | `Position`, optional | The four coordinates and dimensions before group offsets are applied. A group can lay its children out on its own local board with these. |
+| `spatial_children` | boolean | The node has children and every direct child has an authored box, so the template may draw them on a coordinate board inside this node. |
 | `color` | string, optional | The node's own `color`, or one derived from its tags and the canvas's `meshfox:tag-color` defaults, as a CSS color. A numbered preset (`1`–`6`) has already been turned into its hex value. |
-| `tags` | list of strings | |
-| `html_body` | string | The node's Markdown body as HTML. Empty for a `group`. **Already markup: output it with `\| safe`** (see [Escaping and trust](#escaping-and-trust)). |
+| `tags` | list of strings | Tags attached to the node. |
+| `html_body` | string | The node's Markdown body as HTML. Empty for a `group`. Render with `\| safe` as shown in the reading page. |
 | `target` | string, optional | The target of a `file` or `link` node. |
 | `foldable` | boolean | Whether folding would hide anything: `false` for a title-only node without children. |
 | `folded` | boolean | Whether the node starts collapsed. A starting point only; never `true` when `foldable` is `false`. |
@@ -134,57 +206,43 @@ test them with `is defined` or `{% if %}`.
 `meshfox:edge`. The scripts in the shipped templates read exactly this list as
 JSON.
 
-| Field | Type | |
+| Field | Type | Meaning |
 |---|---|---|
 | `from`, `to` | string | Node ids. |
 | `kind` | string | `"tree"` for a parent → child edge, `"extra"` for a `meshfox:edge`. |
-| `label` | string, optional | |
+| `label` | string, optional | Text displayed on the connection. |
 | `color` | string, optional | A CSS color, set only on an `"extra"` edge (a numbered preset is already hex). |
 | `label_at` | integer or `null` | Label position along the edge, `0`–`1000`; `null` means the middle. |
 | `source_side`, `target_side` | `"left"`, `"right"`, `"top"`, `"bottom"` or `null` | The side the author pinned; `null` means choose automatically. |
 | `via` | list of `{x, y}` | Authored waypoints, relative to the source port. May be empty. |
 | `style` | string | `"solid"`, `"dashed"` or `"dotted"`. A `"tree"` edge is always `"solid"`. |
-| `arrow_start`, `arrow_end` | boolean | |
+| `arrow_start`, `arrow_end` | boolean | Whether to draw an arrowhead at each endpoint. |
 
 `label` and `color` are absent when unset, while `label_at`, `source_side` and
 `target_side` are `null`; keep that in mind when testing them in a template
 (the JSON handed to a script has the same shape).
 
-## Filters
-
-Everything Tera ships, plus one of meshfox's own:
-
-| Filter | |
-|---|---|
-| `script_json` | Any value as JSON that is safe inside a `<script type="application/json">` element. See [Escaping and trust](#escaping-and-trust). |
-
 ## Escaping and trust
 
-The exporter escapes `&`, `<`, `>`, `"` and `'`, leaving `/` literal in URLs
-and MIME types. This overrides Tera's default slash escaping. Attribute values
-must be quoted; HTML escaping is not JavaScript or CSS escaping.
+Meshfox enables HTML escaping on every `.tera` page. It escapes `&`, `<`, `>`, `"` and `'`. Slashes remain literal in URLs and MIME types. Quote attribute values and leave titles, tags and labels escaped. HTML escaping alone does not protect JavaScript or CSS contexts.
 
-Every `*.tera` page is **auto-escaped**: `{{ n.title }}`, `{{ t }}` for a tag,
-`{{ icon.href }}` and every other value are HTML-escaped, whatever the page's
-name. (Tera by itself only escapes names ending in `.html`, `.htm` or `.xml`;
-meshfox turns it on for `.tera` pages because ours end in `.tera`.) Do not
-disable it. A node title or tag is untrusted text and can contain markup.
+| Value | How to render it |
+| --- | --- |
+| A title or tag | Use normal Tera interpolation, such as `{{ n.title }}`. |
+| Rendered Markdown | Use `{{ n.html_body \| safe }}` inside an HTML element. |
+| Data for a script | Apply `script_json` followed by `safe` inside a JSON script element. |
 
-Two values are markup and must opt out with `| safe`:
+### Filters
 
-- `n.html_body`;
-- `site.edges | script_json`, inside a `<script type="application/json">`.
+Meshfox adds `script_json` to the built-in Tera filters. It accepts any serializable value. For example, expose the connections to a script that draws arrows.
 
-**Use `script_json`, not Tera's `json_encode`, to put data in a script
-element.** `json_encode` leaves `</script>` as it is, so an edge label
-containing it would end the element and the rest of the label would run as
-markup. `script_json` is `json_encode` with `<`, `>`, `&` and the two Unicode
-line separators written as `\uXXXX`; a JSON parser reads exactly the same data
-back.
+```html
+<script id="mesh-edge-data" type="application/json">{{ site.edges | script_json | safe }}</script>
+```
 
-What meshfox has already done to `html_body`, so that `| safe` is acceptable —
-the same rules the interactive web UI applies, and the exported page must not
-be more permissive than it:
+Tera’s `json_encode` can leave a literal `</script>` in an edge label. A browser would treat that string as the end of the element. `script_json` encodes angle brackets, ampersands and the two Unicode line separators as JSON escape sequences. Parsing restores the original characters.
+
+### Rendered Markdown
 
 - **Raw HTML is dropped.** `<script>`, `<div onclick=…>` and every other raw
   HTML tag, block or inline, written in a node's Markdown is removed, not
@@ -222,30 +280,30 @@ responsibility; the markup it hard-codes, and its own scripts, are trusted.
   copies a `file` node's target next to the site; with `--recursive` a
   `.canvas.md` target is rendered as a page of its own.
 
-## Connecting arrows: the DOM contract
+## Connecting arrows
 
-A static page cannot know where the browser will lay a node out, so arrows are
-drawn by a small script once the page has loaded. Both shipped templates use
-the same convention; a template that wants arrows should too:
+The reading page needs no drawing script. For a diagram, the Project and Archive templates use the following convention to match edges to elements after browser layout.
 
-- Render `site.edges` as JSON into `<script id="mesh-edge-data" type="application/json">{{ site.edges | script_json | safe }}</script>`.
-- Give every node element the DOM id `node-<id>` (`id="node-{{ n.id }}"`). The
-  script looks `from` and `to` up by it. A node that is not in the page — a
-  collapsed subtree, say — has no arrow.
-- Draw into your own overlay (the shipped `edges.js` files add SVG layers that
-  they create themselves and remove before redrawing).
+1. Embed the JSON element from the Filters section.
+2. Give every node an ID such as `node-{{ n.id }}`, as in the reading page.
+3. Resolve each endpoint after layout. Skip connections whose nodes are absent, for example when a subtree is collapsed.
 
-The scripts, the SVG classes and the CSS class names (`.node`, `.node-row`,
-`.tree`, `.group-canvas`, …) belong to the template: meshfox does not read or
-require any of them.
+```js
+const data = document.getElementById("mesh-edge-data");
+for (const edge of JSON.parse(data.textContent)) {
+  const source = document.getElementById("node-" + edge.from);
+  const target = document.getElementById("node-" + edge.to);
+  if (!source || !target) continue;
+  console.log(source.getBoundingClientRect(), target.getBoundingClientRect());
+}
+```
 
-## Checklist for a new template
+This example logs the endpoint rectangles. To draw arrows, see [edges.js](./site-template/edges.js). It creates SVG overlays and replaces them when redrawing. Meshfox leaves the CSS classes and overlay structure to the template.
 
-1. `template.toml` with `api_version = 1`.
-2. Escaping left on; `| safe` only on `html_body` and on `script_json` output.
-3. Guard every optional field (`is defined`, `{% if %}`) — see the tables.
-4. Relative URLs only for your own assets, so the site works under any path and
-   inside each `--recursive` subdirectory.
-5. Try it with a canvas whose titles, tags and edge labels contain `<` and
-   `&` (and `</script>`), a node with no children, a `group` with authored
-   positions, and an edge with a label.
+## Check a template before publishing
+
+- Open the root and a nested page. Verify styles, images, icons and the link home.
+- Render plain Markdown and a canvas with several levels of children. Check a leaf node and a group with manually positioned members.
+- Try titles and tags containing `<` and `&`. Check that a label containing `</script>` survives JSON parsing as text.
+- Check a page without optional values such as `color`, `canvas_commit` or `page_url`.
+- Review copied assets and cached output before publishing.
