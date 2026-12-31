@@ -3,6 +3,9 @@
 //! `configure` and `run`'s lazy "ask only what's missing" path.
 
 use meshfox_core::{VarDecl, VarType};
+use std::sync::atomic::AtomicBool;
+
+use crate::cancellable_input;
 use std::io::{self, IsTerminal, Write};
 
 /// Whether stdin is an interactive terminal — `configure`/`run` refuse to
@@ -23,15 +26,62 @@ pub fn stdin_is_tty() -> bool {
 /// retyping it. A `secret` declaration ignores `current` entirely and
 /// reads without echoing the input.
 pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
+    Ok(ask_inner(decl, current, None)?.value)
+}
+
+/// [`ask`] for a form field, where only what the person enters counts:
+/// `None` when they kept what was there (a bare Enter). `cancel` gives the
+/// question up (`ErrorKind::Interrupted`).
+pub fn ask_entered(
+    decl: &VarDecl,
+    current: Option<&str>,
+    cancel: &AtomicBool,
+) -> io::Result<Option<String>> {
+    let answer = ask_inner(decl, current, Some(cancel))?;
+    Ok(answer.entered.then_some(answer.value))
+}
+
+/// A prompt's result: the value, and whether the person entered it.
+struct Answer {
+    value: String,
+    entered: bool,
+}
+
+impl Answer {
+    fn entered(value: impl Into<String>) -> Self {
+        Answer {
+            value: value.into(),
+            entered: true,
+        }
+    }
+
+    fn kept(value: impl Into<String>) -> Self {
+        Answer {
+            value: value.into(),
+            entered: false,
+        }
+    }
+}
+
+fn ask_inner(
+    decl: &VarDecl,
+    current: Option<&str>,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<Answer> {
     let _waiting = crate::terminal_status::waiting(&decl.name);
     if decl.secret {
-        return ask_secret(decl);
+        let value = ask_secret(decl, cancel)?;
+        return Ok(if value.is_empty() {
+            Answer::kept(value)
+        } else {
+            Answer::entered(value)
+        });
     }
     // A `select` whose choices could not be computed has nothing to pick
     // from: keep what it has rather than loop on an unanswerable question.
     if let Some(source) = meshfox_core::pending_choices_source(decl) {
         return match current {
-            Some(c) => Ok(c.to_string()),
+            Some(c) => Ok(Answer::kept(c)),
             None => Err(io::Error::other(format!(
                 "{}: no choices are available (they come from {source}, which has no value)",
                 decl.name
@@ -50,18 +100,18 @@ pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
         } else {
             print_prompt(decl, current)?;
         }
-        let input = read_line()?;
+        let input = read_line(cancel)?;
 
         if input.is_empty() {
             match current {
-                Some(c) => return Ok(c.to_string()),
+                Some(c) => return Ok(Answer::kept(c)),
                 // A `String` declaration accepts an empty value same as any
                 // other (`validate_value` puts no constraint on it at all) —
                 // an empty answer here is a deliberate "leave it blank", not
                 // "didn't type anything yet". Every other type still needs a
                 // real answer (`Int`/`Bool` can't parse "", `Select` has no
                 // empty choice).
-                None if decl.var_type == VarType::String => return Ok(String::new()),
+                None if decl.var_type == VarType::String => return Ok(Answer::entered("")),
                 None => {
                     println!("A value is required.");
                     continue;
@@ -70,12 +120,12 @@ pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
         }
 
         if decl.nullable && meshfox_core::nullable::is_null(&input) {
-            return Ok(input);
+            return Ok(Answer::entered(input));
         }
 
         match decl.var_type {
             VarType::Select => match select_step(&decl.choices, &shown, &input) {
-                SelectStep::Chosen(choice) => return Ok(choice),
+                SelectStep::Chosen(choice) => return Ok(Answer::entered(choice)),
                 SelectStep::Narrowed(next) => {
                     shown = next;
                     continue;
@@ -87,28 +137,28 @@ pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
                 }
             },
             VarType::Bool => match input.to_ascii_lowercase().as_str() {
-                "y" | "yes" | "true" => return Ok("true".to_string()),
-                "n" | "no" | "false" => return Ok("false".to_string()),
+                "y" | "yes" | "true" => return Ok(Answer::entered("true")),
+                "n" | "no" | "false" => return Ok(Answer::entered("false")),
                 _ => {
                     println!("Please answer y or n.");
                     continue;
                 }
             },
             VarType::Int => match meshfox_core::validate_value(decl, &input) {
-                Ok(()) => return Ok(input),
+                Ok(()) => return Ok(Answer::entered(input)),
                 Err(e) => {
                     println!("{e}");
                     continue;
                 }
             },
             VarType::List => match list_from_prompt(decl, &input) {
-                Ok(stored) => return Ok(stored),
+                Ok(stored) => return Ok(Answer::entered(stored)),
                 Err(e) => {
                     println!("{e}");
                     continue;
                 }
             },
-            VarType::String => return Ok(input),
+            VarType::String => return Ok(Answer::entered(input)),
             VarType::Date | VarType::DateTime => {
                 let normalized = if decl.var_type == VarType::Date {
                     meshfox_core::datevars::normalize_date_input(&input)
@@ -120,7 +170,7 @@ pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
                         if v != input {
                             println!("→ {v}");
                         }
-                        return Ok(v);
+                        return Ok(Answer::entered(v));
                     }
                     Err(e) => {
                         println!("{e}");
@@ -129,7 +179,7 @@ pub fn ask(decl: &VarDecl, current: Option<&str>) -> io::Result<String> {
                 }
             }
             VarType::Dir | VarType::File => match meshfox_core::validate_value(decl, &input) {
-                Ok(()) => return Ok(input),
+                Ok(()) => return Ok(Answer::entered(input)),
                 Err(e) => {
                     println!("{e}");
                     continue;
@@ -274,14 +324,21 @@ fn list_from_prompt(decl: &VarDecl, input: &str) -> Result<String, String> {
     Ok(stored)
 }
 
-fn read_line() -> io::Result<String> {
+fn read_line(cancel: Option<&AtomicBool>) -> io::Result<String> {
+    if let Some(cancel) = cancel {
+        return Ok(cancellable_input::read_line(cancel)?.trim().to_string());
+    }
     let mut line = String::new();
     io::stdin().read_line(&mut line)?;
     Ok(line.trim().to_string())
 }
 
-fn ask_secret(decl: &VarDecl) -> io::Result<String> {
-    rpassword::prompt_password(format!("{}: ", decl.prompt))
+fn ask_secret(decl: &VarDecl, cancel: Option<&AtomicBool>) -> io::Result<String> {
+    let prompt = format!("{}: ", decl.prompt);
+    match cancel {
+        Some(cancel) => cancellable_input::read_hidden_line(&prompt, cancel),
+        None => rpassword::prompt_password(prompt),
+    }
 }
 
 #[cfg(test)]

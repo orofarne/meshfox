@@ -1473,7 +1473,9 @@ until a person sends or cancels the form:
   starts (neither at admission nor in the pre-run variable form) — unless a
   step *before* the form already reads it.
 - **Clients.** The CLI asks the fields at the terminal (`[Enter]` sends, `c`
-  cancels); with no terminal there is nobody to ask, so it cancels the form
+  cancels). Enter at a field keeps its value and doesn't count as changing it;
+  only what is typed is sent. If the form is sent or cancelled from another
+  client meanwhile, the question is dropped and the run goes on. With no terminal there is nobody to ask, so it cancels the form
   and fails with a clear error. The MCP `run` tool returns `status:
   "awaiting_form"` with the form's address (not an error) and the run keeps
   waiting in the worker; the agent answers with `form_submit`. The web UI

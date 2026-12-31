@@ -26,8 +26,11 @@ use meshfox_core::{ExtraEdge, FenceAttrsPatch, NodeMeta};
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 mod block_cmd;
+mod cancellable_input;
 mod console_cmd;
 mod coordinator;
 mod cores_cmd;
@@ -4195,9 +4198,16 @@ async fn drain_worker_run_events(
         // `ctrl_c` binding documents (recreating it too often leaves a gap
         // a real SIGINT can land in and be missed).
         let mut ctrl_c = std::pin::pin!(tokio::signal::ctrl_c());
+        // An event that arrived while the terminal was asking for a form.
+        let mut pending: Option<worker_client::RunEvent> = None;
         loop {
             tokio::select! {
-                event = rx.recv() => {
+                event = async {
+                    match pending.take() {
+                        Some(event) => Some(event),
+                        None => rx.recv().await,
+                    }
+                } => {
                     let Some(event) = event else {
                         // Channel closed without a terminal event reaching
                         // it (a dropped connection mid-stream) — nothing
@@ -4216,7 +4226,14 @@ async fn drain_worker_run_events(
                         worker_client::RunEvent::AwaitingForm { node_id, block, .. } => {
                             // The run is parked until this form is sent or
                             // cancelled; a cancel arrives as an `Error` event.
-                            answer_awaiting_form(port, &node_id, &block).await;
+                            match answer_awaiting_form(port, &node_id, &block, &mut rx, ctrl_c.as_mut()).await {
+                                FormPrompt::Done => {}
+                                FormPrompt::Overtaken(Some(event)) => pending = Some(event),
+                                FormPrompt::Overtaken(None) => break,
+                                FormPrompt::Interrupted => {
+                                    interrupt_run(port, current_step.as_ref(), name).await;
+                                }
+                            }
                         }
                         worker_client::RunEvent::FormAnswered { values, .. } => {
                             for (name, value) in values {
@@ -4290,17 +4307,7 @@ async fn drain_worker_run_events(
                     }
                 }
                 _ = &mut ctrl_c => {
-                    if let Some((node_id, block)) = &current_step {
-                        let _ = worker_client::kill_run(port, node_id, block).await;
-                    }
-                    eprintln!("^C — asked the worker to stop {name:?}");
-                    // No local `file_raws`/`write_all_files` to flush here
-                    // — the worker persists a `cache`d step's output as
-                    // each step actually completes (`crates/server/src/lib.rs`'s
-                    // own `persist` handling), not batched up for this
-                    // process to write out at the end the way the
-                    // in-process path's own `file_raws` map is.
-                    terminal_status::exit(130); // 128 + SIGINT, the usual convention
+                    interrupt_run(port, current_step.as_ref(), name).await;
                 }
             }
         }
@@ -4312,12 +4319,40 @@ async fn drain_worker_run_events(
     }
 }
 
+/// Ctrl-C on a worker run: asks the worker to stop it and exits. There are no
+/// local `file_raws` to flush — the worker persists a `cache`d step's output
+/// as each step completes.
+async fn interrupt_run(port: u16, current_step: Option<&(String, String)>, name: &str) {
+    if let Some((node_id, block)) = current_step {
+        let _ = worker_client::kill_run(port, node_id, block).await;
+    }
+    eprintln!("^C — asked the worker to stop {name:?}");
+    terminal_status::exit(130); // 128 + SIGINT, the usual convention
+}
+
+/// How the terminal's question about a parked form ended.
+enum FormPrompt {
+    /// The terminal sent or cancelled the form.
+    Done,
+    /// The run moved on first (the form was sent or cancelled elsewhere, or
+    /// the run was stopped): the event that said so, `None` if the stream
+    /// closed.
+    Overtaken(Option<worker_client::RunEvent>),
+    Interrupted,
+}
+
 /// A chain is parked on a `form` step: ask the person at the terminal, then
 /// send (or cancel) it so the worker's run goes on. Without a terminal there
 /// is nobody to ask, so the form is cancelled — the run fails with a clear
 /// error instead of waiting forever. (Send it from elsewhere with
 /// `meshfox form submit`, or run from a terminal.)
-async fn answer_awaiting_form(port: u16, node_id: &str, block: &str) {
+async fn answer_awaiting_form(
+    port: u16,
+    node_id: &str,
+    block: &str,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<worker_client::RunEvent>,
+    ctrl_c: std::pin::Pin<&mut impl std::future::Future<Output = std::io::Result<()>>>,
+) -> FormPrompt {
     let addr = format!("{node_id}/{block}");
     let cancel = || async {
         let _ = worker_client::cancel_form(port, node_id, block).await;
@@ -4327,7 +4362,7 @@ async fn answer_awaiting_form(port: u16, node_id: &str, block: &str) {
         Err(e) => {
             eprintln!("can't read form {addr}: {e}");
             cancel().await;
-            return;
+            return FormPrompt::Done;
         }
     };
     if !prompt::stdin_is_tty() {
@@ -4336,33 +4371,33 @@ async fn answer_awaiting_form(port: u16, node_id: &str, block: &str) {
              (run from a terminal, or send the form with `meshfox form submit`)"
         );
         cancel().await;
-        return;
+        return FormPrompt::Done;
     }
     let _waiting = terminal_status::waiting("form");
-    let send = info.send.clone();
-    let cancel_caption = info.cancel.clone();
-    let asked = tokio::task::spawn_blocking(
-        move || -> std::io::Result<Option<HashMap<String, String>>> {
-            for line in &info.text {
-                println!("{line}");
+    let give_up = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&give_up);
+    let mut asked = tokio::task::spawn_blocking(move || ask_form(&info, &flag));
+    // The run stays parked until the form is answered, so anything arriving on
+    // its stream means that happened somewhere else.
+    let asked = tokio::select! {
+        biased;
+        event = rx.recv() => {
+            give_up.store(true, Ordering::SeqCst);
+            let _ = asked.await;
+            eprintln!();
+            if matches!(event, Some(worker_client::RunEvent::FormAnswered { .. })) {
+                eprintln!("form {addr} was sent from elsewhere");
             }
-            eprint!("[Enter] {send}, [c] {cancel_caption}: ");
-            let _ = std::io::stderr().flush();
-            let mut answer = String::new();
-            std::io::stdin().read_line(&mut answer)?;
-            if answer.trim().eq_ignore_ascii_case("c") {
-                return Ok(None);
-            }
-            let mut values = HashMap::new();
-            for field in &info.fields {
-                let decl = var_decl_from_status(&field.var);
-                let value = prompt::ask(&decl, field.var.value.as_deref())?;
-                values.insert(field.var.name.clone(), value);
-            }
-            Ok(Some(values))
-        },
-    )
-    .await;
+            return FormPrompt::Overtaken(event);
+        }
+        _ = ctrl_c => {
+            give_up.store(true, Ordering::SeqCst);
+            let _ = asked.await;
+            eprintln!();
+            return FormPrompt::Interrupted;
+        }
+        asked = &mut asked => asked,
+    };
     match asked {
         Ok(Ok(Some(values))) => {
             if let Err(e) = worker_client::submit_form(port, node_id, block, values).await {
@@ -4377,6 +4412,42 @@ async fn answer_awaiting_form(port: u16, node_id: &str, block: &str) {
         }
         Err(_) => cancel().await,
     }
+    FormPrompt::Done
+}
+
+/// Asks a form's fields on the terminal. `None` is "cancel". Only what the
+/// person entered is returned: a field left alone with Enter keeps the run's
+/// value and isn't remembered.
+fn ask_form(
+    info: &worker_client::FormInfo,
+    give_up: &AtomicBool,
+) -> std::io::Result<Option<HashMap<String, String>>> {
+    for line in &info.text {
+        println!("{line}");
+    }
+    eprint!("[Enter] {}, [c] {}: ", info.send, info.cancel);
+    let _ = std::io::stderr().flush();
+    if cancellable_input::read_line(give_up)?
+        .trim()
+        .eq_ignore_ascii_case("c")
+    {
+        return Ok(None);
+    }
+    let mut values = HashMap::new();
+    for field in &info.fields {
+        let decl = var_decl_from_status(&field.var);
+        match prompt::ask_entered(&decl, field.var.value.as_deref(), give_up)? {
+            Some(value) => {
+                values.insert(field.var.name.clone(), value);
+            }
+            // A secret with no value at all stays an empty answer.
+            None if field.var.secret && !field.var.resolved => {
+                values.insert(field.var.name.clone(), String::new());
+            }
+            None => {}
+        }
+    }
+    Ok(Some(values))
 }
 
 fn confirm_block_run(blocks: &[String]) -> bool {
