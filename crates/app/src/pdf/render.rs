@@ -500,6 +500,7 @@ mod tests {
             title: "t".into(),
             root,
             edges: vec![],
+            title_anchor: None,
         };
         let dir =
             std::env::temp_dir().join(format!("meshfox-pdf-render-test-{}", std::process::id()));
@@ -521,6 +522,7 @@ mod tests {
             title: "t".into(),
             root,
             edges: vec![],
+            title_anchor: None,
         };
         let dir = std::env::temp_dir().join(format!(
             "meshfox-pdf-render-doc-test-{}",

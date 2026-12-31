@@ -23,7 +23,7 @@
 <main class="paper" id="content">
 <header class="masthead"><a href="{{ root_href }}">MESHFOX / DOCUMENTATION</a><span>{{ meshfox_version }}</span></header>
 <article id="node-{{ site.root.id }}">
-<h1>{{ site.title }}</h1>
+<h1{% if site.title_anchor %} id="{{ site.title_anchor }}"{% endif %}>{{ site.title }}</h1>
 {% if root_href != "./" %}<nav class="back" aria-label="Home"><a href="{{ root_href }}">← All documentation</a></nav>{% endif %}
 <div class="node-body">{{ site.root.html_body | safe }}</div>
 {% for child in site.root.children %}{{ macros::node(n=child, number=loop.index | as_str) }}{% endfor %}

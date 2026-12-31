@@ -219,7 +219,7 @@ fn three_readmes() -> Vec<(&'static str, String)> {
     let overview = page(
         "Overview",
         "## Config\n<!-- meshfox:node id=\"config\" -->\n\n\
-         [extension](../editors/vscode/README.md#heading-setup) \
+         [extension](../editors/vscode/README.md#setup) \
          [development](../editors/vscode/README.canvas.md#build) \
          [source](https://github.com/orofarne/meshfox/blob/main/README.md) \
          [code](../editors/vscode/main.ts)\n",
@@ -279,7 +279,7 @@ fn routes_move_pages_and_every_address_follows() {
         let read = |path: &str| std::fs::read_to_string(out.join(path)).unwrap();
         let overview = read("docs/interfaces/vscode/index.html");
         for link in [
-            format!("href=\"extension/{index}#heading-setup\""),
+            format!("href=\"extension/{index}#setup\""),
             format!("href=\"../../../project/vscode/{index}#node-build\""),
             "href=\"https://github.com/orofarne/meshfox/blob/main/README.md\"".to_string(),
         ] {
@@ -364,6 +364,41 @@ fn a_route_adds_no_page() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stderr(&output).contains("no page of this site links to it"));
     assert!(!out.join("other").exists());
+}
+
+#[test]
+fn a_document_page_has_githubs_heading_ids() {
+    let home = page(
+        "Home",
+        &[
+            file_node("guide", "GUIDE.md"),
+            "\n## Links\n<!-- meshfox:node id=\"links\" -->\n\n\
+             [view](./GUIDE.md#nodeview) [again](./GUIDE.md#setup-1) \
+             [title](./GUIDE.md#guide)\n"
+                .to_string(),
+        ]
+        .concat(),
+    );
+    let guide = "# Guide\n\n## NodeView\n\n## Setup\n\n## Setup\n\n\
+                 ## Guide\n\n## The `run` command\n\n[up](#nodeview)\n";
+    let out = fixture(&[("README.md", &home), ("GUIDE.md", guide)]);
+    assert_eq!(checker::check(&out, BASE_URL), Vec::<String>::new());
+    let html = std::fs::read_to_string(out.join("GUIDE/index.html")).unwrap();
+    for id in [
+        "guide",
+        "nodeview",
+        "setup",
+        "setup-1",
+        "guide-1",
+        "the-run-command",
+    ] {
+        assert_eq!(
+            html.matches(&format!(" id=\"{id}\"")).count(),
+            1,
+            "{id}:\n{html}"
+        );
+    }
+    assert!(html.contains(" id=\"node-document\""), "{html}");
 }
 
 /// A clean copy of the working tree: what is committed, with local changes on

@@ -80,6 +80,7 @@
 //!     Markdown on GitHub, not alongside the static site built from them.
 
 mod ansi;
+mod heading_ids;
 
 use meshfox_core::canvas::{ArrowEnd, Canvas, FileDisplay, Node, NodeType};
 use serde::Serialize;
@@ -95,6 +96,8 @@ pub struct SiteData {
     /// Structural and extra edges with authored labels/routes, available to
     /// templates that draw their own connectors.
     pub edges: Vec<EdgeView>,
+    /// The id of a plain Markdown page's title heading; `None` for a canvas.
+    pub title_anchor: Option<String>,
 }
 
 impl SiteData {
@@ -477,6 +480,7 @@ pub fn build_page_for_static_export(
         pretty_urls,
         pages,
         kind,
+        title: Some(&root_node.title),
     };
 
     let mut assets: Vec<Asset> = Vec::new();
@@ -502,7 +506,14 @@ pub fn build_page_for_static_export(
     let mut seen = std::collections::HashSet::new();
     assets.retain(|a| seen.insert(a.dest_rel.clone()));
 
-    Ok((SiteData { title, root, edges }, assets, canvas_links))
+    let title_anchor = title_anchor(kind, &title);
+    let site = SiteData {
+        title,
+        root,
+        edges,
+        title_anchor,
+    };
+    Ok((site, assets, canvas_links))
 }
 
 /// Builds the page data for a plain Markdown file reached through a `file`
@@ -1090,6 +1101,8 @@ struct RenderCtx<'a> {
     /// What this page is rendered from. A plain Markdown document adds
     /// nothing to the export, so it links only to pages that exist anyway.
     kind: PageKind,
+    /// The page's title, as its own heading.
+    title: Option<&'a str>,
 }
 
 /// A `file`-node's target resolved to a `.canvas.md` file while
@@ -1205,6 +1218,10 @@ pub struct TablePreview {
 pub struct NodePreviews {
     pub code: std::collections::HashMap<String, CodePreview>,
     pub tables: std::collections::HashMap<String, TablePreview>,
+}
+
+fn title_anchor(kind: PageKind, title: &str) -> Option<String> {
+    (kind == PageKind::Document).then(|| heading_ids::Ids::new().take(title))
 }
 
 /// GFM-flavored Markdown -> HTML, with meshfox's own fence attributes
@@ -1406,6 +1423,14 @@ fn render_markdown(
         }
     }
     let mut out = String::new();
+    if ctx.kind == PageKind::Document {
+        let mut ids = heading_ids::Ids::new();
+        // The page's title comes first, so a later heading like it is `-1`.
+        if let Some(title) = ctx.title {
+            ids.take(title);
+        }
+        ids.assign(&mut events);
+    }
     html::push_html(&mut out, events.into_iter());
     add_target_blank(&out)
 }
@@ -3707,7 +3732,7 @@ mod tests {
             site.root.html_body
         );
         assert!(
-            site.root.html_body.contains("<h2>Part</h2>"),
+            site.root.html_body.contains("<h2 id=\"part\">Part</h2>"),
             "{}",
             site.root.html_body
         );
