@@ -293,3 +293,41 @@ fn releasing_the_lease_on_a_child_worker_that_already_exited_is_not_an_error() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// The same for a block of the canvas's own, and often enough to catch a
+/// command that exits before its step is stopped.
+#[test]
+fn ctrl_c_returns_only_after_the_step_is_stopped() {
+    let runs: Vec<_> = (0..24)
+        .map(|_| {
+            std::thread::spawn(|| {
+                let (dir, parent) = fixture("", "", "");
+                std::fs::write(
+                    &parent,
+                    "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n\n\
+                     ```bash name=invoke\ntouch started; sleep 3; touch escaped\n```\n",
+                )
+                .unwrap();
+                let mut child = command(&dir, &parent)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                while !dir.join("started").exists() && std::time::Instant::now() < deadline {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                assert!(dir.join("started").exists());
+                unsafe {
+                    libc::kill(child.id() as i32, libc::SIGINT);
+                }
+                assert_eq!(child.wait().unwrap().code(), Some(130));
+                std::thread::sleep(std::time::Duration::from_secs(4));
+                assert!(!dir.join("escaped").exists(), "the step outlived the run");
+            })
+        })
+        .collect();
+    for run in runs {
+        run.join().unwrap();
+    }
+}

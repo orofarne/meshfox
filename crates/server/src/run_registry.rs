@@ -128,6 +128,10 @@ pub struct RunHandle {
     // already finished on its own) without panicking on an already-
     // consumed sender.
     kill_tx: Mutex<Option<oneshot::Sender<()>>>,
+    /// A kill that came before there was a driver to signal — between the
+    /// reservation, or the process's spawn, and `attach`. Guarded by
+    /// `kill_tx`'s lock.
+    kill_requested: AtomicBool,
     /// When this run started — same role `services::ServiceHandle::
     /// started_at` plays, for `GET /api/runs`'s own `uptimeMs` (lets a
     /// client that reconnects mid-run show a real elapsed time instead of
@@ -184,17 +188,33 @@ impl RunHandle {
 
     /// Signals this run's own drain task to kill the process — a no-op
     /// (returns `false`) if it already finished on its own or was already
-    /// killed by an earlier call. Every subscriber (this run's own
+    /// killed by an earlier call. A run no task drives yet is killed as soon
+    /// as one does. Every subscriber (this run's own
     /// originating connection *and* any later `/api/run/subscribe`
     /// watcher) sees the same `RunEvent::Done(Killed)` once the drain task
     /// actually notices, regardless of who called this.
     pub fn kill(&self) -> bool {
-        self.kill_tx
-            .lock()
-            .unwrap()
-            .take()
-            .map(|tx| tx.send(()))
-            .is_some()
+        let mut kill_tx = self.kill_tx.lock().unwrap();
+        match kill_tx.take() {
+            Some(tx) => tx.send(()).is_ok(),
+            // No driver yet, or `attach` is on its way to store one. After
+            // the run has ended this is remembered and never looked at.
+            None => {
+                matches!(*self.outcome.lock().unwrap(), RunOutcome::Running)
+                    && !self.kill_requested.swap(true, Ordering::SeqCst)
+            }
+        }
+    }
+
+    /// Where `attach` leaves the way to kill the run, using it at once if a
+    /// kill is already waiting.
+    fn set_killer(&self, tx: oneshot::Sender<()>) {
+        let mut kill_tx = self.kill_tx.lock().unwrap();
+        if self.kill_requested.load(Ordering::SeqCst) {
+            let _ = tx.send(());
+        } else {
+            *kill_tx = Some(tx);
+        }
     }
 
     /// Resolves this handle as `outcome` — but only if `attach` was never
@@ -237,6 +257,7 @@ pub fn reserve(node_id: String, block_name: String) -> Arc<RunHandle> {
         outcome: Arc::new(Mutex::new(RunOutcome::Running)),
         tx,
         kill_tx: Mutex::new(None),
+        kill_requested: AtomicBool::new(false),
         started_at: std::time::Instant::now(),
         attached: AtomicBool::new(false),
         run_id: Mutex::new(None),
@@ -264,7 +285,7 @@ pub fn attach(
         return;
     }
     let (kill_tx, mut kill_rx) = oneshot::channel();
-    *handle.kill_tx.lock().unwrap() = Some(kill_tx);
+    handle.set_killer(kill_tx);
     *handle.run_id.lock().unwrap() = ledger_row.as_ref().map(|(_, id)| *id);
 
     let task_handle = Arc::clone(handle);
@@ -358,7 +379,7 @@ pub(crate) fn attach_native<F, Fut>(
         return;
     }
     let (tx, rx) = oneshot::channel();
-    *handle.kill_tx.lock().unwrap() = Some(tx);
+    handle.set_killer(tx);
     *handle.run_id.lock().unwrap() = ledger_row.as_ref().map(|(_, id)| *id);
     let handle = Arc::clone(handle);
     tokio::spawn(async move {
@@ -393,6 +414,28 @@ mod tests {
 
     fn no_envs() -> [(&'static str, &'static str); 0] {
         []
+    }
+
+    #[tokio::test]
+    async fn a_kill_before_a_driver_exists_is_not_lost() {
+        let handle = reserve("root".to_string(), "work".to_string());
+        assert!(handle.kill());
+        assert!(!handle.kill(), "the second kill adds nothing");
+        let (_, mut events) = handle.subscribe_from(0);
+        attach_native(&handle, None, |_, mut kill| async move {
+            tokio::select! {
+                _ = &mut kill => RunOutcome::Killed,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {
+                    RunOutcome::Exited { exit_code: 0 }
+                }
+            }
+        });
+        let outcome = loop {
+            if let Ok(RunEvent::Done(outcome)) = events.recv().await {
+                break outcome;
+            }
+        };
+        assert!(matches!(outcome, RunOutcome::Killed), "{outcome:?}");
     }
 
     #[tokio::test]

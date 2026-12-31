@@ -3682,6 +3682,13 @@ async fn run_via_worker(
     let mut started_services: Vec<(String, String)> = Vec::new();
     let mut chain_ids = Vec::new();
 
+    // Listening from before the first request: a step can be running, and
+    // Ctrl-C pressed, before this process reads a word of its stream.
+    let interrupt_kind = tokio::signal::unix::SignalKind::interrupt();
+    let Ok(mut interrupt) = tokio::signal::unix::signal(interrupt_kind) else {
+        eprintln!("meshfox run: can't listen for Ctrl-C");
+        terminal_status::exit(1);
+    };
     for name in block_names {
         terminal_status::running(name);
         // Mirrors the in-process loop's own "not a fenced-block address —
@@ -3802,7 +3809,16 @@ async fn run_via_worker(
             }
             continue;
         }
-        match drain_worker_run_events(rx, port, name, &mut started_services, &mut chain_ids).await {
+        match drain_worker_run_events(
+            rx,
+            port,
+            name,
+            &mut started_services,
+            &mut chain_ids,
+            &mut interrupt,
+        )
+        .await
+        {
             DrainResult::Ok => {}
             DrainResult::Failed => had_failure = true,
             DrainResult::Conflict {
@@ -3826,6 +3842,7 @@ async fn run_via_worker(
                     &mut started_services,
                     approved,
                     &mut chain_ids,
+                    &mut interrupt,
                 )
                 .await
                 {
@@ -4193,6 +4210,7 @@ async fn drain_worker_run_events(
     name: &str,
     started_services: &mut Vec<(String, String)>,
     chain_ids: &mut Vec<i64>,
+    interrupt: &mut tokio::signal::unix::Signal,
 ) -> DrainResult {
     let mut had_failure = false;
     {
@@ -4201,15 +4219,19 @@ async fn drain_worker_run_events(
         // steps in sequence; only the currently-executing one is ever a
         // meaningful kill target.
         let mut current_step: Option<(String, String)> = None;
-        // One listener for this whole chain's stream, not recreated per
-        // event — same reasoning the in-process loop's own per-step
-        // `ctrl_c` binding documents (recreating it too often leaves a gap
-        // a real SIGINT can land in and be missed).
-        let mut ctrl_c = std::pin::pin!(tokio::signal::ctrl_c());
+        // Ctrl-C ends here, after the step is stopped, not in the embedded
+        // worker's own handler.
+        let _exit = meshfox_server::ExitHold::new();
         // An event that arrived while the terminal was asking for a form.
         let mut pending: Option<worker_client::RunEvent> = None;
         loop {
             tokio::select! {
+                // Ctrl-C first: the worker's own handler hears it too and
+                // stops the step, and that event must not pass for a failure.
+                biased;
+                _ = interrupt.recv() => {
+                    interrupt_run(port, current_step.as_ref(), name, &mut rx, interrupt).await;
+                }
                 event = async {
                     match pending.take() {
                         Some(event) => Some(event),
@@ -4234,12 +4256,17 @@ async fn drain_worker_run_events(
                         worker_client::RunEvent::AwaitingForm { node_id, block, .. } => {
                             // The run is parked until this form is sent or
                             // cancelled; a cancel arrives as an `Error` event.
-                            match answer_awaiting_form(port, &node_id, &block, &mut rx, ctrl_c.as_mut()).await {
+                            // The borrow of `interrupt` ends with the question.
+                            let prompt = {
+                                let ctrl_c = std::pin::pin!(interrupt.recv());
+                                answer_awaiting_form(port, &node_id, &block, &mut rx, ctrl_c).await
+                            };
+                            match prompt {
                                 FormPrompt::Done => {}
                                 FormPrompt::Overtaken(Some(event)) => pending = Some(event),
                                 FormPrompt::Overtaken(None) => break,
                                 FormPrompt::Interrupted => {
-                                    interrupt_run(port, current_step.as_ref(), name).await;
+                                    interrupt_run(port, current_step.as_ref(), name, &mut rx, interrupt).await;
                                 }
                             }
                         }
@@ -4314,9 +4341,6 @@ async fn drain_worker_run_events(
                         }
                     }
                 }
-                _ = &mut ctrl_c => {
-                    interrupt_run(port, current_step.as_ref(), name).await;
-                }
             }
         }
     }
@@ -4330,11 +4354,40 @@ async fn drain_worker_run_events(
 /// Ctrl-C on a worker run: asks the worker to stop it and exits. There are no
 /// local `file_raws` to flush — the worker persists a `cache`d step's output
 /// as each step completes.
-async fn interrupt_run(port: u16, current_step: Option<&(String, String)>, name: &str) {
+///
+/// The worker answers the request once it has passed it on, and a step runs
+/// in a process group of its own, which Ctrl-C doesn't reach: exiting before
+/// the run reports its end could leave the step running. A second Ctrl-C, or
+/// a worker that says nothing for a while, ends the wait.
+async fn interrupt_run(
+    port: u16,
+    current_step: Option<&(String, String)>,
+    name: &str,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<worker_client::RunEvent>,
+    interrupt: &mut tokio::signal::unix::Signal,
+) {
     if let Some((node_id, block)) = current_step {
         let _ = worker_client::kill_run(port, node_id, block).await;
     }
     eprintln!("^C — asked the worker to stop {name:?}");
+    let ended = async {
+        use worker_client::RunEvent::{Done, Error, Killed, StepStart};
+        while let Some(event) = rx.recv().await {
+            match event {
+                Done { .. } | Error { .. } | Killed { .. } => break,
+                // A step that had already begun, its start not yet read here.
+                StepStart { node_id, block } => {
+                    let _ = worker_client::kill_run(port, &node_id, &block).await;
+                }
+                _ => {}
+            }
+        }
+    };
+    tokio::select! {
+        _ = ended => {}
+        _ = interrupt.recv() => {}
+        _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+    }
     terminal_status::exit(130); // 128 + SIGINT, the usual convention
 }
 
@@ -4359,7 +4412,7 @@ async fn answer_awaiting_form(
     node_id: &str,
     block: &str,
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<worker_client::RunEvent>,
-    ctrl_c: std::pin::Pin<&mut impl std::future::Future<Output = std::io::Result<()>>>,
+    ctrl_c: std::pin::Pin<&mut impl std::future::Future>,
 ) -> FormPrompt {
     let addr = format!("{node_id}/{block}");
     let cancel = || async {
@@ -4532,6 +4585,7 @@ async fn retry_after_lock_conflict(
     started_services: &mut Vec<(String, String)>,
     approved: bool,
     chain_ids: &mut Vec<i64>,
+    interrupt: &mut tokio::signal::unix::Signal,
 ) -> bool {
     if !confirm_kill_and_retry(&conflict_block, owner_pid, owner_desc) {
         return false;
@@ -4556,7 +4610,7 @@ async fn retry_after_lock_conflict(
             return false;
         }
     };
-    match drain_worker_run_events(rx, port, name, started_services, chain_ids).await {
+    match drain_worker_run_events(rx, port, name, started_services, chain_ids, interrupt).await {
         DrainResult::Ok => true,
         DrainResult::Failed => false,
         DrainResult::Conflict {

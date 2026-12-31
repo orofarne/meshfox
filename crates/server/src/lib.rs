@@ -11844,6 +11844,29 @@ pub async fn serve_as_worker(
     axum::serve(listener, app).await
 }
 
+/// How many callers in this process mean to exit it themselves — see
+/// [`ExitHold`].
+static EXIT_HOLDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held by a command that hosts a worker in its own process and has its own
+/// way to finish after Ctrl-C: the worker's signal handler still stops
+/// everything, but leaves exiting, and the exit code, to that command.
+pub struct ExitHold(());
+
+impl ExitHold {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        EXIT_HOLDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        ExitHold(())
+    }
+}
+
+impl Drop for ExitHold {
+    fn drop(&mut self) {
+        EXIT_HOLDS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Ties every process this worker owns to this process's own lifetime for
 /// real — not just the graceful "no tabs left" path (`TabGuard`, which
 /// deliberately stays *up* while a service runs), but an involuntary
@@ -11950,6 +11973,13 @@ fn spawn_shutdown_signal_handler(state: Arc<AppState>) {
         // cooperative `yield_now`, gives the runtime's other worker
         // threads an actual window to pick up and finish each one first.
         tokio::time::sleep(Duration::from_millis(200)).await;
+        // Bounded, so a host stuck on the way out can't keep the process.
+        let host_deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while EXIT_HOLDS.load(std::sync::atomic::Ordering::SeqCst) > 0
+            && std::time::Instant::now() < host_deadline
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         std::process::exit(0);
     });
 }
