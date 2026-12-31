@@ -117,27 +117,20 @@ fn a_site_with_a_nested_page_has_no_problems() {
 }
 
 #[test]
-fn two_documents_at_one_address_are_reported() {
-    let home = page(
-        "Home",
-        &[
-            file_node("a", "editors/README.md"),
-            file_node("b", "editors/README.canvas.md"),
-        ]
-        .concat(),
-    );
-    let (a, b) = (page("A", ""), page("B", ""));
-    let out = fixture(&[
-        ("README.md", &home),
-        ("editors/README.md", &a),
-        ("editors/README.canvas.md", &b),
-    ]);
+fn a_repeated_sitemap_url_is_reported() {
+    let out = fixture(&[("README.md", &page("Home", ""))]);
+    let path = out.join("sitemap.xml");
+    let sitemap = std::fs::read_to_string(&path).unwrap();
+    let entry = sitemap
+        .split_inclusive("</url>\n")
+        .next()
+        .and_then(|head| head.find("  <url>").map(|at| head[at..].to_string()))
+        .unwrap();
+    write(&path, &sitemap.replace(&entry, &entry.repeat(2)));
     let problems = checker::check(&out, BASE_URL);
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.contains("/editors/README/ is listed more than once")),
-        "{problems:?}"
+    assert_eq!(
+        problems,
+        [format!("sitemap.xml: {BASE_URL}/ is listed more than once")]
     );
 }
 
@@ -171,6 +164,206 @@ fn a_file_missing_from_the_output_is_reported() {
             .any(|p| p.contains("missing") && p.contains("style.css")),
         "{problems:?}"
     );
+}
+
+/// Exports `files` with `routes`, returning the run's result and the output
+/// directory.
+fn routed(
+    files: &[(&str, &str)],
+    routes: &str,
+    template: &str,
+    pretty: bool,
+) -> (std::process::Output, PathBuf) {
+    let dir = scratch("routes");
+    for (name, contents) in files {
+        write(&dir.join("src").join(name), contents);
+    }
+    write(&dir.join("src/routes.toml"), routes);
+    let out = dir.join("out");
+    let mut command = meshfox(
+        env!("CARGO_BIN_EXE_meshfox"),
+        &dir.join("src"),
+        &dir.join("home"),
+    );
+    command
+        .args(["static", "README.md", "--template"])
+        .arg(repository().join(template))
+        .arg("--out")
+        .arg(&out)
+        .args(["--copy-files", "--recursive", "--routes", "routes.toml"]);
+    if template == "site-template-paper" {
+        command.arg("--sitemap");
+    }
+    if pretty {
+        command.arg("--pretty-urls");
+    }
+    (command.output().unwrap(), out)
+}
+
+fn stderr(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// The three VS Code documents of this repository, two of which would share
+/// one address.
+fn three_readmes() -> Vec<(&'static str, String)> {
+    let home = page(
+        "Home",
+        &[
+            file_node("overview", "docs/vscode.canvas.md"),
+            file_node("extension", "editors/vscode/README.md"),
+            file_node("development", "editors/vscode/README.canvas.md"),
+        ]
+        .concat(),
+    );
+    let overview = page(
+        "Overview",
+        "## Config\n<!-- meshfox:node id=\"config\" -->\n\n\
+         [extension](../editors/vscode/README.md#heading-setup) \
+         [development](../editors/vscode/README.canvas.md#build) \
+         [source](https://github.com/orofarne/meshfox/blob/main/README.md) \
+         [code](../editors/vscode/main.ts)\n",
+    );
+    let extension = "# Extension\n\n## Setup\n\n\
+                     [overview](../../docs/vscode.canvas.md#config)\n";
+    let development = page(
+        "Development",
+        "## Build\n<!-- meshfox:node id=\"build\" -->\n\n[home](../../README.md)\n",
+    );
+    vec![
+        ("README.md", home),
+        ("docs/vscode.canvas.md", overview),
+        ("editors/vscode/README.md", extension.to_string()),
+        ("editors/vscode/README.canvas.md", development),
+        ("editors/vscode/main.ts", "export {}\n".to_string()),
+    ]
+}
+
+fn borrowed<'a>(files: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str)> {
+    files.iter().map(|(n, c)| (*n, c.as_str())).collect()
+}
+
+const VSCODE_ROUTES: &str = "[routes]\n\
+    \"docs/vscode.canvas.md\" = \"docs/interfaces/vscode/\"\n\
+    \"editors/vscode/README.md\" = \"docs/interfaces/vscode/extension\"\n\
+    \"editors/vscode/README.canvas.md\" = \"project/vscode\"\n";
+
+#[test]
+fn documents_that_clash_are_refused_before_anything_is_written() {
+    let files = three_readmes();
+    let (output, out) = routed(&borrowed(&files), "", "site-template-paper", true);
+    assert!(!output.status.success());
+    let message = stderr(&output);
+    assert!(
+        message.contains("editors/vscode/README.md")
+            && message.contains("editors/vscode/README.canvas.md")
+            && message.contains("editors/vscode/README/index.html"),
+        "{message}"
+    );
+    assert!(!out.exists(), "something was written");
+}
+
+#[test]
+fn routes_move_pages_and_every_address_follows() {
+    let files = three_readmes();
+    for pretty in [true, false] {
+        let (output, out) = routed(
+            &borrowed(&files),
+            VSCODE_ROUTES,
+            "site-template-paper",
+            pretty,
+        );
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(checker::check(&out, BASE_URL), Vec::<String>::new());
+        let index = if pretty { "" } else { "index.html" };
+        let read = |path: &str| std::fs::read_to_string(out.join(path)).unwrap();
+        let overview = read("docs/interfaces/vscode/index.html");
+        for link in [
+            format!("href=\"extension/{index}#heading-setup\""),
+            format!("href=\"../../../project/vscode/{index}#node-build\""),
+            "href=\"https://github.com/orofarne/meshfox/blob/main/README.md\"".to_string(),
+        ] {
+            let link = link.replace('/', "&#x2F;");
+            let plain = link.replace("&#x2F;", "/");
+            assert!(
+                overview.contains(&link) || overview.contains(&plain),
+                "{plain} not in:\n{overview}"
+            );
+        }
+        let extension = read("docs/interfaces/vscode/extension/index.html");
+        assert!(extension.contains("#node-config"), "{extension}");
+        let sitemap = read("sitemap.xml");
+        for url in [
+            "/docs/interfaces/vscode/",
+            "/docs/interfaces/vscode/extension/",
+            "/project/vscode/",
+        ] {
+            assert!(
+                sitemap.contains(&format!("<loc>{BASE_URL}{url}</loc>")),
+                "{sitemap}"
+            );
+        }
+    }
+}
+
+#[test]
+fn routes_work_with_another_template() {
+    let files = three_readmes();
+    let (output, out) = routed(&borrowed(&files), VSCODE_ROUTES, "site-template", true);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(out.join("project/vscode/index.html").is_file());
+    assert!(!out.join("editors").exists());
+}
+
+#[test]
+fn a_route_cannot_leave_the_site_move_the_root_or_take_anothers_place() {
+    let files = three_readmes();
+    for (route, expected) in [
+        (
+            "\"docs/vscode.canvas.md\" = \"../up\"",
+            "not a directory below",
+        ),
+        (
+            "\"docs/vscode.canvas.md\" = \"/abs\"",
+            "not a directory below",
+        ),
+        ("\"docs/vscode.canvas.md\" = \".\"", "not a directory below"),
+        ("\"README.md\" = \"home\"", "stays at the root"),
+        ("\"missing.md\" = \"x\"", "missing.md"),
+        // A page where the template's own stylesheet goes.
+        (
+            "\"docs/vscode.canvas.md\" = \"style.css\"",
+            "needs as a directory",
+        ),
+    ] {
+        let routes = format!(
+            "[routes]\n{route}\n\
+            \"editors/vscode/README.canvas.md\" = \"project/vscode\"\n"
+        );
+        let (output, out) = routed(&borrowed(&files), &routes, "site-template-paper", true);
+        assert!(!output.status.success(), "{route} was accepted");
+        assert!(
+            stderr(&output).contains(expected),
+            "{route}: {}",
+            stderr(&output)
+        );
+        assert!(!out.exists(), "{route}: something was written");
+    }
+}
+
+#[test]
+fn a_route_adds_no_page() {
+    let home = page("Home", "");
+    let other = page("Other", "");
+    let (output, out) = routed(
+        &[("README.md", &home), ("other.canvas.md", &other)],
+        "[routes]\n\"other.canvas.md\" = \"other\"\n",
+        "site-template-paper",
+        true,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stderr(&output).contains("no page of this site links to it"));
+    assert!(!out.join("other").exists());
 }
 
 /// A clean copy of the working tree: what is committed, with local changes on

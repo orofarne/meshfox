@@ -23,7 +23,7 @@ use clap::{Args, Parser, Subcommand};
 use meshfox_core::{mdcanvas, pack, Canvas, FileDisplay, Node, NodeType, VarDecl, VarType};
 #[cfg(test)]
 use meshfox_core::{ExtraEdge, FenceAttrsPatch, NodeMeta};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,6 +48,7 @@ mod run_output;
 mod secret_cmd;
 mod serve;
 mod service_cmd;
+mod static_site;
 mod stats_cmd;
 mod status_cmd;
 mod syntax_registry;
@@ -904,6 +905,13 @@ enum Command {
         /// directory: leave it off for a site opened from disk (`file://`).
         #[arg(long)]
         pretty_urls: bool,
+        /// A TOML file choosing where pages are published: a `[routes]` table
+        /// from a source's path, relative to the input document's directory,
+        /// to the page's directory in the output, e.g. `"CLI.canvas.md" =
+        /// "docs/reference/cli"`. The input document stays at the root.
+        /// Adds no sources to the site. Requires `--recursive`.
+        #[arg(long, requires = "recursive")]
+        routes: Option<PathBuf>,
     },
     /// Export a canvas as a PDF, via a real (headless)
     /// Chrome/Chromium — a system install is used if one can be found
@@ -2058,6 +2066,7 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
             sitemap,
             sitemap_git_dates,
             pretty_urls,
+            routes,
         } => {
             let canvas_path = canvas.resolve().unwrap_or_else(find_canvas);
             static_cmd(
@@ -2070,6 +2079,7 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
                 sitemap,
                 sitemap_git_dates,
                 pretty_urls,
+                routes.as_deref(),
             )
         }
         Command::Pack {
@@ -7092,6 +7102,7 @@ fn static_cmd(
     sitemap: bool,
     sitemap_git_dates: bool,
     pretty_urls: bool,
+    routes: Option<&Path>,
 ) {
     if recursive && !copy_files {
         eprintln!("meshfox static: --recursive requires --copy-files");
@@ -7164,23 +7175,24 @@ fn static_cmd(
         eprintln!("meshfox static: failed to start a Tokio runtime: {e}");
         std::process::exit(1);
     });
-    let mut visited: HashSet<PathBuf> = HashSet::new();
-    let mut sitemap_entries: Vec<SitemapEntry> = Vec::new();
-    let mut count = runtime.block_on(render_canvas_site(
-        canvas_path.to_path_buf(),
-        canvas_path.to_path_buf(),
-        out_dir.to_path_buf(),
-        String::new(),
-        meshfox_export::PageKind::Canvas,
+    let routes = routes
+        .map(|path| static_site::load_routes(path, canvas_path))
+        .transpose()
+        .unwrap_or_else(|e| static_site::fail(&[e]));
+    let request = static_site::Request {
+        entry: canvas_path,
         template_dir,
-        &tera,
-        &config,
+        tera: &tera,
+        config: &config,
         copy_files,
         recursive,
         pretty_urls,
-        &mut visited,
-        &mut sitemap_entries,
-    ));
+        routes: routes.unwrap_or_default(),
+    };
+    let site = runtime.block_on(static_site::plan(&request));
+    let mut count = site.files.len();
+    runtime.block_on(site.write(out_dir));
+    let sitemap_entries = site.sitemap_entries;
 
     if sitemap {
         let base_url = config.base_url.as_deref().expect("checked non-None above");
@@ -7196,298 +7208,6 @@ fn static_cmd(
         "meshfox static: wrote {count} file(s) to {}",
         out_dir.display()
     );
-}
-
-/// Renders one canvas's own `SiteData` (worker-routed — see
-/// `worker_client::get_canvas`'s own doc comment) into `out_dir`, then —
-/// with `--recursive` — does the same for every `.canvas.md` `file`-node
-/// target it discovered along the way, into a nested `out_dir` of its own
-/// (`top_out_dir.join(&link.subdir)` — `link.subdir` already computed by
-/// `staticgen::build_for_static_export` relative to the *root* canvas's own
-/// position, not this canvas's — see `staticgen::CanvasLinkTarget`'s own
-/// doc comment for why that has to be a global, not a per-parent, slot).
-/// `visited` is the one thing shared, by mutable reference, across the
-/// *whole* recursive export — canonicalized canvas paths already rendered
-/// (or in the middle of being rendered further up the call stack), so a
-/// cycle (A links to B, B links back to A) renders each canvas exactly
-/// once rather than looping forever; a target already in `visited` returns
-/// `0` immediately, doing no work (its link already points at wherever it
-/// really rendered — `staticgen` computed that independently of whether
-/// this call happens to be the first or the tenth to reach it).
-///
-/// Returns the number of files written (this canvas's own, plus every
-/// nested one's, recursively) — `static_cmd`'s own final count.
-///
-/// A boxed, manually-recursive `async fn` (no `async-recursion`-style macro
-/// in this workspace) rather than a loop/worklist: `--recursive` is a tree
-/// walk with real per-canvas state (its own worker, own `SiteData`, own
-/// `--out` subtree) that reads naturally as "render this, then render what
-/// it points to," and Rust's own recursive-`async fn` size restriction is
-/// the only reason this needs `Pin<Box<..>>` at all — the recursion itself
-/// isn't otherwise unusual.
-#[allow(clippy::too_many_arguments)]
-fn render_canvas_site<'a>(
-    canvas_path: PathBuf,
-    // Fixed for the whole recursive export — this call's own canvas's path
-    // for the top-level call, unchanged on every further recursive call
-    // (never re-derived from `canvas_path`, which *does* change per call —
-    // see `staticgen::CanvasLinkTarget`'s own doc comment for why every
-    // canvas needs the same, single root to compute its own `--out`
-    // position against, not whichever canvas happens to link to it).
-    root_canvas_path: PathBuf,
-    top_out_dir: PathBuf,
-    current_slot: String,
-    kind: meshfox_export::PageKind,
-    template_dir: &'a Path,
-    tera: &'a tera::Tera,
-    config: &'a TemplateConfig,
-    copy_files: bool,
-    recursive: bool,
-    pretty_urls: bool,
-    visited: &'a mut HashSet<PathBuf>,
-    sitemap_entries: &'a mut Vec<SitemapEntry>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = usize> + 'a>> {
-    Box::pin(async move {
-        let canonical = canvas_path
-            .canonicalize()
-            .unwrap_or_else(|_| canvas_path.clone());
-        if !visited.insert(canonical) {
-            return 0;
-        }
-        let out_dir = if current_slot.is_empty() {
-            top_out_dir.clone()
-        } else {
-            top_out_dir.join(&current_slot)
-        };
-
-        // A document (plain Markdown file) has no canvas structure for a
-        // worker to serve: it is read directly, and its images too.
-        let (site, assets, canvas_links, port) = match kind {
-            meshfox_export::PageKind::Canvas => {
-                let port = coordinator::get_or_spawn(&canvas_path)
-                    .await
-                    .unwrap_or_else(|e| {
-                        eprintln!(
-                            "meshfox static: failed to start or reach the worker for {}: {e}",
-                            canvas_path.display()
-                        );
-                        std::process::exit(1);
-                    });
-                let canvas = worker_client::get_canvas(port).await.unwrap_or_else(|e| {
-                    eprintln!(
-                        "meshfox static: failed to read {} through the worker: {e}",
-                        canvas_path.display()
-                    );
-                    std::process::exit(1);
-                });
-
-                // Same "bare filename has an empty, not missing, parent" edge case
-                // `meshfox_server::get_node_file_content` handles — a canvas passed
-                // as just `README.md` (no directory component) resolves relative
-                // images/`display="code"` targets against the current directory.
-                let canvas_dir = canvas_path
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or_else(|| Path::new("."));
-                let previews = fetch_node_previews(port, &canvas)
-                    .await
-                    .unwrap_or_else(|errors| {
-                        for e in &errors {
-                            eprintln!("meshfox static: {e}");
-                        }
-                        std::process::exit(1);
-                    });
-                let access = meshfox_core::FileAccess::for_canvas_path(&canvas, &canvas_path);
-                let (site, assets, canvas_links) =
-                    meshfox_export::build_for_static_export_with_access(
-                        &canvas,
-                        canvas_dir,
-                        &root_canvas_path,
-                        &current_slot,
-                        config.links_base_url.as_deref(),
-                        Some(&previews),
-                        copy_files,
-                        recursive,
-                        pretty_urls,
-                        &access,
-                    )
-                    .unwrap_or_else(|errors| {
-                        for e in &errors {
-                            eprintln!("meshfox static: {e}");
-                        }
-                        std::process::exit(1);
-                    });
-                (site, assets, canvas_links, Some(port))
-            }
-            meshfox_export::PageKind::Document => {
-                let access = meshfox_core::FileAccess::for_canvas_path(
-                    &meshfox_core::Canvas::default(),
-                    &root_canvas_path,
-                );
-                let (site, assets) = meshfox_export::build_document_for_static_export(
-                    &canvas_path,
-                    &root_canvas_path,
-                    &current_slot,
-                    config.links_base_url.as_deref(),
-                    pretty_urls,
-                    &access,
-                )
-                .unwrap_or_else(|errors| {
-                    for e in &errors {
-                        eprintln!("meshfox static: {e}");
-                    }
-                    std::process::exit(1);
-                });
-                (site, assets, Vec::new(), None)
-            }
-        };
-
-        let mut context = tera::Context::new();
-        context.insert("site", &site);
-        context.insert("page_kind", &kind);
-        // Relative URL of the site root from this page (`./`, `../`, `../../`).
-        let depth = current_slot.split('/').filter(|p| !p.is_empty()).count();
-        context.insert(
-            "root_href",
-            &if depth == 0 {
-                "./".to_string()
-            } else {
-                "../".repeat(depth)
-            },
-        );
-        context.insert("icons", &config.icons);
-        // `meshfox_version` is always set (same string `--version` prints —
-        // whichever binary is running this export); `canvas_commit` is the
-        // canvas's own repo HEAD, short form, and `None` when `canvas_dir`
-        // isn't inside a git working tree — a template decides for itself
-        // whether to show either at all.
-        context.insert("meshfox_version", VERSION);
-        let canvas_dir = canvas_path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        context.insert("canvas_commit", &canvas_git_commit(canvas_dir));
-
-        let mut count = 0;
-        for name in tera.get_template_names() {
-            // A `_`-prefixed basename is a partial — imported by another
-            // template (`{% import "_macros.html.tera" as macros %}`),
-            // never rendered as its own output page. Same convention
-            // Jekyll/Eleventy use for includes/partials.
-            let is_partial = Path::new(name)
-                .file_name()
-                .and_then(|f| f.to_str())
-                .is_some_and(|b| b.starts_with('_'));
-            if is_partial {
-                continue;
-            }
-            let page_rel = Path::new(name).with_extension("");
-            let out_rel = if current_slot.is_empty() {
-                page_rel.to_string_lossy().replace('\\', "/")
-            } else {
-                format!(
-                    "{current_slot}/{}",
-                    page_rel.to_string_lossy().replace('\\', "/")
-                )
-            };
-            // Each template output has its own URL, including non-index pages.
-            let page_url = config
-                .base_url
-                .as_deref()
-                .map(|base| static_page_url(base, &out_rel));
-            context.insert("page_url", &page_url);
-            let rendered = tera.render(name, &context).unwrap_or_else(|e| {
-                let cause = error_chain(&e);
-                eprintln!(
-                    "meshfox static: failed to render {name} for {}: {cause}",
-                    canvas_path.display()
-                );
-                if cause.contains("not found in context") {
-                    eprintln!(
-                        "meshfox static: the template uses a variable this meshfox ({VERSION}) \
-                         does not provide — it may be written for a newer meshfox; update it, or \
-                         guard the variable with `| default(value=...)`"
-                    );
-                }
-                std::process::exit(1);
-            });
-            write_output_file(&out_dir.join(&page_rel), rendered.as_bytes()).unwrap_or_else(|e| {
-                eprintln!("meshfox static: {e}");
-                std::process::exit(1);
-            });
-            count += 1;
-            sitemap_entries.push(SitemapEntry {
-                out_rel,
-                canvas_path: canvas_path.clone(),
-            });
-        }
-
-        // Every nested canvas's own render gets its own full copy of the
-        // template's static assets, not a shared/relative-linked one —
-        // simplest correct thing regardless of nesting depth (a relative
-        // `./style.css`-style reference in a template stays correct from
-        // any nested `--out` subdirectory this way), at the cost of some
-        // duplicated bytes on disk for a deeply cross-linked set of
-        // canvases. `--recursive` is still experimental; worth revisiting
-        // if that turns out to matter in practice.
-        count += copy_template_assets(template_dir, template_dir, &out_dir).unwrap_or_else(|e| {
-            eprintln!("meshfox static: {e}");
-            std::process::exit(1);
-        });
-
-        for asset in &assets {
-            // Worker-routed, not `std::fs::read(&asset.source)`: the same
-            // bytes either way (the worker reads fresh off disk too, no
-            // in-memory staleness risk for file *content* the way there is
-            // for canvas *text* — see `worker_client::get_relative_file`'s
-            // own doc comment), but this way nothing in `meshfox static`
-            // reads the canvas directory directly at all any more.
-            // External assets carry their original source base/path; the
-            // namespaced output destination is not a source filesystem path.
-            let result = match (&asset.include_asset, port) {
-                (Some((dir, file)), Some(port)) => {
-                    worker_client::get_include_asset(port, dir, file).await
-                }
-                (None, Some(port)) => worker_client::get_relative_file(port, &asset.dest_rel).await,
-                (_, None) => tokio::fs::read(&asset.source)
-                    .await
-                    .map_err(|e| e.to_string()),
-            };
-            let bytes = result.unwrap_or_else(|e| {
-                eprintln!(
-                    "meshfox static: failed to read {} through the worker: {e}",
-                    asset.dest_rel
-                );
-                std::process::exit(1);
-            });
-            write_output_file(&out_dir.join(&asset.dest_rel), &bytes).unwrap_or_else(|e| {
-                eprintln!("meshfox static: {e}");
-                std::process::exit(1);
-            });
-            count += 1;
-        }
-
-        for link in &canvas_links {
-            count += render_canvas_site(
-                link.resolved.clone(),
-                root_canvas_path.clone(),
-                top_out_dir.clone(),
-                link.subdir.clone(),
-                link.kind,
-                template_dir,
-                tera,
-                config,
-                copy_files,
-                recursive,
-                pretty_urls,
-                visited,
-                sitemap_entries,
-            )
-            .await;
-        }
-
-        count
-    })
 }
 
 /// `out`'s default (`--out` omitted): `canvas_path`'s own filename with its
@@ -7562,40 +7282,34 @@ fn pdf_cmd(canvas_path: &Path, out: Option<&Path>, force: bool, mode: Option<pdf
     println!("meshfox pdf: wrote {}", out_path.display());
 }
 
-/// Recursively copies every non-`.tera` file under `dir` (a subtree of
-/// `root`) into `out_root` at the same relative path — CSS, fonts, and any
-/// other asset a template needs verbatim. `.tera` files are rendered
-/// separately by the caller through a proper glob-registered `Tera`
-/// instance (needed for cross-file `{% import %}`), not copied here; nor is
-/// `root`'s own `template.toml` (see `TEMPLATE_CONFIG_FILE`/
-/// `load_template_config`) — a template's own config, not one of its pages.
-/// Returns the number of files copied.
-fn copy_template_assets(root: &Path, dir: &Path, out_root: &Path) -> Result<usize, String> {
-    let mut count = 0;
-    for entry in
-        std::fs::read_dir(dir).map_err(|e| format!("failed to read {}: {e}", dir.display()))?
-    {
-        let entry = entry.map_err(|e| format!("failed to read {}: {e}", dir.display()))?;
-        let path = entry.path();
-        if path.is_dir() {
-            count += copy_template_assets(root, &path, out_root)?;
-            continue;
+/// Every file of a template that is copied as it is, with its path below the
+/// output directory: all but the `.tera` templates and the template's config.
+fn template_asset_files(root: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+    let mut found = Vec::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let failed = |e: std::io::Error| format!("failed to read {}: {e}", dir.display());
+        for entry in std::fs::read_dir(&dir).map_err(failed)? {
+            let path = entry.map_err(failed)?.path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) == Some("tera")
+                || path == root.join(TEMPLATE_CONFIG_FILE)
+            {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
+            found.push((path, rel));
         }
-        if path.extension().and_then(|e| e.to_str()) == Some("tera") {
-            continue;
-        }
-        if path == root.join(TEMPLATE_CONFIG_FILE) {
-            continue;
-        }
-        let rel = path
-            .strip_prefix(root)
-            .expect("walked from root, so always a prefix");
-        let bytes =
-            std::fs::read(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-        write_output_file(&out_root.join(rel), &bytes)?;
-        count += 1;
     }
-    Ok(count)
+    found.sort();
+    Ok(found)
 }
 
 fn write_output_file(path: &Path, bytes: &[u8]) -> Result<(), String> {

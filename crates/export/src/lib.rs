@@ -367,6 +367,40 @@ pub fn build_for_static_export(
     )
 }
 
+/// What a whole export knows about its pages: where the project put them
+/// (`--routes`), and which sources are published at all.
+#[derive(Debug, Clone, Default)]
+pub struct PageMap {
+    /// Canonical source path to its page's directory, for sources whose place
+    /// the project chose itself.
+    pub routes: std::collections::HashMap<PathBuf, String>,
+    /// Canonical paths of every source that has a page. `None` while that
+    /// isn't known yet.
+    pub published: Option<std::collections::HashSet<PathBuf>>,
+}
+
+impl PageMap {
+    /// The directory, relative to the `--out` root (`""` is the root), of the
+    /// page rendered from `resolved`. The one place a page's address is
+    /// decided.
+    fn slot(&self, resolved: &Path, root_canvas_path: &Path) -> String {
+        if resolved == root_canvas_path {
+            return String::new();
+        }
+        if let Some(slot) = self.routes.get(resolved) {
+            return slot.clone();
+        }
+        let root_dir = root_canvas_path.parent().unwrap_or(root_canvas_path);
+        canvas_link_subdir(resolved, root_dir)
+    }
+
+    fn is_published(&self, resolved: &Path) -> bool {
+        self.published
+            .as_ref()
+            .is_some_and(|p| p.contains(resolved))
+    }
+}
+
 /// Export with the current document's resolved filesystem permissions.
 #[allow(clippy::too_many_arguments)]
 pub fn build_for_static_export_with_access(
@@ -380,6 +414,39 @@ pub fn build_for_static_export_with_access(
     recursive: bool,
     pretty_urls: bool,
     access: &meshfox_core::FileAccess,
+) -> Result<(SiteData, Vec<Asset>, Vec<CanvasLinkTarget>), Vec<CopyFilesTargetError>> {
+    build_page_for_static_export(
+        canvas,
+        canvas_dir,
+        root_canvas_path,
+        current_slot,
+        links_base_url,
+        previews,
+        copy_files,
+        recursive,
+        pretty_urls,
+        access,
+        &PageMap::default(),
+        PageKind::Canvas,
+    )
+}
+
+/// [`build_for_static_export_with_access`] for one page of an export whose
+/// pages are described by `pages`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_page_for_static_export(
+    canvas: &Canvas,
+    canvas_dir: &Path,
+    root_canvas_path: &Path,
+    current_slot: &str,
+    links_base_url: Option<&str>,
+    previews: Option<&NodePreviews>,
+    copy_files: bool,
+    recursive: bool,
+    pretty_urls: bool,
+    access: &meshfox_core::FileAccess,
+    pages: &PageMap,
+    kind: PageKind,
 ) -> Result<(SiteData, Vec<Asset>, Vec<CanvasLinkTarget>), Vec<CopyFilesTargetError>> {
     let canvas_dir = canvas_dir
         .canonicalize()
@@ -408,6 +475,8 @@ pub fn build_for_static_export_with_access(
         copy_files,
         recursive,
         pretty_urls,
+        pages,
+        kind,
     };
 
     let mut assets: Vec<Asset> = Vec::new();
@@ -451,6 +520,30 @@ pub fn build_document_for_static_export(
     pretty_urls: bool,
     access: &meshfox_core::FileAccess,
 ) -> Result<(SiteData, Vec<Asset>), Vec<CopyFilesTargetError>> {
+    let (site, assets, _links) = build_document_page(
+        markdown_path,
+        root_canvas_path,
+        current_slot,
+        links_base_url,
+        pretty_urls,
+        access,
+        &PageMap::default(),
+    )?;
+    Ok((site, assets))
+}
+
+/// [`build_document_for_static_export`] for one page of an export whose pages
+/// are described by `pages`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_document_page(
+    markdown_path: &Path,
+    root_canvas_path: &Path,
+    current_slot: &str,
+    links_base_url: Option<&str>,
+    pretty_urls: bool,
+    access: &meshfox_core::FileAccess,
+    pages: &PageMap,
+) -> Result<(SiteData, Vec<Asset>, Vec<CanvasLinkTarget>), Vec<CopyFilesTargetError>> {
     let source = std::fs::read_to_string(markdown_path).map_err(|e| {
         vec![CopyFilesTargetError {
             node_id: "document".to_string(),
@@ -508,7 +601,7 @@ pub fn build_document_for_static_export(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let (site, assets, _links) = build_for_static_export_with_access(
+    build_page_for_static_export(
         &canvas,
         dir,
         root_canvas_path,
@@ -519,8 +612,9 @@ pub fn build_document_for_static_export(
         true,
         pretty_urls,
         access,
-    )?;
-    Ok((site, assets))
+        pages,
+        PageKind::Document,
+    )
 }
 
 /// The document's title (its first `# ` line, else the file stem) and the
@@ -992,6 +1086,10 @@ struct RenderCtx<'a> {
     /// `--pretty-urls`: links to other rendered pages name the directory
     /// (`x/`) rather than its `index.html`. See `pretty_page_path`.
     pretty_urls: bool,
+    pages: &'a PageMap,
+    /// What this page is rendered from. A plain Markdown document adds
+    /// nothing to the export, so it links only to pages that exist anyway.
+    kind: PageKind,
 }
 
 /// A `file`-node's target resolved to a `.canvas.md` file while
@@ -1861,21 +1959,7 @@ fn canvas_page_href(
     ctx: &RenderCtx,
     canvas_links: &mut Vec<CanvasLinkTarget>,
 ) -> String {
-    let root_canvas_dir = ctx
-        .root_canvas_path
-        .parent()
-        .unwrap_or(ctx.root_canvas_path);
-    // The root canvas itself always renders at the `--out` root
-    // (`current_slot: ""`) by convention, not wherever
-    // `canvas_link_subdir` would naively place it by its own
-    // filename — a link back to it (directly, or via a longer
-    // cycle) needs to land there too, not at a nonexistent
-    // filename-derived subdirectory.
-    let target_slot = if resolved == ctx.root_canvas_path {
-        String::new()
-    } else {
-        canvas_link_subdir(&resolved, root_canvas_dir)
-    };
+    let target_slot = ctx.pages.slot(&resolved, ctx.root_canvas_path);
     let href_dir = relative_slot_path(ctx.current_slot, &target_slot);
     let (path, fragment) = url.split_once('#').unwrap_or((url, ""));
     let mut href = page_href(&href_dir, ctx);
@@ -1910,8 +1994,39 @@ fn resolve_canvas_page_link(
     if !(ctx.copy_files && ctx.recursive) || is_external_or_absolute(url) {
         return None;
     }
+    // A link between pages of this site goes to the page, wherever the two
+    // sources are: it reads nothing, so the canvas's own file access doesn't
+    // limit it.
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    if let Some(target) = (!path.is_empty())
+        .then(|| base_dir.join(path).canonicalize().ok())
+        .flatten()
+        .filter(|target| ctx.pages.is_published(target))
+    {
+        let slot = ctx.pages.slot(&target, ctx.root_canvas_path);
+        let mut href = page_href(&relative_slot_path(ctx.current_slot, &slot), ctx);
+        let (before, fragment) = url.split_once('#').unwrap_or((url, ""));
+        if let Some((_, query)) = before.split_once('?') {
+            href.push('?');
+            href.push_str(query);
+        }
+        if !fragment.is_empty() {
+            // A canvas anchors its nodes; a document's headings keep theirs.
+            href.push_str(if is_canvas_file(&target) {
+                "#node-"
+            } else {
+                "#"
+            });
+            href.push_str(fragment);
+        }
+        return Some(href);
+    }
+    // Otherwise a canvas's link to a canvas publishes it; a document's adds
+    // nothing to the site.
     let resolved = resolve_canvas_relative(url, base_dir, ctx.access)?;
-    is_canvas_file(&resolved).then(|| canvas_page_href(url, resolved, ctx, canvas_links))
+    let adds_pages = ctx.kind == PageKind::Canvas || ctx.pages.published.is_none();
+    (adds_pages && is_canvas_file(&resolved))
+        .then(|| canvas_page_href(url, resolved, ctx, canvas_links))
 }
 
 /// A target that resolves to a `.canvas.md` file, with `ctx.recursive`:
@@ -1962,11 +2077,7 @@ fn resolve_file_target_for_copy(
         // page (see `build_document_for_static_export`) rather than copied
         // as inert source text.
         Some(resolved) if ctx.recursive && is_plain_markdown_file(&resolved) => {
-            let root_canvas_dir = ctx
-                .root_canvas_path
-                .parent()
-                .unwrap_or(ctx.root_canvas_path);
-            let target_slot = canvas_link_subdir(&resolved, root_canvas_dir);
+            let target_slot = ctx.pages.slot(&resolved, ctx.root_canvas_path);
             let href_dir = relative_slot_path(ctx.current_slot, &target_slot);
             canvas_links.push(CanvasLinkTarget {
                 resolved,
