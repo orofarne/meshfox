@@ -11,7 +11,7 @@ Look up the syntax of a canvas, the behavior of a block, or a setting on the mac
 | How do I format text, math, and images? | [Markdown extensions](./MARKDOWN.md) |
 | Which blocks run, and in what order? | [Block execution](./docs/reference/blocks.canvas.md) |
 | Where does a value come from? | [Variables and forms](./docs/reference/variables.canvas.md) · [Inputs and forms](./docs/guides/inputs.canvas.md) |
-| How do I check a rule or generate a table? | Constraints below · [Constraints Demo](./examples/constraints.canvas.md) |
+| How do I check a rule or generate a table? | [Starlark reference](./docs/reference/starlark.canvas.md) · [Constraints Demo](./examples/constraints.canvas.md) |
 | Where do I set paths, interpreters, and session limits? | Configuration below |
 | How do I export a PDF or a static site? | [Export](./EXPORT.canvas.md) · [Template API](./TEMPLATES.md) |
 
@@ -79,6 +79,13 @@ The specification also covers resolution order, type conversion, dynamic choices
 A ` ```starlark constraint ` fence is a sandboxed Starlark contract living right in a node's own Markdown body — a way to assert invariants a canvas should hold (e.g. "every node tagged `table` has exactly one `file` child"), checked by `meshfox check` rather than only by convention. See SPEC.md's "Constraint fences" (linked above, under "File format") for the full reference. The worked example below actually runs — `meshfox check examples/constraints.canvas.md` from the repo root — and shows the newest piece: a constraint reading a `file`-type node's own already-declared target (`.content()`/`.json()`/`.yaml()`/`.toml()`/`.csv()`), the same mechanism `LICENSE.canvas.md` below uses for real, to keep this project's own dependency tables honest.
 
 `starlark render` uses the same document API to generate Markdown, such as a live table of node counts by tag. Its source starts collapsed in WebUI and TUI; the result updates with document changes and is never written back to the source file. `md.table()`, `md.text()`, `md.link()`, `md.image()`, `md.code()` and `md.raw()` return typed `MarkdownFragment` values so builders can compose markup without escaping it twice. Both fence kinds also have `json`, `re` (regular expressions), `math` and `fmt` (`fmt.float(x, 2)` for `%.2f`). See SPEC.md's "Computed Starlark views" and the tag-summary block in the example below.
+
+### Starlark reference
+<!-- meshfox:node id="starlark-reference" type="file" -->
+
+[Inspect nodes, check rules, and generate Markdown views](./docs/reference/starlark.canvas.md)
+
+This reference checks its own API sections and builds a table showing which ones include an example.
 
 ### Worked example
 <!-- meshfox:node id="constraints-example" type="file" -->
