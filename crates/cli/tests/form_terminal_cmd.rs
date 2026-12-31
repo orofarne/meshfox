@@ -248,3 +248,19 @@ fn echo_is_back_after_a_secret_question_is_dropped() {
         term.finish();
     }
 }
+
+#[test]
+fn ctrl_c_at_a_form_stops_the_run_at_once() {
+    let project = Project::new();
+    let mut term = project.terminal(&["run", "show"], false);
+    term.read_until("[c] Cancel: ");
+    let pressed = Instant::now();
+    term.send("\x03");
+    let status = term.child.wait().expect("meshfox exits");
+    assert_eq!(status.exit_code(), 130, "{status:?}");
+    assert!(
+        pressed.elapsed() < Duration::from_secs(4),
+        "waited for a run nothing was going to end: {:?}",
+        pressed.elapsed()
+    );
+}

@@ -4266,6 +4266,8 @@ async fn drain_worker_run_events(
                                 FormPrompt::Overtaken(Some(event)) => pending = Some(event),
                                 FormPrompt::Overtaken(None) => break,
                                 FormPrompt::Interrupted => {
+                                    // A parked run ends by its form, not by a kill.
+                                    let _ = worker_client::cancel_form(port, &node_id, &block).await;
                                     interrupt_run(port, current_step.as_ref(), name, &mut rx, interrupt).await;
                                 }
                             }
