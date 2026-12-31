@@ -66,12 +66,6 @@ enum Entry {
     Site,
 }
 
-const SITE_ROUTES: &str = "[routes]\n\
-    \"PROJECT.canvas.md\" = \"project\"\n\
-    \"docs/interfaces/vscode.canvas.md\" = \"docs/interfaces/vscode\"\n\
-    \"editors/vscode/README.md\" = \"docs/interfaces/vscode/extension\"\n\
-    \"editors/vscode/README.canvas.md\" = \"project/vscode\"\n";
-
 /// The export `scripts/build-site.sh` runs, from the given entry point.
 fn export(binary: &str, source: &Path, home: &Path, out: &Path, entry: Entry) {
     let mut command = meshfox(binary, source, home);
@@ -98,11 +92,8 @@ fn export(binary: &str, source: &Path, home: &Path, out: &Path, entry: Entry) {
     if entry != Entry::Fixture {
         command.arg("--sitemap-git-dates");
     }
-    if entry == Entry::Site {
-        // The two README files of the VS Code extension clash without it.
-        let routes = home.join("routes.toml");
-        write(&routes, SITE_ROUTES);
-        command.arg("--routes").arg(routes);
+    if entry != Entry::Fixture {
+        command.arg("--routes").arg(source.join("routes.toml"));
     }
     println!("{command:?}");
     run(&mut command);
@@ -443,19 +434,19 @@ fn clean_copy(into: &Path) {
         .args(["clone", "--quiet", "--local"])
         .arg(&repo)
         .arg(into));
-    let changed = Command::new("git")
-        .current_dir(&repo)
-        .args([
-            "ls-files",
-            "--modified",
-            "--others",
-            "--deleted",
-            "--exclude-standard",
-            "-z",
-        ])
-        .output()
-        .unwrap();
-    for name in String::from_utf8_lossy(&changed.stdout).split_terminator('\0') {
+    // What differs from HEAD, staged or not, and what git doesn't track yet.
+    let list = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+        out.stdout
+    };
+    let mut changed = list(&["diff", "--name-only", "--no-renames", "-z", "HEAD"]);
+    changed.extend(list(&["ls-files", "--others", "--exclude-standard", "-z"]));
+    for name in String::from_utf8_lossy(&changed).split_terminator('\0') {
         let (from, to) = (repo.join(name), into.join(name));
         if from.is_file() {
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -499,14 +490,14 @@ fn assert_no_problems(out: &Path, problems: &[String]) {
 }
 
 #[test]
-#[ignore = "needs duckdb, and fails while the README clash and broken links are open"]
+#[ignore = "needs duckdb"]
 fn this_repositorys_site() {
     let (out, problems) = check_repository(Entry::Readme);
     assert_no_problems(&out, &problems);
 }
 
 #[test]
-#[ignore = "needs duckdb, and fails while links in some examples are broken"]
+#[ignore = "needs duckdb"]
 fn the_new_entry_site() {
     let (out, problems) = check_repository(Entry::Site);
     for entry in std::fs::read_dir(repository().join("examples")).unwrap() {

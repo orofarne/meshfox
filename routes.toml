@@ -1,0 +1,8 @@
+# Public paths of meshfox.orofarne.net pages that don't follow their file's
+# path: `meshfox static --routes`, see scripts/build-site.sh. Without it the
+# two READMEs in editors/vscode would be written to one page.
+[routes]
+"PROJECT.canvas.md" = "project"
+"docs/interfaces/vscode.canvas.md" = "docs/interfaces/vscode"
+"editors/vscode/README.md" = "docs/interfaces/vscode/extension"
+"editors/vscode/README.canvas.md" = "project/vscode"

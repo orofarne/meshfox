@@ -481,6 +481,7 @@ pub fn build_page_for_static_export(
         pages,
         kind,
         title: Some(&root_node.title),
+        anchors: &node_anchors(canvas, kind),
     };
 
     let mut assets: Vec<Asset> = Vec::new();
@@ -1103,6 +1104,9 @@ struct RenderCtx<'a> {
     kind: PageKind,
     /// The page's title, as its own heading.
     title: Option<&'a str>,
+    /// A canvas page's same-page anchors as written for GitHub, to the node
+    /// each one means — see `node_anchors`. Empty for a document page.
+    anchors: &'a std::collections::HashMap<String, String>,
 }
 
 /// A `file`-node's target resolved to a `.canvas.md` file while
@@ -1224,6 +1228,23 @@ fn title_anchor(kind: PageKind, title: &str) -> Option<String> {
     (kind == PageKind::Document).then(|| heading_ids::Ids::new().take(title))
 }
 
+/// What `#fragment` in a canvas's own text can mean, to a node id: the id
+/// itself, or the anchor GitHub gives the node's heading. A node's element is
+/// `node-<id>`, so without this such a link would lead nowhere.
+fn node_anchors(canvas: &Canvas, kind: PageKind) -> std::collections::HashMap<String, String> {
+    if kind != PageKind::Canvas {
+        return Default::default();
+    }
+    let mut ids = heading_ids::Ids::new();
+    let mut anchors: std::collections::HashMap<String, String> = canvas
+        .nodes
+        .iter()
+        .map(|n| (ids.take(&n.title), n.id.clone()))
+        .collect();
+    anchors.extend(canvas.nodes.iter().map(|n| (n.id.clone(), n.id.clone())));
+    anchors
+}
+
 /// GFM-flavored Markdown -> HTML, with meshfox's own fence attributes
 /// stripped first (see `meshfox_core::fence::strip_fence_attrs`) so a runnable
 /// block's `name=`/`cache`/`deps=` don't leak into the rendered
@@ -1343,7 +1364,22 @@ fn render_markdown(
                 title,
                 id,
             }) => {
+                // `$VAR/...` is a file a run produces: nothing to link to.
+                if dest_url.starts_with('$') {
+                    first_link_override = None;
+                    let end = raw[i..]
+                        .iter()
+                        .position(|e| matches!(e, Event::End(TagEnd::Link)))
+                        .map_or(raw.len(), |n| i + n);
+                    events.extend(raw[i + 1..end].iter().cloned());
+                    i = end + 1;
+                    continue;
+                }
+                let anchor = dest_url.strip_prefix('#').and_then(|f| ctx.anchors.get(f));
                 let new_url = first_link_override.take().unwrap_or_else(|| {
+                    if let Some(id) = anchor {
+                        return format!("#node-{id}");
+                    }
                     resolve_canvas_page_link(&dest_url, base_dir, ctx, canvas_links)
                         .unwrap_or_else(|| resolve_link_url(&dest_url, base_dir, ctx))
                 });
@@ -2144,6 +2180,12 @@ fn render_file_code(node: &Node, ctx: &RenderCtx) -> String {
         return "<p><em>no target</em></p>".to_string();
     };
     let fallback_link = || {
+        if target.starts_with('$') {
+            return format!(
+                "<p><code>{}</code> <em>(written when the document runs)</em></p>",
+                html_escape(target)
+            );
+        }
         format!(
             "<p><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"{0}\">{0}</a></p>",
             html_escape(target)
@@ -3703,6 +3745,21 @@ mod tests {
 
     // The document's first `# ` line is its title; its headings stay inside
     // the one body instead of becoming nodes.
+    #[test]
+    fn a_canvas_pages_own_anchors_lead_to_its_nodes() {
+        let canvas = Canvas::from_markdown(
+            "<!-- meshfox:canvas -->\n# Home\n<!-- meshfox:node id=\"root\" -->\n\n\
+             [a](#second) [b](#the-second-one) [c](#elsewhere) [d]($OUT/x.json)\n\n\
+             ## The second one\n<!-- meshfox:node id=\"second\" -->\n",
+        )
+        .unwrap();
+        let site = node_anchors(&canvas, PageKind::Canvas);
+        assert_eq!(site["second"], "second");
+        assert_eq!(site["the-second-one"], "second");
+        assert!(!site.contains_key("elsewhere"));
+        assert!(node_anchors(&canvas, PageKind::Document).is_empty());
+    }
+
     #[test]
     fn a_document_page_is_one_node_titled_by_its_first_heading() {
         let dir = temp_dir("document-page");

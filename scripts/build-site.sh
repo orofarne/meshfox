@@ -36,5 +36,12 @@ export PATH="/tmp/duckdb-cli:$PATH" # meshfox static and the to-parquet block bo
 /tmp/x86_64-unknown-linux-gnu/meshfox \
     run --canvas examples/tables.canvas.md events-parquet-source to-parquet
 
+# routes.toml needs a release with `--routes`. Until there is one, the latest
+# release doesn't need the map either: it silently overwrites the clashing page.
+routes=()
+if [[ "$(/tmp/x86_64-unknown-linux-gnu/meshfox static --help)" == *--routes* ]]; then
+    routes=(--routes routes.toml)
+fi
+
 /tmp/x86_64-unknown-linux-gnu/meshfox static README.md --template "${MESHFOX_SITE_TEMPLATE:-./site-template-paper}" --out ./site-dist --force \
-    --copy-files --recursive --sitemap --sitemap-git-dates --pretty-urls
+    --copy-files --recursive --sitemap --sitemap-git-dates --pretty-urls ${routes[@]+"${routes[@]}"}
