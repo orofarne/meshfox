@@ -12,7 +12,7 @@ Look up the syntax of a canvas, the behavior of a block, or a setting on the mac
 | Which blocks run, and in what order? | [Block execution](./docs/reference/blocks.canvas.md) |
 | Where does a value come from? | [Variables and forms](./docs/reference/variables.canvas.md) · [Inputs and forms](./docs/guides/inputs.canvas.md) |
 | How do I check a rule or generate a table? | [Starlark reference](./docs/reference/starlark.canvas.md) · [Constraints Demo](./examples/constraints.canvas.md) |
-| Where do I set paths, interpreters, and session limits? | Configuration below |
+| Where do I set paths, interpreters, and session limits? | [Configuration](./docs/reference/configuration.canvas.md) |
 | How do I export a PDF or a static site? | [Export](./EXPORT.canvas.md) · [Template API](./TEMPLATES.md) |
 
 Run `meshfox spec` to read the file specification bundled with your installed version. Use `meshfox <command> --help` for that version’s command options.
@@ -95,36 +95,7 @@ This reference checks its own API sections and builds a table showing which ones
 ## Configuration
 <!-- meshfox:node id="configuration" -->
 
-meshfox's own settings — facts about a machine or a project, as opposed to a document's `meshfox:var`s (see "Variables") — live in optional `.meshfox/config.toml` files. meshfox reads `~/.meshfox/config.toml` first, then the configs in every ancestor of the canvas directory, from the filesystem root down to the canvas itself. The canvas directory is canonicalized before searching, and the global config is read only once.
-
-Nearer settings win **key by key, at every nesting level**; arrays replace the inherited array. `[[env]]` sections are resolved per file and overlaid per variable, so child configs can override individual shared defaults. A missing file counts as empty. Ordinary settings retain their permissive handling of unreadable/invalid TOML; file access reports such errors and fails closed. Files are re-read on use, so edits apply without restarting (except where a setting below says otherwise).
-
-To share assets between sibling canvases, put this in their parent's `.meshfox/config.toml`:
-
-```toml
-[files]
-allow = ["docs"]
-```
-
-A canvas in `child/` can then use `![sensor](../docs/sensor.webp)` or link to `../docs/datasheet.pdf`, with no variable declaration. Paths in `allow` are relative to the directory owning `.meshfox` (not `.meshfox` itself); absolute paths and `~/...` also work. `allow = ["."]` permits the owner's whole tree. The nearest explicit `allow` **replaces** inherited grants; `allow = []` removes those grants, while the canvas directory and separately trusted `dir`/`file` variable values remain accessible. Every file read is checked through `FileAccess` after resolving symlinks, including Markdown images/links, file nodes, includes and export. Configuration grants are read permissions; they do not sandbox runnable code.
-
-| Key | Default | What it does |
-| --- | --- | --- |
-| `server_socket` | unset | Control socket of an external coordinator (the macOS menu-bar app, see "macOS menu-bar app"). When set, every core-launching command (`view`, `tui`, `run`, `node <op>`, MCP `debug_*`) becomes a client of that daemon instead of spawning its own worker; an empty local value turns a global one off for that project. `MESHFOX_SERVER_SOCKET` overrides it for one invocation (an empty value forces it off). |
-| `[process_env]` | empty | Extra environment variables for every process a block spawns (plain, `tty` and `@`-macro interpreters). A value may reference other variables — `PATH = "$HOME/.cargo/bin:$PATH"` extends rather than replaces — which is how a worker started by the macOS daemon (launchd's bare environment) finds `npm`/`cargo`. Resolved layer by layer, global first: a `$NAME` sees a sibling key of the same table, else what the farther configs set, else the process environment — so a project's `PATH = "$HOME/Library/Android/sdk/platform-tools:$PATH"` extends the global `PATH` instead of replacing it, and `PATH = "$JAVA_HOME/bin:$PATH"` can use a `JAVA_HOME` set in the same table. String values only. |
-| `secret_store` | `plaintext` | Where `secret` variables are saved: `plaintext` (the `.meshfox/*.env` cache, as always) or `keychain` (the system secret store — the **macOS Keychain**, or the **Secret Service** on Linux). Explicit only, no auto mode; an unknown value is an error. Also enables `secrets = [...]` in `[[env]]` and `meshfox secret set/show/rm`. See SPEC.md's "Secret store". |
-| `[files] allow` | `[]` | Additional readable paths, relative to the configuration owner. Inherited by nested canvases; the nearest explicit array replaces the inherited list. |
-| `[[env]]` | none | Shared defaults for `meshfox:var` resolution across canvases, optionally scoped with `path=`. Not a flat setting, so it isn't merged key by key; see SPEC.md's "Shared/global config (`[[env]]`)". |
-| `[interpreters.agent] provider` | `claude` | Which agent CLI the `@agent` macro calls (`claude`, `codex`, `opencode`, or `custom` with your own `command`/`tty_command`) — see "Calling an AI agent from a block" in [HOWTO.canvas.md](./HOWTO.canvas.md). Every scalar key in the file is also exported to a `@`-macro's process as `MESHFOX_CONFIG_<PATH>` (`MESHFOX_CONFIG_INTERPRETERS_AGENT_PROVIDER`), so a hand-written `interpreter=` script can read it too. |
-| `[interpreters.python_venv] python` | unset | Which Python builds the venv for `@python_venv` — a command name or path, e.g. `"python3.12"`; unset uses the `requires-python` of a `toml` block's pyproject, else the `python3` on `PATH`. A venv that no longer matches it is rebuilt. See "A canvas's own Python environment" in [HOWTO.canvas.md](./HOWTO.canvas.md) and SPEC.md's "Choosing the Python for `@python_venv`". |
-| `[tui] theme` | `darkfox` | Color theme of the terminal viewer — interface, SVG output and the editor's syntax colors. A built-in name or a file `<name>.toml` in `.meshfox/themes/tui/` (next to the canvas, or `~/.meshfox/themes/tui/`) — see "Terminal UI" in [INTERFACES.canvas.md](./INTERFACES.canvas.md). `MESHFOX_TUI_THEME=<name>` overrides it for one run (a blank value is ignored). An unknown or broken theme falls back to `darkfox` and says why in the status line. |
-| `[tui] output_height_pct` | `20` | Initial height of the terminal viewer's Output pane, in percent of the terminal (`1`–`90`; anything else is ignored). Dragging the pane's border still changes it for the session. |
-| `[tui] editor` | none | External editor command, for example `nvim +{line} {file}`. Press `e` to open the built-in source editor, then Ctrl+O to use the configured command. |
-| `[tui.open]` / `[web.open]` / `[open]` | none | Per-file-type commands for opening a `file` node (`o` in the terminal viewer, ↗ in the browser UI), e.g. `"xls,xlsx,*.ods" = "sc-im {file}"` — see "Opening files" under "Terminal UI" in [INTERFACES.canvas.md](./INTERFACES.canvas.md). Without a matching entry the file opens in the OS default application. |
-| `[session] max_output_bytes` | `262144` (256 KiB) | How much of *each* finished run's output the core keeps in `.meshfox/<canvas>.session.sqlite3`; past the limit the oldest lines of that run are dropped, keeping the tail. `0` stores no output at all (runs, freshness and variables are still kept). Read once when the core starts, so restart it to apply a change. |
-| `[tables] cache_max_bytes` | `4294967296` (4 GiB) | Most disk `display="table"` caches may take — the imported tables plus DuckDB's spill files, in `.meshfox/tables/` (or, for a read-only canvas, an owner-only per-process directory under the system temp dir). Past it the least recently used tables not being imported are evicted; a single table that alone doesn't fit is refused with an error naming this key. |
-| `[tables] duckdb_path` | unset | The `duckdb` executable `display="table"` drives when it isn't on `PATH` (the `MESHFOX_DUCKDB` environment variable overrides it). Looked up in this order: the variable, this key, `PATH`, then `~/.duckdb/cli/latest/duckdb`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`. |
-| `[session] max_runs_per_block` | `10` | How many finished runs of one block the core keeps (run record and stored output together); when a run finishes, the oldest beyond this are rotated out. At most `max_runs_per_block × max_output_bytes` of output per block. Minimum `1`. Read once when the core starts. |
+See [Configuration](./docs/reference/configuration.canvas.md) for `.meshfox/config.toml` settings, defaults and examples. The sections below describe how the core starts commands and restores a session.
 
 When a block's effective `LANG` is unset or empty, Meshfox selects an installed UTF-8 locale (`C.UTF-8`, then `en_US.UTF-8`). If neither is available, it leaves `LANG` unchanged. Explicit `LANG`, `LC_ALL`, and other `LC_*` settings retain their normal precedence.
 
@@ -145,6 +116,11 @@ A run that was still in flight when the core died leaves no saved output, same a
 **Read-only canvases.** If the canvas file, or the directory its `.meshfox/` state would go in, can't be written (a read-only mount, someone else's checkout, a container image), meshfox serves it read-only instead of failing: blocks run, and nothing is written to disk. No lock file is taken (several workers can serve the same canvas side by side), the session database and variable answers live in memory only, a `cache`d block's output isn't written into the file, and edits — from the browser, TUI, CLI or MCP — are refused with a message saying why. The browser UI hides `Edit`; the TUI's `e` and `H` are unavailable. The local `.meshfox/config.toml` is still read, and a `python_venv` block's venv goes under the system temp dir. See SPEC.md's "Read-only canvases".
 
 **Restricting a core on request.** `--read-only` (or `MESHFOX_READ_ONLY=1`) serves a canvas the same way even when it *is* writable, as a private core that never joins a running one — so any number of them can look at one canvas side by side. `--no-exec` (or `MESHFOX_NO_EXEC=1`) keeps viewing and editing but refuses to run anything: blocks, services, `tty` sessions, debug shells. Together they make a pure viewer. A read-only core doesn't start `service` blocks, and neither switch isolates what the blocks themselves do (a script that writes into the project still does). With a `server_socket` coordinator configured, `--read-only` never uses it (`view` then serves privately and says so), and a `--no-exec` command refuses any worker that can run code instead of joining it. See SPEC.md's "Restricting a core".
+
+### Configuration reference
+<!-- meshfox:node id="configuration-reference" type="file" -->
+
+[Look up settings, defaults, and precedence](./docs/reference/configuration.canvas.md)
 
 ## Syntax grammars: built-in vs. loadable
 <!-- meshfox:node id="architecture-syntax-grammars" -->
