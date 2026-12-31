@@ -2,27 +2,48 @@
 # Examples
 <!-- meshfox:node id="root" -->
 
-Choose an example by the result you want. Start with **First steps** to read a page, explore a board, or run three commands in order.
+Explore 29 documents. Start with a page, a board, or a build you can run. Each entry links to the source document and describes what to look for.
 
-Each example is a Markdown file. Some files include output from an earlier run. To try an example locally, clone the [repository](https://github.com/orofarne/meshfox) and run the following command from its root. Replace the filename to open another example.
+| What would you like to try? | Start here |
+| --- | --- |
+| Read a page or rearrange a board | [First steps](#node-first-steps) |
+| Skip a step or rebuild a changed file | [Automation](#node-automation) |
+| Run Python, Node.js, or Nushell | [Runtimes](#node-runtimes) |
+| Collect values or repeat a command | [Inputs and forms](#node-inputs-and-forms) |
+| Inspect a table, chart, map, or equation | [Data and graphics](#node-data-and-graphics) |
+| Check project decisions or call an AI agent | [Checks and agents](#node-checks-and-agents) |
 
-```sh norun
-meshfox view examples/hello.canvas.md
-```
+**Read or edit.** Some examples show output saved during an earlier run. The [online editor](https://meshfox-editor.orofarne.net/) opens local files and folders with execution disabled. Open the whole folder when a document refers to neighboring files.
 
-Review the commands before running them. The [online editor](https://meshfox-editor.orofarne.net/) can open a local file or folder for reading and editing. It cannot execute the blocks. For step-by-step instructions, see [Guides](../docs/guides.canvas.md).
+**Run locally.** Clone the [repository](https://github.com/orofarne/meshfox), install Meshfox and run the commands below from the repository root. Review each block before running it. The listed tools apply to the suggested activity. Other blocks in the same document may need additional tools.
 
 ## First steps
 <!-- meshfox:node id="first-steps" -->
 
-The first two examples open without any extra tools. The third uses Bash to simulate a release.
+Compare three independent choices. A document can contain one node or many. You can arrange nodes by hand or let Meshfox place them. Dependencies determine which commands run together, wherever the nodes appear.
+
+Open one example at a time in the local web interface.
+
+```sh norun
+meshfox view examples/single-node.canvas.md
+meshfox view examples/nested-groups.canvas.md
+meshfox view examples/hello.canvas.md
+```
+
+To try the third example from a terminal, run its Bash blocks in dependency order.
+
+```sh norun
+meshfox examples/hello.canvas.md run --fresh examples deploy-example deploy
+```
+
+The first `examples` in the command is a directory. The second is the ID of a node. Use `meshfox examples/hello.canvas.md list` to find other paths.
 
 ### Read a canvas as a page
 <!-- meshfox:node id="read-a-canvas-as-a-page" type="file" -->
 
 [single-node.canvas.md](./single-node.canvas.md)
 
-Open the file and scroll past several headings inside a single node. Run `hello` locally with Bash to see the greeting below the code.
+Scroll through several headings in one node. Meshfox displays it as a full page automatically. In a copy, select **Edit**, add a child and leave edit mode. The same document now opens as a canvas. Remove the child to return to the page. No command is needed.
 
 ### Explore a free-form board
 <!-- meshfox:node id="explore-a-free-form-board" type="file" -->
@@ -36,26 +57,31 @@ Follow the arrow from API to UI across groups. In a copy, drag Backend in Edit m
 
 [hello.canvas.md](./hello.canvas.md)
 
-Run `deploy` in a fresh session. Three messages appear in order. The commands use Bash and only print text. Keep `architecture.png`, `vars.canvas.md`, and `interpreters-data/` for the linked examples.
+Find the `deploy` block under **Examples**. Its prerequisite lives under **Tests**. Run the full chain with Bash. These blocks only print messages. Expect `building...`, `testing...`, then `deploying...`.
 
 ## Automation
 <!-- meshfox:node id="automation" -->
 
-Choose a step to run, control which prerequisites it needs, or pass work to another document.
+Start with an optional prerequisite. These two Bash commands run the same block with different inputs. Both simulate the work locally.
+
+```sh norun
+meshfox examples/optional-deps.canvas.md run --set USE_AGENT=false convert
+meshfox examples/optional-deps.canvas.md run --set USE_AGENT=true --set PROVIDER=codex convert
+```
 
 ### Switch a prerequisite on and off
 <!-- meshfox:node id="switch-a-prerequisite-on-and-off" type="file" -->
 
 [optional-deps.canvas.md](./optional-deps.canvas.md)
 
-Run `convert` with `USE_AGENT` off and then on. Bash prints the repair steps only when enabled. The example simulates the agent with `echo`.
+Compare two runs of `convert`. The first goes straight to conversion. The second checks the selected provider and repairs the input first. Bash simulates both extra steps with `echo`. No agent account is needed.
 
 ### Test a shared function
 <!-- meshfox:node id="test-a-shared-function" type="file" -->
 
 [extends.canvas.md](./extends.canvas.md)
 
-Run `slug-test` in the Python section. The test and the example both use the definitions in `slug-defs`. Choose Python 3 or the separate Bash example.
+Run `slug-test` with Python 3. Both tests should pass. Open `slug-defs` to find the function shared by the tests and the demo through `extends`. The Bash section shows how to combine several definitions.
 
 ### Start and stop a background process
 <!-- meshfox:node id="start-and-stop-a-background-process" type="file" -->
@@ -76,7 +102,7 @@ Run **Call with a value** to see the child’s greeting and working directory. R
 
 [artifacts.canvas.md](./artifacts.canvas.md)
 
-Run **Pipeline** twice, then edit a value in `artifact-demo/source.csv` and run it again. The transform doubles the values. Requires a writable directory, a shell, `awk`, and `cp`.
+Run **Pipeline** twice, then edit a value in `artifact-demo/source.csv` and run it again. Change `alpha,10` to `alpha,12`. Look for `alpha,24` in `artifact-demo/copied.csv`. Requires a writable directory, a shell, `awk`, and `cp`.
 
 ### Run an existing script
 <!-- meshfox:node id="run-an-existing-script" type="file" -->
@@ -102,7 +128,7 @@ Start with a program already on your machine or let a setup block install packag
 
 [interpreters.canvas.md](./interpreters.canvas.md)
 
-Run `seed` with Python 3 to print a greeting. Compare the Node.js example or open the interactive Python prompt. Keep `interpreters-data/seed.py` for the file example.
+Run `seed` with Python 3. Look for `hello from python, seeded`. Compare the Node.js example or open the interactive Python prompt. Keep `interpreters-data/seed.py` for the file example.
 
 ### Compare two ways to summarize a request log
 <!-- meshfox:node id="compare-two-ways-to-summarize-a-request-log" type="file" -->
@@ -128,21 +154,26 @@ Run `render` to turn a Mermaid definition into an SVG with three connected shape
 ## Inputs and forms
 <!-- meshfox:node id="inputs-and-forms" -->
 
-Try one value, submit several fields together, or pass a list to a sequence of commands.
+Use Bash to try a single value and a list. The first command changes a greeting. The second runs a calculation for each item.
+
+```sh norun
+meshfox examples/vars.canvas.md run --set GREETING=Hi plain-default greet
+meshfox examples/lists.canvas.md run --fresh map total
+```
 
 ### Change a greeting
 <!-- meshfox:node id="change-a-greeting" type="file" -->
 
 [vars.canvas.md](./vars.canvas.md)
 
-Run `greet` in **Plain default** with Bash. The default is `Hello, world`. Set `GREETING` to `Hi` and run it again. Use dummy values if you explore the secret field.
+Run `greet` in **Plain default** with Bash. The default greeting is `Hello, world`. Override it for one run to print `Hi, world`. Use dummy values if you explore the secret field.
 
 ### Keep numbers and booleans typed
 <!-- meshfox:node id="keep-numbers-and-booleans-typed" type="file" -->
 
 [typed-vars.canvas.md](./typed-vars.canvas.md)
 
-Run `report` in the Python section and inspect the values read from `MESHFOX_ENV_JSON`. Use Python 3, Node.js, or Nushell for the corresponding version.
+Run `report` with Python 3. The block reads typed values from `MESHFOX_ENV_JSON`. Look for `my report, final.txt` as one filename despite the spaces and comma. Set `LIMIT` to 3 to show all three files. Node.js and Nushell versions use the same inputs.
 
 ### Log a purchase without retyping the shop
 <!-- meshfox:node id="log-a-purchase-without-retyping-the-shop" type="file" -->
@@ -163,7 +194,7 @@ In **Hours between two moments**, apply the default values. The Bash calculation
 
 [lists.canvas.md](./lists.canvas.md)
 
-Run `total` in **Map and reduce** with Bash. Watch 3, 1, and 2 become 9, 1, and 4. The last step prints their sum, 14.
+Run `total` in **Map and reduce** with Bash. The `square` block runs once for each number. Look for 9, 1, and 4. The final block calculates the sum of squares from the original list and prints `sum of squares of 3 1 2 = 14`.
 
 ### Generate and inspect a video clip
 <!-- meshfox:node id="generate-and-inspect-a-video-clip" type="file" -->
@@ -175,7 +206,13 @@ Run **Test clip** and then **Inspect** to read the generated video’s metadata.
 ## Data and graphics
 <!-- meshfox:node id="data-and-graphics" -->
 
-Explore the same data as a table, a chart, or a map. For static images and equations, open the document and inspect the source.
+Start with the equations or transparent images to explore a document without installing a plotting tool. For a chart with a source table, choose the pandas example.
+
+To print the Reynolds number calculation as Markdown, run this command.
+
+```sh norun
+meshfox render examples/navier-stokes.canvas.md
+```
 
 ### Check a chart against its source table
 <!-- meshfox:node id="check-a-chart-against-its-source-table" type="file" -->
@@ -189,14 +226,14 @@ Run **Demo** and compare Nairobi’s row with its temperature and humidity bars.
 
 [tables.canvas.md](./tables.canvas.md)
 
-Open **A small CSV** locally and filter `price` by `>=50`. Requires the DuckDB CLI and `tables-data/products.csv`. The larger examples generate a million rows and write CSV and Parquet files.
+Open **A small CSV** locally and filter `price` by `>=50`. Nine products match, including the floor lamp. This preview needs the DuckDB CLI and `tables-data/products.csv`. The larger examples generate a million rows and write CSV and Parquet files.
 
 ### Draw a map from GeoJSON
 <!-- meshfox:node id="draw-a-map-from-geojson" type="file" -->
 
 [geo.canvas.md](./geo.canvas.md)
 
-Run **Quick look: mapshaper** with Bash, mapshaper, and `geo-data/cities.geojson`. Look for points, a route, and a study area. Other sections use DuckDB spatial or Vega-Lite.
+Run **Quick look: mapshaper** with Bash, mapshaper, and `geo-data/cities.geojson`. Look for 12 cities, a Paris–Moscow route and a study area. Other sections use DuckDB spatial or Vega-Lite.
 
 ### Turn command output into an image
 <!-- meshfox:node id="turn-command-output-into-an-image" type="file" -->
@@ -210,7 +247,7 @@ Run `plain-svg` with Bash. Look for a green rectangle and a separate diagnostic 
 
 [navier-stokes.canvas.md](./navier-stokes.canvas.md)
 
-Read the equations, then open **A Reynolds number** to compare the formula with its computed value. Meshfox evaluates the Starlark expression without an external Python environment.
+Read the equations, then open **A Reynolds number** to compare the formula with its computed value. Meshfox evaluates the Starlark expression directly. The result is approximately 7.11 million.
 
 ### Compare transparent PNG and WebP images
 <!-- meshfox:node id="compare-transparent-png-and-webp-images" type="file" -->
@@ -243,4 +280,4 @@ Run `meshfox check examples/second-brain.canvas.md`. In a copy, remove the `**Wh
 
 [agent-prompt.canvas.md](./agent-prompt.canvas.md)
 
-Inspect `ask` and its saved answer before running it. A new run calls the configured agent CLI and may send data to its provider. Check authentication, permissions, and possible charges first.
+Open **One-shot via @agent** and inspect `ask` and its saved answer before running it. A new run calls the configured agent CLI and may send data to its provider. Check authentication, permissions, and possible charges first.
