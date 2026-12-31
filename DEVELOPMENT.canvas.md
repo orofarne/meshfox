@@ -2,40 +2,75 @@
 # Development
 <!-- meshfox:node id="development" -->
 
-Part of the [meshfox documentation](./README.md).
+Build the browser interface before compiling the native application. Release builds embed a snapshot of `web/dist`. Debug builds read the files from disk. With an empty asset directory the server can respond to API requests, but the browser cannot display the editor.
 
 <!-- meshfox:var name="INSTALL_PATH" prompt="Install prefix?" default="/usr/local/bin" -->
 
-Requires Rust (stable, via [rustup](https://rustup.rs/)) and Node.js for the web UI.
+Use stable Rust from [rustup](https://rustup.rs/), Git and Node.js with npm. The release workflow uses Node.js 24. Run these commands from the repository root.
 
-`crates/webui` embeds `web/dist` at compile time (via `rust-embed`; only the thin `meshfox-cli` binary crate depends on it, so a frontend-only release rebuild recompiles just that, a few seconds), so **build the frontend before building anything that depends on it** — a fresh clone has an empty `web/dist` (just a tracked `.gitkeep`, see `.gitignore`) and `meshfox view` will happily start and serve the API, but its UI route will just say the assets weren't built rather than show anything.
+```sh norun
+(cd web && npm ci && npm run build)
+cargo build -p meshfox-cli
+target/debug/meshfox --version
+target/debug/meshfox validate examples/hello.canvas.md
+```
 
-From a fresh clone, before `meshfox` is on your `PATH`, run any subcommand as `cargo run -p meshfox-cli -- <subcommand> <canvas>` (for example `validate examples/hello.canvas.md`). Each part of the build and test routine is a runnable block in its own node below; this button runs all of them (the "Full check" block below), same as `meshfox run development full-check`:
+A successful validation reports the file and node count. To open the same document, run `target/debug/meshfox view examples/hello.canvas.md`. You can also use `cargo run -p meshfox-cli -- validate examples/hello.canvas.md` before installing the CLI.
+
+**Choose a check.** Each row names a node and block in this document. For example, `target/debug/meshfox DEVELOPMENT.canvas.md run unit-tests web` runs the frontend unit tests.
+
+| Change | Node and block | What to expect |
+| --- | --- | --- |
+| Parser, worker or CLI | `unit-tests run` | Cargo runs workspace tests, including integration tests. |
+| Browser logic | `unit-tests web` | Node runs the frontend tests. |
+| Shared document model | `unit-tests wasm` | Setup installs the WebAssembly target and matching bindings. |
+| Browser interactions | `e2e-tests run` | Playwright drives a local web interface. |
+| Online editor | `e2e-tests wasm-editor` | Playwright tests the browser-only build. |
+| Terminal interactions | `tui-end-to-end-tests tui-e2e-run` | Tests drive a pseudo-terminal. Table tests need DuckDB. |
+| Linux integration | `linux-tests run` | Lima runs Secret Service and systemd tests in a Debian VM. |
+| Package inventory | `linting license-canvas` | Meshfox checks the linked manifests against the dependency tables. |
+| Optimized binary | `release-build release-build` | The output is `target/release/meshfox`. |
+
+**Full check** also runs editor integrations, formatting, type checks and a release build. It can download toolchains and browser binaries, create a Lima VM and install guest packages. Review the individual sections before using the button.
 
 ```button name="full-check" deps="full-check/full-check"
 ✅ Full check
 ```
 
-Working on the frontend itself: the embedded copy is a snapshot from your last `npm run build` — or set `MESHFOX_WEB_DIR=web/dist` to make any build (release included) serve that directory fresh from disk instead, no rebuild needed. For live-reloading UI development run `cd web && npm run dev` (on :5173) in a second terminal alongside `meshfox view` (on :4590) — Vite proxies `/api` to :4590, same as before.
+## Work on the browser interface
+<!-- meshfox:node id="web-development" -->
+
+For live updates, start the local backend in one terminal and Vite in another. Start both from the repository root. Use an example that is not already open in a worker on another port.
+
+```sh norun
+target/debug/meshfox view examples/hello.canvas.md --port 4590 --no-open
+```
+
+```sh norun
+cd web
+npm run dev
+```
+
+Open [the development server](http://localhost:5173/). Vite proxies API calls to port 4590. To serve a rebuilt frontend directly from disk, set `MESHFOX_WEB_DIR=web/dist` when starting Meshfox.
 
 ## Unit tests
 <!-- meshfox:node id="unit-tests" -->
 
-`cargo test --workspace` runs the Rust workspace's own unit/integration tests — `crates/core`'s parsing (`mdcanvas`), tree derivation, auto-layout, fence-scanning, dependency-resolution, and variable-handling logic is the bulk of the coverage, each in its own `#[cfg(test)]` module next to the code it exercises, plus a handful of higher-level tests in `crates/server`/`crates/cli` (e.g. the `tty` websocket path). Pure Rust — no Node.js, no built frontend, no browser needed, unlike the end-to-end suite below. `name=`d so it's runnable like any other block here, deliberately without `cache`, same reasoning as "End-to-end tests"/"Release build": the log is per-run noise, not something worth freezing into this file. Flagged `default` since its block name (`run`) doesn't match its node id (`unit-tests`):
+Start with the Rust workspace. For a narrower check, run `cargo test -p meshfox-core --test docs_parse` to validate the documentation structure.
 
 ```sh name="run" default
 export CARGO_TERM_COLOR=always
 cargo test --workspace -- --color=always
 ```
 
-`web/scripts/*.test.mjs` are the frontend's own unit tests: plain `node --test` files over the pure-logic modules under `web/src/` (the fence/argument-signature parser, edge routing, the meshfox Markdown grammar, SVG theming, the table view's filter language and virtual-scroll arithmetic) — no browser, no server, a second or two in total. Nothing runs them implicitly (the release workflow only builds the web app, and `test:e2e`'s `pretest` hook only builds), so run them yourself, alongside the type-check under "Linting" below; the end-to-end suite that drives the real UI is the next section:
+The web unit tests exercise logic such as routing edges, parsing block arguments and filtering table rows. Install dependencies in `web/` first.
 
 ```sh name="web"
 export FORCE_COLOR=1
 cd web && npm run test:unit
 ```
 
-`meshfox-model` is the document model with no disk and no OS under it, and `meshfox-wasm` is its WebAssembly binding (see `web/wasm-editor/README.md`). `wasm-prep` adds the `wasm32-unknown-unknown` compile target and the `wasm-bindgen` CLI at the exact version `Cargo.lock` pins (the CLI and the library must match) — both idempotent, so re-running once done costs nothing, the same arrangement as `e2e-prep` below; the CLI is a one-time `cargo install`, a few minutes. `wasm` then checks the model still builds for `wasm32-unknown-unknown` (nothing but pure Rust may creep back into it) and runs the binding's Node tests against the real `.wasm` (`scripts/test-wasm.sh`):
+The browser-only editor uses `meshfox-model` through `meshfox-wasm`. The preparation block reads the required `wasm-bindgen` version from `Cargo.lock` and installs the matching CLI when necessary. The `wasm` block depends on this preparation step.
 
 ```sh name="wasm-prep"
 set -e
@@ -56,9 +91,11 @@ scripts/test-wasm.sh
 ## End-to-end tests
 <!-- meshfox:node id="e2e-tests" -->
 
-`web/e2e/` is a [Playwright](https://playwright.dev) suite that drives the real UI in a real browser against a real `meshfox view` — not a mocked frontend — because the bugs this suite exists to catch (a dependency badge clipped by `overflow: hidden`, a highlight's `box-shadow` eaten by that same `overflow: hidden`, "ok" on a node's settings modal resending a field nobody touched) were only visible in the genuinely rendered, genuinely laid-out canvas; a component-level test wouldn't have seen any of them. It runs against four fixture canvases (`web/e2e/fixtures/*.canvas.md`, one each for dependency-chain UI, scroll/pan interaction, text selection, and node-settings) — deterministic (no `date`/timestamps) and separate from `examples/hello.canvas.md`, so test stability never depends on the documentation example's own content. Most of the suite runs the UI in its default read-only mode (never clicks "Edit"), so nothing there ever writes back into a fixture file; `settings.spec.ts` is the one exception — it clicks "Edit" to reach the settings modal at all, but only ever clicks "ok" without changing a field, and asserts the raw file comes back byte-for-byte unchanged every time (see that file's own doc comment for the two regressions this caught). Each suite runs against both Chromium and Firefox (`chrome-*`/`firefox-*` projects in `playwright.config.ts`); a small, explicitly-commented handful of assertions are skipped on Firefox where they hit confirmed Gecko-specific limitations (nested-scrollframe wheel-event chaining; drag-selection anchoring under a CSS `transform` ancestor) rather than anything wrong in this app's own code.
+[Playwright](https://playwright.dev) opens the UI against local Meshfox workers. The fixtures in `web/e2e/fixtures/` keep test data separate from the examples used in documentation.
 
-`e2e-prep` installs `web/`'s npm dependencies and Playwright's own Chromium and Firefox copies (separate from any browser already on your system) — both idempotent, so re-running once already done costs nothing. `run` depends on it (`deps="e2e-prep"`), so the dependency chain always pulls prep in first — no manual first-time step to remember. Both `name=`d so they're runnable like any other block here, deliberately without `cache`, same reasoning as "Release build" below: their logs are per-run noise (install/test timings) rather than something worth freezing into this file. `run` is also flagged `default` — the one block per node `meshfox run <path>` can address without a trailing block name — so `meshfox run development e2e-tests` runs it (and its `e2e-prep` dependency) directly, without needing to spell out `... e2e-tests run`:
+Run `e2e-tests run` for the main browser suite. It depends on `e2e-prep`, which installs the npm dependencies and Playwright’s Chromium and Firefox binaries. The npm pretest hook builds the frontend and debug CLI before Playwright starts its workers. Leave port 4590 available.
+
+To debug a failure interactively, run `npm run test:e2e:ui` in `web/`. Set `MESHFOX_E2E_CARGO_RUN=1` to force the launcher to use Cargo.
 
 ```sh name="e2e-prep"
 cd web
@@ -72,7 +109,7 @@ cd web
 npm run test:e2e
 ```
 
-`tty-images` checks that a `tty` block's terminal panel draws inline images — SIXEL and iTerm2 (IIP) — by `@xterm/addon-image` (`web/scripts/tty-images.browser.mjs`): the real `TtyPanel` in Chromium behind a throwaway Vite server, with only the PTY end of its WebSocket mocked, asserting on the actual pixels of the image layer (plus that typing still reaches the socket). Needs `e2e-prep`'s Chromium, no Rust build; Kitty's graphics protocol isn't supported by the addon, so it isn't tested:
+The terminal panel test renders SIXEL and iTerm2 images in Chromium and checks the pixels. It replaces the terminal end of the WebSocket with a test fixture.
 
 ```sh name="tty-images" deps="e2e-prep"
 export FORCE_COLOR=1
@@ -80,15 +117,16 @@ cd web
 npm run test:tty-images
 ```
 
-`display="table"` has its own opt-in suite, `cd web && npm run test:table` (`web/table.playwright.config.ts`, `web/e2e/table.spec.ts`): one real worker over a generated 400,000-row CSV, driving sorting, filters, search, scrolling to the very end through the capped scroll track, cell selection and the expanded window. It needs the `duckdb` CLI on the machine (the spec skips itself when there isn't one) and, like `test:arguments`, isn't part of the main `playwright.config.ts` run.
+For targeted browser checks, run the following commands in `web/`.
 
-`meshfox serve --http` has its own, much smaller suite, `cd web && npm run test:e2e:gateway` (`web/playwright.gateway.config.ts`, `web/e2e-gateway/`): two real gateways (open and token-protected) and a real browser, covering the page, assets, the lazy Shiki and Monaco chunks, the watch socket, runs, links between canvases, files, the path picker, the sign-in form and the session cookie. `crates/cli/tests/serve_http_cmd.rs` covers the processes: tokens, options, the printed address and a core killed under a live gateway.
+| Command | Coverage |
+| --- | --- |
+| `npm run test:table` | Sort, filter, search and scroll a generated 400,000-row CSV. Requires DuckDB. |
+| `npm run test:arguments` | Block arguments. |
+| `npm run test:e2e:gateway` | HTTP gateways with and without a token, live updates, links, files and sign-in. |
+| `npm run test:starlark-render` | Computed views, source visibility, script errors and updates after a tag change. |
 
-For interactive debugging instead of a one-shot run, use `npm run test:e2e:ui` (opens Playwright's UI mode — not runnable here, since it doesn't exit on its own).
-
-`playwright.config.ts`'s `webServer` starts `meshfox view` itself — no server needs to be already running, and no separate build step either: `test:e2e` runs a `pretest:e2e` hook that builds `web/dist`, builds the `meshfox` binary once (`cargo build -p meshfox-cli`) and, on macOS, signs it once (`scripts/run-signed.sh --sign-only`). The ~40 servers then run `target/debug/meshfox view …` directly; going through `cargo run` for each meant a workspace freshness check apiece (~3 s, serialized on the build lock) and a signing check before the first test, even for a single spec. If the binary is missing, older than the Rust sources or only linker-signed (a bare `npx playwright test` after an edit), `e2e/meshfox-bin.ts` falls back to `cargo run`, which rebuilds and signs as needed; set `MESHFOX_E2E_CARGO_RUN=1` to force that. Debug builds of `meshfox-webui` read `web/dist` fresh off disk on every request (`rust-embed`'s `debug-embed` feature, which would force compile-time embedding even in a debug build, isn't enabled — see its `Cargo.toml`, and `build.rs` only watches `web/dist` for release builds), so a frontend-only change just needs `npm run build` again, not a Rust rebuild, between test runs.
-
-Computed Starlark views have a focused real-worker/browser suite in `web/e2e/starlark-render.spec.ts`: rendered tables and links, collapsed/expanded source, script errors, and cross-node refresh after tag changes and node deletion. It uses a generated scratch canvas and checks that computed output does not change the source body revision.
+The following block runs the focused Starlark suite from the repository root.
 
 ```sh name="starlark-render"
 export FORCE_COLOR=1
@@ -96,7 +134,7 @@ cd web
 npm run test:starlark-render
 ```
 
-The in-browser editor (the real UI over the WebAssembly model, no `meshfox` process; `web/wasm-editor/`, `web/e2e-wasm-editor/`) has its own suite, in Chromium and Firefox: `wasm-editor` builds the wasm package and the static site (`npm run build:wasm`) and then drives it from a file or folder picker. It needs `wasm-prep` (from "Unit tests") and `e2e-prep`, and serves on port 4600, which must be free (or already serving this build):
+The online editor suite builds the WebAssembly application and tests it in Chromium, Firefox and WebKit. Its preview server runs independently of the native Meshfox worker.
 
 ```sh name="wasm-editor" deps="unit-tests/wasm-prep,e2e-prep"
 export FORCE_COLOR=1
@@ -108,7 +146,7 @@ npm run test:wasm-editor
 ## Editor tests
 <!-- meshfox:node id="editor-tests" -->
 
-The editor integrations keep their own build and test instructions in their own canvases — [editors/neovim/README.canvas.md](./editors/neovim/README.canvas.md) (the tree-sitter grammar corpus, the highlight checks, and a headless Neovim pass over every canvas in this repository) and [editors/vscode/README.canvas.md](./editors/vscode/README.canvas.md) (the extension's build, and its Playwright suite against a real, installed VS Code). The blocks below call into them, so `full-check` runs them with everything else.
+These blocks call test targets in the [Neovim plugin](./editors/neovim/README.canvas.md) and the [VS Code extension](./editors/vscode/README.canvas.md). Check each integration’s prerequisites first. Each child canvas runs from its own directory.
 
 ```meshfox name="neovim-tests"
 canvas: editors/neovim/README.canvas.md
@@ -123,13 +161,9 @@ run: e2e-tests e2e-run
 ## TUI end-to-end tests
 <!-- meshfox:node id="tui-end-to-end-tests" -->
 
-`crates/cli/tests/tui_e2e/` is a third, separate suite alongside the two above, opt-in for plain `cargo test` but run by `full-check` — Rust's own counterpart to them, for the TUI (`crates/app/src/tui/`). Every existing TUI test (`crates/app/src/tui/{app,ui,markdown}.rs`) drives `App` directly (`app.on_key(...).await`) or renders one frame via `ratatui::backend::TestBackend` — none of them ever touch the real `crossterm::event::read()`/raw-mode/`EnableMouseCapture` event loop in `crates/app/src/tui/mod.rs::run`, so a bug specific to that real path (real terminal setup, real mouse escape-sequence parsing, real terminal cleanup on exit) is structurally invisible to them. This suite spawns the real, compiled `meshfox` binary inside a real pty (`portable-pty` — already a real dependency, `crates/server/src/pty_exec.rs` uses it for `tty` blocks) and drives it with real keystrokes and real xterm SGR mouse escape sequences, asserting on the real rendered screen via `vt100`.
+These tests start Meshfox in a pseudo-terminal, send keystrokes or mouse events and inspect the resulting screen. They cover navigation, block execution, selection and table interaction. The table tests skip when DuckDB is unavailable.
 
-Every test in it is `#[ignore]`d — Cargo has no other way to exclude one integration-test target from `cargo test --workspace`'s default run, so this is what keeps it out of that gate (the `tui-e2e-run` block passes `--ignored`, and `full-check` depends on it; confirmed: `cargo test --workspace` reports this target's tests as `ignored`, not run, adding ~0s). The suite's `mouse_*.rs` tests each mirror one mouse-support checklist item in TODO.canvas.md's "Мышь в панелях TUI (tree/document/output)" — written first, failing on purpose, against a feature that didn't exist yet, with implementing the item and greening its test happening together, the same red-then-green shape as TDD; every item on that checklist is now implemented, so the whole suite is green. `baseline.rs` covers the keyboard-driven flows underneath all of it (start up and render, select a node and run its block, quit and actually exit), so a regression in the real event loop itself doesn't slip through unnoticed.
-
-`table_view.rs` there covers `display="table"` end to end — inline window, full-screen mode, sort/filter/search, wheel and header click — against the real worker and the real `duckdb` CLI (it skips itself without one), plus `display="code"` reading through the worker.
-
-At most six `meshfox tui` sessions are alive at once, whatever `--test-threads` says (`MAX_LIVE_SESSIONS` in `harness.rs`, a semaphore that `TuiSession::spawn` takes a permit from and `Drop` gives back): each one is a real process, a real embedded worker and a pty, and with every test running at once the machine gets loaded enough that tests which look for something on screen right after the first frame fail at random — a different one each run, each green on its own.
+The normal workspace test run skips this suite. The block below selects the ignored tests explicitly. Full check includes this block. The harness limits concurrent terminal sessions to six.
 
 ```sh name="tui-e2e-run"
 export CARGO_TERM_COLOR=always
@@ -239,7 +273,7 @@ Rust formatting: `cargo fmt --check` fails (and prints the diff) if any crate is
 cargo fmt --all -- --check
 ```
 
-License inventory: `LICENSE.canvas.md` tracks every third-party dependency and its license, and its `starlark constraint` fences hold each table to the manifests. `meshfox check` runs those constraints (after the same structural checks as `meshfox validate`), so a dependency added without a row fails here. Part of `full-check`:
+The [dependency inventory](./LICENSE.canvas.md) checks package names against the manifests linked from its tables. A missing row fails this step. License terms still need separate review.
 
 ```sh name="license-canvas"
 cargo run -q -p meshfox-cli -- check LICENSE.canvas.md
@@ -248,7 +282,7 @@ cargo run -q -p meshfox-cli -- check LICENSE.canvas.md
 ## Release build
 <!-- meshfox:node id="release-build" -->
 
-An optimized, distributable single binary. The declared inputs cover Rust and frontend sources plus build configuration; the output is the release executable. Installing discovers this producer automatically. Unchanged inputs and an intact binary allow this step to skip when pulled into a chain. Requesting this block directly always builds. On macOS, the build checks the resulting executable and re-signs it ad hoc if it cannot start. The final output fingerprint includes this signature; install copies the finished binary. Toolchain and external environment changes require `--fresh`. Deliberately without `cache`: build logs are per-run output.
+The release block installs the locked web dependencies, builds the UI and compiles the Rust workspace. On macOS it checks that the binary starts and retries after signing if necessary. Meshfox tracks source and build inputs so an installation can reuse an up-to-date executable.
 
 ```sh name="release-build" inputs="Cargo.toml,Cargo.lock,.cargo/config.toml,crates/*/Cargo.toml,crates/*/build.rs,crates/*/src/**,web/src/**,web/public/**,web/package*.json,web/index.html,web/vite.config.ts,web/tsconfig*.json,grammars/**" outputs="target/release/meshfox"
 set -e
@@ -295,7 +329,13 @@ echo "$(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1)"
 ## Install
 <!-- meshfox:node id="install" -->
 
-Copies the release binary to `$INSTALL_PATH` (default `/usr/local/bin`), re-signing it ad-hoc on macOS. `inputs=` automatically finds the release build through its declared output, so no explicit `deps=` is needed. `outputs=` also tracks the installed binary: deleting or modifying it makes installation stale. A rebuild with identical binary contents does not invalidate installation when it is a dependency; explicitly requesting install always executes it, unless `meshfox run --skip-fresh` asks for the same up-to-date check a dependency gets. `env=` passes the declared path into the shell and the first run remembers the chosen value in `.meshfox/README.md.env`. The block name matches its node id, making it the implicit default block.
+The `install` block copies `target/release/meshfox` to the directory in `INSTALL_PATH` and signs the copy on macOS. The default destination is `/usr/local/bin`. To install in your home directory, run the following command from the repository root. It replaces an existing `meshfox` at that destination.
+
+```sh norun
+target/debug/meshfox DEVELOPMENT.canvas.md run --set INSTALL_PATH="$HOME/.local/bin" install
+```
+
+Meshfox matches the declared input to the release build’s output. It can reuse the binary when its inputs are unchanged. Explicitly requesting `install` repeats the copy unless you pass `--skip-fresh`.
 
 ```sh name="install" inputs="target/release/meshfox" outputs="$INSTALL_PATH/meshfox" env="$INSTALL_PATH"
 mkdir -p "$INSTALL_PATH"
@@ -313,20 +353,50 @@ echo "installed to $INSTALL_PATH/meshfox"
 ### Generating this repo's site
 <!-- meshfox:node id="generating-this-repo-s-site" -->
 
-This repo's own site (<https://meshfox.orofarne.net>) is generated from `README.md` with the archive template. [`wrangler.toml`](./wrangler.toml) serves the `site-dist` directory as Cloudflare assets, so that is where the output goes:
+The [deployment script](./scripts/build-site.sh) currently starts at `README.md` and uses `site-template-paper` by default. [Wrangler](./wrangler.toml) serves the files from `site-dist`. To preview the new documentation tree locally, start at `SITE.canvas.md` and choose an empty output directory.
 
-```sh
-meshfox static README.md --template ./site-template-archive --out ./site-dist --force \
-    --copy-files --recursive --sitemap --sitemap-git-dates
+```sh norun
+target/debug/meshfox --read-only static SITE.canvas.md --template site-template-paper --out site-preview \
+  --copy-files --recursive --sitemap --sitemap-git-dates --pretty-urls
 ```
 
-[`scripts/build-site.sh`](./scripts/build-site.sh) is the full build used for deploys: it also fetches the released `meshfox` binary and the DuckDB CLI (`display="table"` nodes in the examples need `duckdb` on `PATH`), and generates the Parquet file the tables example points at before running this command. `--sitemap-git-dates` needs a full git history, not a shallow clone.
+The table examples need DuckDB and the generated data files. If the Parquet file is missing, run `target/debug/meshfox examples/tables.canvas.md run events-parquet-source to-parquet` first. Use a local HTTP server for directory links, or omit `--pretty-urls` when opening pages from disk.
+
+The deployment script downloads a released Linux binary. Check its version when a local build supports a feature missing from the published site.
+
+## Build a Docker image
+<!-- meshfox:node id="docker-build" -->
+
+The [Dockerfile](./docker/Dockerfile) packages a release binary. Set `version` to a published version without a leading `v`. The example builds the slim image and runs the same [smoke test](./docker/smoke.sh) used before publication.
+
+```sh norun
+version=0.27.0
+docker build -f docker/Dockerfile --build-arg MESHFOX_VERSION="$version" --target slim -t meshfox:slim docker/
+docker/smoke.sh meshfox:slim slim "$version"
+```
+
+To test the full image, replace `slim` with `full` in both commands. The smoke test starts a container and checks gateway authentication, file ownership, coordinator access and table support. The [image workflow](./.github/workflows/docker.yml) builds both variants for Linux on AMD64 and ARM64.
+
+## Package the CLI
+<!-- meshfox:node id="package-cli" -->
+
+A package that owns `<prefix>/bin/meshfox` can install a marker at `<prefix>/share/meshfox/install-method`. For example, a Debian package can ship the text `deb` in that file.
+
+The supported hints are `homebrew`, `deb`, `pacman` and `docker`. Meshfox resolves symlinks before checking the prefix. With a marker present, `meshfox check-updates` reports the managed installation and leaves the executable unchanged, even with `--yes`. An empty, unknown or unreadable marker also disables self-updates.
+
+Install and remove the marker with the package. Leave it out of standalone release archives.
 
 ## Cleanup
 <!-- meshfox:node id="cleanup" -->
 <!-- meshfox:var name="KEEP_DAYS" prompt="Keep artifacts accessed within this many days" type="int" default="3" -->
 
-Frees disk space. `target/` grows without bound: every build and every test run leaves new hashed artifacts (test binaries with debug info, per-crate incremental caches) next to the ones cargo no longer uses, and it reached ~90 GB. The block removes the files in `target/*/**/deps/` and `target/*/**/incremental/` that have not been *accessed* for `KEEP_DAYS` days (default 3). It judges by access time, not modification time: a dependency that has not been rebuilt for weeks but is linked on every build keeps a fresh access time and stays. Whatever is missing is simply rebuilt by the next `cargo` run. It needs no extra tool (`cargo-sweep` is unmaintained upstream).
+**This block deletes files.** It removes old files in Cargo’s `deps` and `incremental` directories under `target/`, then removes empty directories. `KEEP_DAYS` defaults to 3. The cutoff uses the last access time. Stop builds first. The block refuses to proceed if it detects Cargo or rustc.
+
+For a preview with the default cutoff, run this command from the repository root.
+
+```sh norun
+find target -type f -atime +3 \( -path '*/deps/*' -o -path '*/incremental/*' \) -print
+```
 
 ```sh name="cleanup" default env="KEEP_DAYS"
 set -euo pipefail
@@ -356,4 +426,4 @@ echo "removed $count files not accessed for $days days: target/ $((before / 1048
 df -h . | tail -1
 ```
 
-`meshfox DEVELOPMENT.canvas.md run cleanup --set KEEP_DAYS=1` cuts deeper; the first build afterwards is slower. For a full reset use `cargo clean` (the next build then recompiles everything). Other state is left alone: `.meshfox/` holds run history and environments, and `web/node_modules`, `editors/vscode/node_modules` are small.
+A shorter retention period can make the next build slower. For example, setting `KEEP_DAYS=1` removes more files than the default. The block leaves `.meshfox/` and npm installation directories alone.

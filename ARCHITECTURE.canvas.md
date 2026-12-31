@@ -2,40 +2,47 @@
 # Architecture
 <!-- meshfox:node id="architecture" -->
 
-Part of the [meshfox documentation](./README.md).
+Meshfox stores a document in Markdown. In a local session, a **worker** manages the open file and its execution state. A **coordinator** helps clients find the worker for a given path. The web interface, terminal and agent tools can all use the same worker.
 
-Rust workspace + a small browser frontend:
+## Trace a test run
+<!-- meshfox:node id="trace-test" -->
 
-```
-crates/
-  model/    pure document model shared with the browser (wasm): parsing
-            helpers, fences, tree, SVG theming; no I/O
-  math/     LaTeX -> SVG (RaTeX) and the `$$` joining; used by the TUI and
-            the static/PDF export
-  export/   canvas -> static-site data (`meshfox static`, `meshfox pdf`):
-            Markdown to HTML, assets, previews
-  core/     canvas model, .canvas.md parsing/rendering (crate::mdcanvas),
-            tree derivation, Markdown fence scanning, output-block
-            rewriting, executors (bash, ...), auto-layout
-  server/   library crate: axum HTTP backend (load/save a canvas file,
-            execute a block). Serves the built web/ UI it is handed at
-            startup (`AssetSource`), or a directory named by MESHFOX_WEB_DIR.
-  app/      library crate: the whole CLI (subcommands, TUI, MCP, ...) as
-            `run_with_assets`. `run` uses crates/core directly; `view`
-            starts crates/server's backend on localhost, read-only until
-            the browser's "Edit" button is clicked.
-  webui/    library crate: embeds web/dist at compile time via rust-embed
-            (nothing else — so a frontend-only change rebuilds only this).
-  cli/      the only binary: `meshfox`, a few lines of main.rs wiring
-            crates/webui into crates/app, plus the integration tests. One
-            executable, no separate server process to install or start.
-web/        React + React Flow editor: renders the node/edge graph,
-            in-node Markdown editing, run buttons wired to the server API.
-            Built once (`npm run build`) and embedded into the `meshfox`
-            binary — not shipped or loaded separately at runtime.
+From a checkout, run the test in Hello Project. Use `--read-only` to keep the example file unchanged.
+
+```sh norun
+meshfox examples/hello.canvas.md run --read-only --fresh tests build-then-test test
 ```
 
-`core` is the shared brain; `server` wraps it in an HTTP API (and owns the embedded UI); `cli` is the single front door a user actually runs. Every write to the source file — cached output, saved layout — goes through a surgical patch (`mdcanvas::set_node_body` / `set_node_meta`) that touches only the node(s) that actually changed, never a full-document reformat.
+1. The selector identifies the `test` block in the `build-then-test` node. The same block is available in the browser under **Tests → Build Then Test**.
+2. A read-only run uses a private worker. In a normal writable session, the client locates or starts a worker for the file.
+3. Meshfox reads `deps="build"` from the test block. With `--fresh`, it runs both Bash commands even if the build was already current.
+4. The worker streams `building...` and then `testing...` to the client. The node positions have no effect on this order.
+5. In a writable session that saves cached output, Meshfox updates the output region of each block marked `cache`. This example leaves the Markdown untouched. Run history and output embedded in Markdown have separate lifetimes.
+
+To inspect the same path from the browser, run `meshfox view examples/hello.canvas.md` and select **Run chain** for `test`. Enable **Edit** to save the cached result.
+
+## Find the implementation
+<!-- meshfox:node id="workspace" -->
+
+| Directory | Responsibility |
+| --- | --- |
+| `crates/model` | Parse and patch Markdown, identify blocks, evaluate Starlark constraints and computed views. The host supplies file access. |
+| `crates/core` | Provide local file access, configuration, variable resolution, dependencies, execution and worker locks. |
+| `crates/server` | Serve the local HTTP and WebSocket API, manage worker state and stream output. |
+| `crates/app` | Implement commands, worker discovery, the terminal UI, the HTTP gateway, MCP and the language server. |
+| `crates/cli` | Connect the application to the embedded UI in the `meshfox` executable and test the combined application. |
+| `crates/webui` | Supply the `web/dist` assets and embed them in release builds. |
+| `crates/wasm` | Expose the document model to JavaScript through WebAssembly. |
+| `crates/export` | Prepare page data, rendered Markdown, file previews and assets for static HTML and PDF. |
+| `crates/math` | Render mathematical expressions as SVG for the terminal and exports. |
+| `web` | Build the React interface and the browser-only editor. |
+
+### Local and browser-only editing
+<!-- meshfox:node id="editor-hosts" -->
+
+When you change a node title locally, the browser sends the edit to the worker. The document model can patch the heading without rewriting unrelated sections. The worker validates and saves the result and informs connected clients.
+
+The online editor loads the same model through WebAssembly. Its host supplies the files you open in the browser. It can apply an edit and evaluate a constraint without starting a local worker. It cannot start a shell process.
 
 ## Component diagram
 <!-- meshfox:node id="component-diagram" type="group" -->
@@ -43,22 +50,22 @@ web/        React + React Flow editor: renders the node/edge graph,
 ### Browser UI
 <!-- meshfox:node id="browser-ui" x=0 y=0 w=380 h=210 -->
 
-`web/`: React + React Flow SPA. Talks to the worker over `GET /api/canvas`, `PATCH /api/nodes/:id`, block-run/`tty` WebSockets. Built once (`npm run build`) into `web/dist`.
+The React client reads `GET /api/canvas`, submits edits to the worker and receives live output over WebSockets.
 
 ### TUI
 <!-- meshfox:node id="tui" x=430 y=0 w=380 h=230 -->
 
-`crates/app/src/tui/`: `meshfox tui`, a real terminal frontend (ratatui). Never touches the canvas file itself — every read/mutation goes through `worker_client` to whichever worker owns the file.
+The terminal interface in `crates/app/src/tui/` uses the worker client to browse, edit and run a document.
 
 ### MCP root
 <!-- meshfox:node id="mcp-root" x=860 y=0 w=380 h=210 -->
 
-`meshfox mcp` — the one server a host (Claude Code, ...) launches, one process. It keeps a registry of open canvases; each entry owns only its debug shells and the port of the worker it last talked to. Every tool call is a thin client of the file's own worker (`worker_client`/`coordinator`) and has a deadline; a hung worker is reported by `canvas_list`, never killed. Every HTTP call `worker_client` makes (the CLI's `node …` commands, the TUI and this server alike) has a time limit — 30 s for ordinary calls, 60 s for whole-file writes and history jumps, 20 s for immediate kill operations, a service’s configured shutdown budget (up to one hour plus a margin) for Stop/Restart, a debug command's own timeout + 15 s, and 5 s to connect — so a hung worker ends a command or a TUI action with an error saying so instead of hanging it. WebSocket streams (runs, `tty`, watching) are not covered.
+A host starts `meshfox mcp`. Each open document has a canvas ID. The server routes requests to the corresponding worker and tracks debug sessions.
 
 ### CLI one-shot ops
 <!-- meshfox:node id="cli-one-shot-ops" x=1290 y=0 w=380 h=210 -->
 
-`meshfox node <op>` / `run` / `validate` / `check`: one-shot invocations from a shell. Node mutations always route through a worker too (no more direct-file-write fallback).
+Commands such as `node rename`, `run` and `check` request work for a specific file. The CLI exits after reporting the result.
 
 ### coordinator::resolve
 <!-- meshfox:node id="coordinator-resolve" x=430 y=585 w=380 h=280 -->
@@ -66,44 +73,44 @@ web/        React + React Flow editor: renders the node/edge graph,
 <!-- meshfox:edge from="cli-one-shot-ops" -->
 <!-- meshfox:edge from="mcp-root" -->
 
-`crates/app/src/coordinator.rs`: the one function every frontend calls to decide "who is *the* worker for this file" — tried in order, a configured `server_socket` daemon, then the per-file `worker_lock`. `get_or_spawn` embeds a new worker (in-process, `tokio::spawn`) when this call wins the lock.
+A configured `server_socket` selects the persistent coordinator. If it is unreachable, the request fails. Without one, local discovery uses a per-file lock. Read-only sessions run privately.
 
 ### worker_lock
 <!-- meshfox:node id="worker-lock" x=900 y=585 w=380 h=230 -->
 <!-- meshfox:edge from="coordinator-resolve" -->
 
-`meshfox-core::worker_lock`: one `flock`'d lock file per canvas path, holding the winning worker's bound port. A second `coordinator::resolve` for the same file reads that port instead of racing to also serve it.
+A local writable worker holds the lock for its canvas. Another client can read the recorded port and connect to the existing worker.
 
 ### worker (axum HTTP server)
 <!-- meshfox:node id="worker-axum-http-server" x=430 y=950 w=380 h=255 -->
 <!-- meshfox:edge from="coordinator-resolve" -->
 <!-- meshfox:edge from="browser-ui" -->
+<!-- meshfox:edge from="cli-one-shot-ops" -->
 <!-- meshfox:edge from="tui" -->
 <!-- meshfox:edge from="web-dist-bundle" -->
 <!-- meshfox:edge from="mcp-root" -->
 
-`meshfox_server::serve_as_worker`: the one process (embedded in `cli`, `tui`, or `view`) that actually owns one canvas file — every read/mutation for that file funnels through here, serialized, closing the read-modify-write race a direct file edit would have.
+The worker serves one document. It handles reads and writes, starts commands and sends changes to clients. The server entry point is `meshfox_server::serve_as_worker`.
 
 ### web/dist bundle
 <!-- meshfox:node id="web-dist-bundle" x=1290 y=950 w=380 h=210 -->
 
-Built React app, embedded into the `meshfox` binary at compile time via `rust-embed` (`crates/webui`, handed to the server as a `meshfox_server::AssetSource`). Not shipped or loaded separately at runtime.
+The CLI supplies compiled web assets through `AssetSource`. Set `MESHFOX_WEB_DIR` to serve files from disk during development.
 
 ### core (meshfox-core)
 <!-- meshfox:node id="core-meshfox-core" x=215 y=1290 w=380 h=210 -->
 <!-- meshfox:edge from="worker-axum-http-server" -->
-<!-- meshfox:edge from="cli-one-shot-ops" -->
 
-Canvas model: `mdcanvas` parse/surgical-patch, tree derivation, fence scanning, output-block rewriting, auto-layout. The shared brain — no I/O of its own, no `[[bin]]`.
+The core combines the shared document model with local files, variables and execution services. The model handles parsing and targeted Markdown edits.
 
 ### stream_exec / debug_session
 <!-- meshfox:node id="stream-exec-debug-session" x=860 y=1290 w=380 h=210 -->
 <!-- meshfox:edge from="worker-axum-http-server" -->
 
-`meshfox_server::stream_exec`/`debug_session`/`pty_exec`: spawns the real bash/interpreter subprocess for a runnable block, `tty` block, or MCP `debug_*` shell.
+The server streams command output, connects interactive blocks to a pseudo-terminal and keeps debug shells alive across MCP calls.
 
 ### canvas file (*.canvas.md)
 <!-- meshfox:node id="canvas-file-canvas-md" x=430 y=1580 w=380 h=210 -->
 <!-- meshfox:edge from="worker-axum-http-server" -->
 
-The actual file on disk — a Markdown outline with `meshfox:*` HTML-comment bookkeeping. Read/written only by the worker that holds its `worker_lock`.
+The Markdown file contains headings, node markers, blocks and saved output. The worker keeps local session history beside it under `.meshfox/`.

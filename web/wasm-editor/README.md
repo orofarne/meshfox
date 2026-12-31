@@ -1,20 +1,34 @@
-# meshfox editor (in the browser, WebAssembly)
+# Build the online editor
 
-The real meshfox UI, with no `meshfox` process behind it. The document model
-(`crates/model`, compiled to WebAssembly by `crates/wasm`) runs in the page and
-answers the same `api/...` requests the app normally sends to a server.
+The online editor runs the Meshfox document model in the browser. The Rust crate in `crates/wasm` exposes `crates/model` through WebAssembly. The page handles requests locally and keeps block execution disabled.
+
+## Build and preview
+
+Start at the repository root with Rust, rustup, Node.js and npm installed. The `wasm-bindgen` command-line tool must match the library version in the workspace lockfile.
 
 ```sh
-# one-time: the wasm target and a wasm-bindgen CLI matching Cargo.lock
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version "$(grep -A1 '^name = "wasm-bindgen"$' ../Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')" --locked
-
+version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+cargo install wasm-bindgen-cli --version "$version" --locked
 cd web
-npm install
-npm run build:wasm      # builds the wasm package, then the static site into web/dist-wasm
-npm run preview:wasm    # http://localhost:4600/
-npm run test:wasm-editor  # Playwright, Chromium + Firefox + WebKit
+npm ci
+npm run build:wasm
+npm run preview:wasm
 ```
+
+Open [the local preview](http://localhost:4600/). The build writes the static application to `web/dist-wasm`. Open a canvas, change a heading and download a copy. Check that the copy contains your edit and that the original file is unchanged.
+
+## Run the browser tests
+
+Use a second terminal from the repository root. Playwright downloads its browser binaries on first installation.
+
+```sh
+cd web
+npx playwright install chromium firefox webkit
+npm run test:wasm-editor
+```
+
+## Open local files
 
 Open a `.canvas.md`, a whole folder (so `include`s, images and `file` nodes
 resolve), or drop either onto the page. The root of what was opened is the

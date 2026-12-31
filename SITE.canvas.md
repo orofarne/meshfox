@@ -109,3 +109,8 @@ Use the local web interface to explore a canvas, the terminal to run a named ste
 <!-- meshfox:node id="publishing" type="file" -->
 
 [Export a PDF, build a static site (experimental), or pack a canvas](./EXPORT.canvas.md)
+
+## Project
+<!-- meshfox:node id="project" type="file" -->
+
+[Explore the architecture, build Meshfox, and check dependency notices](./PROJECT.canvas.md)
