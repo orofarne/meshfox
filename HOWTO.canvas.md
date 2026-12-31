@@ -542,7 +542,7 @@ so the example works before you pick a video of your own.
 
 A `date` is `YYYY-MM-DD`; a `datetime` is RFC3339 *with* an offset (`2026-10-25T14:30:00+03:00`). Both can be typed by hand and picked from a calendar: the browser's native date and date-time controls (the latter beside an editable UTC-offset box) in the web UI, a calendar modal on `Ctrl-O` in the terminal (`[Pick… ^o]` after the field). Because a block always receives the canonical form, plain shell parameter expansion takes it apart — the example does its arithmetic in bash without `date`, which differs between macOS and Linux.
 
-Every value is checked against its type, wherever it comes from: `--set`, prompts and forms are rejected on entry, and a bad value in the environment, the variable cache, shared config or a `from=` block's output fails the run with a message naming the variable and where the value came from (a stale cache entry is fixed with `--set`). SPEC.md's "Date and datetime variables" and "Date pickers" have the details.
+Every value is checked against its type, wherever it comes from: `--var`, prompts and forms are rejected on entry, and a bad remembered answer, configured value, shared config entry or `from=` output fails the run with a message naming the variable and where the value came from (reset the form or run `meshfox configure`). SPEC.md's "Date and datetime variables" and "Date pickers" have the details.
 
 ### Example
 <!-- meshfox:node id="example-15" type="file" -->

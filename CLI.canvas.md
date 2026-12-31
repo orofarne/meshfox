@@ -65,7 +65,7 @@ meshfox examples/hello.canvas.md run --fresh tests build-then-test test
 | `--fresh` | Run the entire chain again, including unchanged dependencies. |
 | `--skip-fresh` | Apply the freshness check to explicitly requested blocks too. |
 | `--no-deps` | Run only the named blocks in the order given. |
-| `--set NAME=VALUE` | Supply one input. Repeat for additional values. |
+| `--var NAME=VALUE` | Supply one input. Repeat for additional values. |
 | `--confirm` | Approve blocks that require confirmation without a prompt. |
 | `-d`, `--detach` | Submit the run to a configured coordinator. Follow it with `logs` or `status`. |
 
@@ -99,11 +99,11 @@ From the repository root, run `meshfox CLI.canvas.md run usage-tty vim-demo` in 
 ## Inputs and session state
 <!-- meshfox:node id="inputs-and-session" -->
 
-Use `configure` in a terminal to review declared variables and save non-secret answers. For one run, pass `--set`.
+Use `configure` in a terminal to review declared variables and save non-secret answers. For one run, pass `--var` (or `--var-from-env NAME:ENV_NAME`); nothing is saved.
 
 ```sh norun
 meshfox project.canvas.md configure
-meshfox project.canvas.md run --set REGION=eu build
+meshfox project.canvas.md run --var REGION=eu build
 ```
 
 A form address consists of the owning node ID and the form name. Here the node is `settings` and the form is `deploy`.

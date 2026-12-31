@@ -49,7 +49,7 @@ Edit mode's toolbar also has an **⚙ options** button, next to Auto-layout: it 
 Declare a shared variable in the root of the canvas. A declaration inside a child node has local scope. A block can request it through `env=`. Meshfox prepares the values needed by the selected chain, including dependencies and computed values. For example, [Variables Demo](./examples/vars.canvas.md) uses `env="$GREETING"` in the `greet` block.
 
 ```sh norun
-meshfox examples/vars.canvas.md run --set GREETING=Hi plain-default greet
+meshfox examples/vars.canvas.md run --var GREETING=Hi plain-default greet
 ```
 
 The block prints `Hi, world`. Use `meshfox configure` to review variables before running a chain.

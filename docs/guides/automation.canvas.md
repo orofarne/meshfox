@@ -24,8 +24,8 @@ For a real project, inspect **Full check** in [Development](../../DEVELOPMENT.ca
 In [Optional dependencies](../../examples/optional-deps.canvas.md), `deps="repair/fix?USE_AGENT"` tells the converter to request a repair only when the flag is true. Compare these runs:
 
 ```sh norun
-meshfox examples/optional-deps.canvas.md run --set USE_AGENT=false convert
-meshfox examples/optional-deps.canvas.md run --set USE_AGENT=true convert
+meshfox examples/optional-deps.canvas.md run --var USE_AGENT=false convert
+meshfox examples/optional-deps.canvas.md run --var USE_AGENT=true convert
 ```
 
 The second run includes the repair step and may ask for a provider. The example uses Bash to print what it would do. It never contacts an agent. Calling `repair fix` directly still works with the flag off. The condition belongs to the connection from the converter.

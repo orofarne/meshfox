@@ -42,7 +42,7 @@ Try it from the repository root:
 
 ```text
 meshfox examples/optional-deps.canvas.md run convert                       # only "convert"
-meshfox examples/optional-deps.canvas.md run --set USE_AGENT=true convert  # "fix" first
+meshfox examples/optional-deps.canvas.md run --var USE_AGENT=true convert  # "fix" first
 meshfox examples/optional-deps.canvas.md run repair fix                    # "fix" regardless of USE_AGENT
 ```
 

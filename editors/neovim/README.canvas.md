@@ -22,7 +22,7 @@ Highlighting needs Neovim 0.10+ (developed against 0.12), the `tree-sitter` CLI 
 <!-- meshfox:var name="NVIM_PLUGIN_DIR" type="dir" prompt="Where to install the Neovim plugin?" default="~/.local/share/nvim/site/pack/meshfox/start/meshfox" -->
 <!-- meshfox:var name="WITH_STARLARK" type="bool" prompt="Also build and install the Starlark parser?" default="false" -->
 
-Two settings (declared right here as `meshfox:var`s, asked for the first time they are needed and remembered in `.meshfox/README.canvas.md.env`; `meshfox run --set NAME=value` overrides one): `NVIM_PLUGIN_DIR`, the directory the plugin is installed into, and `WITH_STARLARK`, whether the optional Starlark parser is built and installed as well. See "Install".
+Two settings (declared right here as `meshfox:var`s, asked for the first time they are needed and remembered in `.meshfox/README.canvas.md.env`; `meshfox run --var NAME=value` overrides one for a single run): `NVIM_PLUGIN_DIR`, the directory the plugin is installed into, and `WITH_STARLARK`, whether the optional Starlark parser is built and installed as well. See "Install".
 
 ## Install
 <!-- meshfox:node id="install" -->
@@ -38,7 +38,7 @@ tree-sitter build -o parser/meshfox.so grammar
 echo "built parser/meshfox.so"
 ```
 
-**2. `build-starlark`** — the optional Starlark parser (a pinned tag, needs git and network), for the body of ` ```starlark constraint ` fences. It does something only when `WITH_STARLARK` is `true` (`meshfox run --set WITH_STARLARK=true …`, or answer yes when asked); otherwise it just says it is skipped.
+**2. `build-starlark`** — the optional Starlark parser (a pinned tag, needs git and network), for the body of ` ```starlark constraint ` fences. It does something only when `WITH_STARLARK` is `true` (`meshfox run --var WITH_STARLARK=true …`, or answer yes when asked); otherwise it just says it is skipped.
 
 ```sh name="build-starlark" deps="build" env="$WITH_STARLARK"
 set -eu
@@ -186,7 +186,7 @@ A walkthrough from a clean Neovim to a comfortable editing session. Each part is
 ### 1. Set up once
 
 1. Install `meshfox` and make sure it is on `$PATH` and has the language server: `meshfox lsp --help` must exit 0 (from a checkout, `meshfox README.md run install-from-source` at the repository root installs a current one).
-2. Install the plugin: `meshfox editors/neovim/README.canvas.md run install install` (see "Install"; add `--set WITH_STARLARK=true` if you want constraint bodies highlighted too). It lands in Neovim's own `pack/*/start/` directory, so `init.lua` needs no changes.
+2. Install the plugin: `meshfox editors/neovim/README.canvas.md run install install` (see "Install"; add `--var WITH_STARLARK=true` if you want constraint bodies highlighted too). It lands in Neovim's own `pack/*/start/` directory, so `init.lua` needs no changes.
 3. Use Neovim 0.11+ (0.12 is what it was developed against); highlighting alone works from 0.10.
 
 Completion is not bundled: bring your own LSP completion client (`blink.cmp`, `nvim-cmp` with the LSP source, or Neovim's built-in `vim.lsp.completion`). The server only provides the candidates.

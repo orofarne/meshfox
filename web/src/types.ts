@@ -234,6 +234,8 @@ export interface VarStatus {
   inheritedFrom?: VarOrigin;
   /** For a `secret` field: where ticking "save" puts the value, per the
    * `secret_store` setting — labels the checkbox. */
+  /** A `secret` whose answer can also be saved (the "save" checkbox). */
+  canSave?: boolean;
   secretStore?: "plaintext" | "keychain";
   /** A `secret` field of a `form` fence that has an answer; the value itself
    * is never sent. */

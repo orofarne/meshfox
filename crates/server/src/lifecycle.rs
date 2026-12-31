@@ -118,6 +118,7 @@ pub(super) async fn cleanup(
     call: Option<canvas_call::PreparedCall>,
     confirm: bool,
     persist: bool,
+    answers: &HashMap<String, String>,
     save_secrets: &std::collections::HashSet<String>,
     scope: Option<Arc<LeaseScope>>,
     reservation: Option<i64>,
@@ -156,7 +157,16 @@ pub(super) async fn cleanup(
             return Err("cleanup application changed after preparation".into());
         };
         let handle = run_registry::reserve(addr.node_id.clone(), addr.block_name.clone());
-        canvas_call::attach(&handle, call, confirm, persist, save_secrets, row, scope);
+        canvas_call::attach(
+            &handle,
+            call,
+            confirm,
+            persist,
+            answers,
+            save_secrets,
+            row,
+            scope,
+        );
         handle
     } else {
         let cwd = canvas
@@ -244,6 +254,7 @@ mod tests {
             fresh: false,
             skip_fresh: false,
             vars: HashMap::new(),
+            answers: HashMap::new(),
             confirm: false,
             persist: false,
             save_secrets: Default::default(),

@@ -20,9 +20,7 @@
 pub use meshfox_server::AssetSource;
 
 use clap::{Args, Parser, Subcommand};
-use meshfox_core::{
-    mdcanvas, pack, Canvas, FileDisplay, Node, NodeType, VarCache, VarDecl, VarType,
-};
+use meshfox_core::{mdcanvas, pack, Canvas, FileDisplay, Node, NodeType, VarDecl, VarType};
 #[cfg(test)]
 use meshfox_core::{ExtraEdge, FenceAttrsPatch, NodeMeta};
 use std::collections::{HashMap, HashSet};
@@ -151,7 +149,7 @@ enum FormOp {
     /// output and exits non-zero if one fails (`--no-wait` returns at once;
     /// a `tty` block is never waited for). Only the variables named with `--set` are sent; the
     /// form's other fields keep their session value (or their default).
-    /// Refused while a foreground run is in progress. Unlike `run --set`,
+    /// Refused while a foreground run is in progress. Unlike `run --var`,
     /// this changes what the form shows and what later runs see.
     Submit {
         /// The form's owning node (its id, as shown by `meshfox list`).
@@ -396,25 +394,32 @@ enum Command {
         /// no recorded run yet, still run. Can't be combined with `--fresh`.
         #[arg(long, conflicts_with = "fresh")]
         skip_fresh: bool,
-        /// Supply a declared `meshfox:var`'s value directly (repeatable),
-        /// skipping any prompt for it — the non-interactive equivalent of
-        /// answering one, e.g. for CI. Takes precedence over the process
-        /// environment, the on-disk cache, and the declaration's own
-        /// `default`. See SPEC.md's "Variables".
-        #[arg(long = "set", value_name = "NAME=VALUE", value_parser = parse_key_val)]
-        set: Vec<(String, String)>,
+        /// A declared `meshfox:var`'s value for this run only (repeatable):
+        /// above every saved or default value, never stored, and nothing
+        /// asks for it. See SPEC.md's "Variables".
+        #[arg(long = "var", value_name = "NAME=VALUE", value_parser = parse_key_val)]
+        var: Vec<(String, String)>,
+        /// Like `--var`, taking the value from an environment variable of
+        /// this command: `NAME:ENV_NAME` (repeatable). It is an error when
+        /// `ENV_NAME` isn't set. The environment is read no other way.
+        #[arg(long = "var-from-env", value_name = "NAME:ENV_NAME", value_parser = parse_var_from_env)]
+        var_from_env: Vec<(String, String)>,
     },
     /// Interactively resolve every declared `meshfox:var` (see SPEC.md's
     /// "Variables") and save the answers to the on-disk cache
     /// (`.meshfox/<filename>.env`, next to the canvas file) so `run`
     /// doesn't have to ask again. Shows each variable's currently-resolved
-    /// value as the prompt's own default — press Enter to keep it. Secret
-    /// variables are never cached, so there's nothing for this to save for
-    /// them; they're skipped here and asked for fresh at run time instead.
-    /// Requires an interactive terminal.
+    /// value as the prompt's own default — press Enter to keep it. A secret
+    /// goes to the secret store; Enter leaves it as it is. Node-scoped,
+    /// `ephemeral` and computed variables can't be configured. Requires an
+    /// interactive terminal, except with `--clear`.
     Configure {
         #[command(flatten)]
         canvas: CanvasOpt,
+        /// Remove the variable's saved value and remembered answer instead
+        /// of asking anything (repeatable).
+        #[arg(long, value_name = "NAME")]
+        clear: Vec<String>,
     },
     /// Drive a `form` fence from the command line: `submit` is its Send
     /// button, `reset` its Reset. See SPEC.md's "Form fences".
@@ -1802,8 +1807,14 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
             no_deps,
             fresh,
             skip_fresh,
-            set,
+            var,
+            var_from_env,
         } => {
+            let values = run_values(var, var_from_env, |name| std::env::var(name).ok())
+                .unwrap_or_else(|e| {
+                    eprintln!("meshfox run: {e}");
+                    std::process::exit(1);
+                });
             let canvas_path = canvas.unwrap_or_else(|| {
                 // No `--canvas` given — about to fall back to
                 // auto-discovery. If one of `run`'s own positional args
@@ -1826,15 +1837,15 @@ pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
                 no_deps,
                 fresh,
                 skip_fresh,
-                set,
+                values,
                 confirm,
                 terminal_status,
                 detach,
             )
         }
-        Command::Configure { canvas } => {
+        Command::Configure { canvas, clear } => {
             let canvas_path = canvas.resolve().unwrap_or_else(find_canvas);
-            configure(&canvas_path)
+            configure(&canvas_path, clear)
         }
         Command::Form { op } => form_cmd(op),
         Command::Session {
@@ -2357,10 +2368,10 @@ fn check_updates(yes: bool) {
     }
 }
 
-/// Folds the `--set` pairs into overrides. `--set NAME=value` sets a variable
-/// (the last one wins); `--set 'IDS[]=a' --set 'IDS[]=b'` builds the list
-/// variable `IDS` element by element, in the order given. A plain
-/// `--set IDS=<JSON array>` still sets a list outright.
+/// Folds the `NAME=VALUE` pairs of `--var` (and `form submit --set`) into
+/// values. `NAME=value` sets a variable (the last one wins); `'IDS[]=a'
+/// 'IDS[]=b'` builds the list variable `IDS` element by element, in the order
+/// given. A plain `IDS=<JSON array>` still sets a list outright.
 fn overrides_from_set(pairs: Vec<(String, String)>) -> HashMap<String, String> {
     let mut overrides: HashMap<String, String> = HashMap::new();
     let mut lists: HashMap<String, Vec<String>> = HashMap::new();
@@ -2375,6 +2386,32 @@ fn overrides_from_set(pairs: Vec<(String, String)>) -> HashMap<String, String> {
         overrides.insert(name, meshfox_core::listvars::to_json(&items));
     }
     overrides
+}
+
+fn parse_var_from_env(s: &str) -> Result<(String, String), String> {
+    match s.split_once(':') {
+        Some((name, env)) if !name.is_empty() && !env.is_empty() => {
+            Ok((name.to_string(), env.to_string()))
+        }
+        _ => Err(format!("expected NAME:ENV_NAME, got {s:?}")),
+    }
+}
+
+/// The values of one run: `--var` plus `--var-from-env` read through `env`.
+fn run_values(
+    var: Vec<(String, String)>,
+    var_from_env: Vec<(String, String)>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<HashMap<String, String>, String> {
+    let mut values = overrides_from_set(var);
+    for (name, env_name) in var_from_env {
+        let value = env(&env_name)
+            .ok_or_else(|| format!("--var-from-env {name}:{env_name}: {env_name} is not set"))?;
+        if values.insert(name.clone(), value).is_some() {
+            return Err(format!("{name} is given twice (--var and --var-from-env)"));
+        }
+    }
+    Ok(values)
 }
 
 fn parse_key_val(s: &str) -> Result<(String, String), String> {
@@ -2410,16 +2447,6 @@ fn declared_vars_or_exit(canvas_path: &Path, raw: &str) -> Vec<VarDecl> {
     })
 }
 
-fn load_var_cache_or_exit(canvas_path: &Path) -> VarCache {
-    VarCache::load(canvas_path).unwrap_or_else(|e| {
-        eprintln!(
-            "failed to load variable cache for {}: {e}",
-            meshfox_core::varcache::cache_path(canvas_path).display()
-        );
-        terminal_status::exit(1);
-    })
-}
-
 /// Short, human-readable note for `configure`'s terminal prompt when a
 /// field's current value was inherited from shared/global config — see
 /// `current_value`.
@@ -2437,7 +2464,7 @@ fn shared_origin_note(origin: &meshfox_core::SharedOrigin) -> String {
     }
 }
 
-fn configure(canvas_path: &Path) {
+fn configure(canvas_path: &Path, clear: Vec<String>) {
     // The worker owns the variable cache and works out what is configurable
     // and which choices a `select` really has (a `choices_var=` source may
     // have to run), exactly as it does for the web UI's and the TUI's
@@ -2447,6 +2474,22 @@ fn configure(canvas_path: &Path) {
         std::process::exit(1);
     });
     let port = worker_port_or_exit(&runtime, canvas_path);
+    if !clear.is_empty() {
+        let count = clear.len();
+        runtime
+            .block_on(worker_client::post_configure_vars(
+                port,
+                HashMap::new(),
+                HashMap::new(),
+                clear,
+            ))
+            .unwrap_or_else(|e| {
+                eprintln!("meshfox configure: {e}");
+                std::process::exit(1);
+            });
+        println!("meshfox configure: cleared {count} variable(s)");
+        return;
+    }
     let statuses = runtime
         .block_on(worker_client::get_configure_vars(port))
         .unwrap_or_else(|e| {
@@ -2456,8 +2499,8 @@ fn configure(canvas_path: &Path) {
 
     if statuses.is_empty() {
         println!(
-            "meshfox configure: {} declares nothing to configure (secret, session and \
-             computed variables are never cached; they are asked for fresh whenever a run needs them)",
+            "meshfox configure: {} declares nothing to configure (node-scoped, `ephemeral` \
+             and computed variables can't be configured)",
             canvas_path.display()
         );
         return;
@@ -2488,8 +2531,8 @@ fn configure(canvas_path: &Path) {
         }
         if status.secret {
             let note = match (status.stored, &origin) {
-                (Some(true), _) => "stored in keychain; Enter keeps it, a new value replaces it \
-                                    (`meshfox secret rm` deletes it)"
+                (Some(true), _) => "stored; Enter keeps it, a new value replaces it \
+                                    (`meshfox configure --clear NAME` removes it)"
                     .to_string(),
                 (_, Some(o)) => format!(
                     "set {}; Enter keeps it, a value here overrides it",
@@ -3330,7 +3373,7 @@ fn run(
     no_deps: bool,
     fresh: bool,
     skip_fresh: bool,
-    set: Vec<(String, String)>,
+    values: HashMap<String, String>,
     confirm: bool,
     status_mode: terminal_status::Mode,
     detach: bool,
@@ -3347,7 +3390,7 @@ fn run(
             no_deps,
             fresh,
             skip_fresh,
-            set,
+            values,
             confirm,
             detach,
         )
@@ -3356,13 +3399,13 @@ fn run(
     });
 }
 
-/// `--set NAME=VALUE` is the one place a value can enter `resolve`'s
+/// `--var NAME=VALUE` is the one place a value can enter `resolve`'s
 /// `overrides` without ever passing through `prompt::ask`'s own
 /// type-aware handling (a `select`'s numbered menu, a `bool`'s y/n, an
 /// `int`'s own loop — see `prompt.rs`) — so this is where that same check
 /// (`meshfox_core::validate_value`) has to happen instead, before the
-/// value ever reaches the cache or a running block's environment. Only
-/// checks a `--set` naming a variable this document actually declares;
+/// value ever reaches a running block's environment. Only
+/// checks a `--var` naming a variable this document actually declares;
 /// one that doesn't (already accepted as an ordinary, non-`meshfox:var`
 /// environment override — see `resolve`) has no type to check it against.
 fn validate_set_overrides_or_exit(decls: &[VarDecl], overrides: &HashMap<String, String>) {
@@ -3381,32 +3424,10 @@ fn validate_set_overrides(
     for (name, value) in overrides {
         if let Some(decl) = decls.iter().find(|d| &d.name == name) {
             meshfox_core::validate_value(decl, value)
-                .map_err(|e| format!("--set {name}={value:?} is invalid: {e}"))?;
+                .map_err(|e| format!("--var {name}={value:?} is invalid: {e}"))?;
         }
     }
     Ok(())
-}
-
-/// `--set NAME=VALUE` pins the cache regardless of whether anything in
-/// *this* invocation's chain actually references it — same as `cmake -D`
-/// always updating `CMakeCache.txt` — so a later plain `meshfox run`
-/// (even for a different block) doesn't need `--set` again.
-fn persist_set_overrides(
-    decls: &[VarDecl],
-    overrides: &HashMap<String, String>,
-    cache: &mut VarCache,
-) {
-    for (name, value) in overrides {
-        if decls
-            .iter()
-            .any(|d| &d.name == name && !d.secret && !d.session)
-        {
-            cache.set(name, value).unwrap_or_else(|e| {
-                eprintln!("failed to save {name}: {e}");
-                terminal_status::exit(1);
-            });
-        }
-    }
 }
 
 async fn run_async(
@@ -3415,7 +3436,7 @@ async fn run_async(
     no_deps: bool,
     fresh: bool,
     skip_fresh: bool,
-    set: Vec<(String, String)>,
+    overrides: HashMap<String, String>,
     confirm: bool,
     detach: bool,
 ) {
@@ -3473,10 +3494,7 @@ async fn run_async(
     // `meshfox:var` only ever lives in the root node, which is always in
     // the primary document — never affected by an `include`.
     let decls = declared_vars_or_exit(canvas_path, &initial_raw);
-    let overrides: HashMap<String, String> = overrides_from_set(set);
     validate_set_overrides_or_exit(&decls, &overrides);
-    let mut var_cache = load_var_cache_or_exit(canvas_path);
-    persist_set_overrides(&decls, &overrides, &mut var_cache);
 
     // `run` becomes a pure client instead of executing in-process the
     // moment a worker for this file exists — a local `view`/`tui` session
@@ -3485,10 +3503,7 @@ async fn run_async(
     // `Other` hands the whole thing to `run_via_worker`, which needs none
     // of this function's own chain-resolution/`from=`-wiring/cache
     // machinery below — the worker's own `/api/run` already does all of
-    // that server-side in one call. `--set` overrides are already
-    // persisted into the on-disk var cache above regardless of which path
-    // runs — same file the worker's own `state.vars_cache` reads, so
-    // there's nothing worker-specific to redo here.
+    // that server-side in one call.
     //
     // `Us` used to just drop its `LockGuard` immediately and fall straight
     // through to the in-process loop below — a snapshot, not a held lock,
@@ -3639,9 +3654,12 @@ async fn run_via_worker(
     fresh: bool,
     skip_fresh: bool,
     confirm: bool,
-    mut overrides: HashMap<String, String>,
+    overrides: HashMap<String, String>,
     detach: bool,
 ) {
+    // Answers typed during this invocation, so a second requested block
+    // doesn't ask again.
+    let mut answered: HashMap<String, String> = HashMap::new();
     let run_started = std::time::Instant::now();
     let path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
     let mut had_failure = false;
@@ -3669,9 +3687,15 @@ async fn run_via_worker(
         let prepared = async {
             let (canonical_path, canonical) =
                 preflight_worker_arguments(port, &path, name, no_deps).await?;
-            let vars =
-                preflight_worker_vars(port, &canonical_path, &canonical, no_deps, &mut overrides)
-                    .await?;
+            let vars = preflight_worker_vars(
+                port,
+                &canonical_path,
+                &canonical,
+                no_deps,
+                &overrides,
+                &mut answered,
+            )
+            .await?;
             Ok::<_, String>((canonical_path, canonical, vars))
         }
         .await;
@@ -3742,17 +3766,7 @@ async fn run_via_worker(
         // and correct as the first attempt was.
         let vars_for_retry = vars.clone();
         let mut rx = match worker_client::run_stream_persisted(
-            port,
-            &path,
-            name,
-            no_deps,
-            fresh,
-            skip_fresh,
-            vars,
-            std::collections::HashSet::new(),
-            None,
-            approved,
-            detach,
+            port, &path, name, no_deps, fresh, skip_fresh, vars, None, approved, detach,
         )
         .await
         {
@@ -4009,7 +4023,7 @@ async fn run_worker_tty(
     no_deps: bool,
     fresh: bool,
     skip_fresh: bool,
-    vars: HashMap<String, String>,
+    vars: worker_client::RunInputs,
     approved: bool,
     chain_ids: &mut Vec<i64>,
 ) -> bool {
@@ -4028,7 +4042,6 @@ async fn run_worker_tty(
         fresh,
         skip_fresh,
         vars.clone(),
-        std::collections::HashSet::new(),
         cols,
         rows,
         None,
@@ -4049,7 +4062,6 @@ async fn run_worker_tty(
                 fresh,
                 skip_fresh,
                 vars,
-                std::collections::HashSet::new(),
                 cols,
                 rows,
                 Some((c.node_id.clone(), c.block.clone())),
@@ -4433,7 +4445,7 @@ async fn retry_after_lock_conflict(
     no_deps: bool,
     fresh: bool,
     skip_fresh: bool,
-    vars: HashMap<String, String>,
+    vars: worker_client::RunInputs,
     conflict_node_id: String,
     conflict_block: String,
     owner_pid: u32,
@@ -4453,7 +4465,6 @@ async fn retry_after_lock_conflict(
         fresh,
         skip_fresh,
         vars,
-        std::collections::HashSet::new(),
         Some((conflict_node_id, conflict_block)),
         approved,
         false,
@@ -4484,22 +4495,10 @@ async fn retry_after_lock_conflict(
     }
 }
 
-/// `run_via_worker`'s own var preflight — mirrors `preflight_chain_vars`'s
-/// interactive UX (check `overrides` first, otherwise prompt, refuse
-/// non-interactively) against the worker's own dep-aware `GET /api/vars`
-/// instead of a locally-resolved chain. Only returns entries for variables
-/// this call is *overriding* (an `--set` value, or a fresh interactive
-/// answer) — anything the worker already reports `resolved: true` for is
-/// left out entirely and resolved server-side from its own cache/env/
-/// default, exactly as if this call had never mentioned it; sending it
-/// again would be harmless but redundant. A prompted-for, non-secret
-/// answer is folded back into `overrides` (not written to the on-disk
-/// cache directly) — `worker_client::run_stream`'s own request already
-/// persists any non-secret entry in its `vars` to the worker's on-disk
-/// cache itself (`crates/server/src/lib.rs`'s `run_block_impl`, the exact
-/// file `crate::VarCache` also reads), so a later requested block name in
-/// this same invocation just sees it there already, and there's nothing
-/// separate for this function to persist on its own.
+/// `run_via_worker`'s own var preflight, against the worker's dep-aware
+/// `GET /api/vars`: whatever `--var` doesn't give and nothing else resolves
+/// is asked for here (or refused without a terminal). What is typed goes
+/// as `answers`, which the worker remembers; `--var` values go as `vars`.
 async fn preflight_worker_arguments(
     port: u16,
     path: &[String],
@@ -4544,18 +4543,22 @@ async fn preflight_worker_vars(
     path: &[String],
     name: &str,
     no_deps: bool,
-    overrides: &mut HashMap<String, String>,
-) -> Result<HashMap<String, String>, String> {
+    overrides: &HashMap<String, String>,
+    answered: &mut HashMap<String, String>,
+) -> Result<worker_client::RunInputs, String> {
     let statuses = worker_client::get_vars(port, path, name, no_deps).await?;
-    let mut vars = HashMap::new();
+    let mut inputs = worker_client::RunInputs::values(overrides.clone());
     let mut missing: Vec<String> = Vec::new();
     for status in &statuses {
-        if let Some(value) = overrides.get(&status.name) {
-            vars.insert(status.name.clone(), value.clone());
+        if overrides.contains_key(&status.name) {
+            continue;
+        }
+        if let Some(value) = answered.get(&status.name) {
+            inputs.answers.insert(status.name.clone(), value.clone());
             continue;
         }
         if status.resolved {
-            continue; // already resolvable server-side (cache/env/default) — nothing to override
+            continue; // already resolvable server-side — nothing to send
         }
         if let Some(e) = &status.secret_error {
             eprintln!(
@@ -4577,18 +4580,18 @@ async fn preflight_worker_vars(
         }
         let value = prompt::ask(&decl, decl.default.as_deref()).map_err(|e| e.to_string())?;
         if !status.secret {
-            overrides.insert(status.name.clone(), value.clone());
+            answered.insert(status.name.clone(), value.clone());
         }
-        vars.insert(status.name.clone(), value);
+        inputs.answers.insert(status.name.clone(), value);
     }
     if !missing.is_empty() {
         return Err(format!(
-            "missing required variable(s): {} — pass --set NAME=VALUE, set the environment \
-             variable, or run interactively",
+            "missing required variable(s): {} — pass --var NAME=VALUE or \
+             --var-from-env NAME:ENV_NAME, or run interactively",
             missing.join(", ")
         ));
     }
-    Ok(vars)
+    Ok(inputs)
 }
 
 /// A synthetic `VarDecl` built from a worker-reported `VarStatus`, just
@@ -4612,7 +4615,8 @@ fn var_decl_from_status(status: &worker_client::VarStatus) -> VarDecl {
         nullable: status.nullable,
         required: false,
         from: None,
-        session: false,
+        ephemeral: false,
+        scoped: false,
         default_var: None,
         choices_var: status.choices_pending.as_ref().map(|p| p.var.clone()),
         suggest: status.suggest.clone(),
@@ -8811,7 +8815,8 @@ mod set_override_tests {
             secret: false,
             required: false,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),

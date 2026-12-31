@@ -18,7 +18,7 @@ without it, a first run's answer would persist to the on-disk var cache
 and later runs would silently skip the modal entirely.
 
 <!-- meshfox:var name="REGIONS_LIST" from="dynamic/list-regions" -->
-<!-- meshfox:var name="REGION" prompt="Region?" type="select" choices_var="REGIONS_LIST" required session -->
+<!-- meshfox:var name="REGION" prompt="Region?" type="select" choices_var="REGIONS_LIST" required ephemeral -->
 
 ## Dynamic
 <!-- meshfox:node id="dynamic" -->
@@ -39,7 +39,7 @@ A `type="file"` variable: the run-gate modal shows it as a path field with a
 "Browse…" button (the worker-backed file browser, see `path-picker.canvas.md`).
 `path-picker-data/` is a sibling of this canvas in the copied fixtures dir.
 
-<!-- meshfox:var name="CLIP" type="file" ext="mp4,mkv" prompt="Clip?" required session -->
+<!-- meshfox:var name="CLIP" type="file" ext="mp4,mkv" prompt="Clip?" required ephemeral -->
 
 ```bash name="use-clip" env="$CLIP"
 echo "clip is $CLIP"
@@ -53,8 +53,8 @@ echo "clip is $CLIP"
 browser's native date and datetime-local controls, the latter next to an
 editable UTC-offset box, and submits canonical `YYYY-MM-DD` / RFC3339.
 
-<!-- meshfox:var name="DAY" type="date" prompt="Day?" required session -->
-<!-- meshfox:var name="AT" type="datetime" prompt="At?" required session -->
+<!-- meshfox:var name="DAY" type="date" prompt="Day?" required ephemeral -->
+<!-- meshfox:var name="AT" type="datetime" prompt="At?" required ephemeral -->
 
 ```bash name="use-when" env="$DAY,$AT"
 echo "when $DAY $AT"

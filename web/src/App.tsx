@@ -2269,6 +2269,7 @@ export default function App() {
     const plain: Record<string, string> = {};
     const secrets: Record<string, string> = {};
     for (const [name, value] of Object.entries(answers)) {
+      if (clearSecrets.includes(name) && !(secretNames.has(name) && value !== "")) continue;
       if (!secretNames.has(name)) plain[name] = value;
       else if (value !== "") secrets[name] = value;
     }

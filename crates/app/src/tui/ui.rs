@@ -2853,23 +2853,26 @@ fn render_var_form(f: &mut Frame, area: Rect, vf: &super::app::VarFormState) {
             Some(meshfox_core::SharedOrigin::Global { .. }) => " [global]",
             None => "",
         };
-        // A `secret` field's "save" toggle (Ctrl-S), labelled by where
-        // it would go (`secret_store`), and — if the store couldn't be
-        // read — why the field is being asked for again.
-        let save_tag = if decl.secret && vf.configuring {
-            // Configure: typing a value saves it (empty leaves it
-            // alone), so there's no save toggle — just what's there.
+        // Configure: what is stored (Ctrl-D clears it; typing a value saves
+        // it, and an empty secret is left alone). Otherwise a `secret`'s
+        // "save" toggle (Ctrl-S), labelled by where it would go
+        // (`secret_store`).
+        let save_tag = if vf.configuring {
             let state = if vf.clear[i] {
                 "[x] clear stored value"
             } else if vf.stored[i] == Some(true) {
-                "stored in keychain · ^d clear"
+                if decl.secret && vf.secret_store == "keychain" {
+                    "stored in keychain · ^d clear"
+                } else {
+                    "stored · ^d clear"
+                }
             } else if origin.is_some() {
                 "type to override"
             } else {
                 "not set"
             };
             format!(" ({state})")
-        } else if decl.secret {
+        } else if decl.secret && !decl.scoped {
             let label = if vf.secret_store == "keychain" {
                 "keychain"
             } else {
@@ -2990,12 +2993,13 @@ fn render_var_form(f: &mut Frame, area: Rect, vf: &super::app::VarFormState) {
     let secret_hint = vf
         .decls
         .get(vf.selected)
-        .filter(|d| d.secret)
-        .map(|_| {
+        .map(|d| {
             if vf.configuring {
-                " · Ctrl-D clear secret"
-            } else {
+                " · Ctrl-D clear"
+            } else if d.secret && !d.scoped {
                 " · Ctrl-S save secret"
+            } else {
+                ""
             }
         })
         .unwrap_or("");
@@ -6609,7 +6613,7 @@ mod tests {
         let statuses = serde_json::from_value(serde_json::json!([
             {"name": "TOKEN", "type": "string",
              "prompt": "Personal Access Token Firefly III (пусто — пропустить проверку)".repeat(3),
-             "secret": true, "resolved": false, "secretStore": "keychain"}
+             "secret": true, "resolved": false, "secretStore": "keychain", "canSave": true}
         ]))
         .unwrap();
         let mut vf = super::super::app::var_form_from_statuses_for_test(statuses);
@@ -6630,7 +6634,7 @@ mod tests {
     async fn render_var_form_labels_the_secret_save_toggle_and_shows_a_store_error() {
         let statuses: Vec<crate::worker_client::VarStatus> = serde_json::from_value(serde_json::json!([
             {"name": "TOKEN", "type": "string", "prompt": "TOKEN", "secret": true, "resolved": false,
-             "secretStore": "keychain", "secretError": "keychain is locked"}
+             "secretStore": "keychain", "canSave": true, "secretError": "keychain is locked"}
         ]))
         .unwrap();
         let mut vf = super::super::app::var_form_from_statuses_for_test(statuses);

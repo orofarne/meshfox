@@ -793,16 +793,14 @@ pub async fn get_includes(port: u16) -> Result<Vec<IncludeEntry>, String> {
 
 /// What `GET /api/info` says about the worker: whether it serves this
 /// canvas read-only (the canvas or its directory isn't writable: blocks
-/// run, edits are refused), whether it was started with `--no-exec` (edits
-/// work, running is refused) and whether `secret` answers go to the OS
-/// keychain. Best-effort: a worker that can't be asked (or an older one
-/// without the endpoint) is taken to be editable with plaintext secrets,
+/// run, edits are refused) and whether it was started with `--no-exec`
+/// (edits work, running is refused). Best-effort: a worker that can't be
+/// asked (or an older one without the endpoint) is taken to be editable,
 /// and its own refusal says otherwise.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WorkerInfo {
     pub read_only: bool,
     pub no_exec: bool,
-    pub secret_keychain: bool,
 }
 
 pub async fn info(port: u16) -> WorkerInfo {
@@ -822,7 +820,6 @@ pub async fn info(port: u16) -> WorkerInfo {
         .map(|v| WorkerInfo {
             read_only: v["readOnly"] == true,
             no_exec: v["noExec"] == true,
-            secret_keychain: v["secretStore"] == "keychain",
         })
         .unwrap_or_default()
 }
@@ -1808,6 +1805,9 @@ pub struct VarStatus {
     /// A `select` whose `choices_var=` source has no value yet.
     #[serde(default)]
     pub choices_pending: Option<meshfox_core::ChoicesPending>,
+    /// See `RunInputs::save_secrets`: whether this secret can be saved.
+    #[serde(default)]
+    pub can_save: bool,
 }
 
 /// The one sentence every terminal front end shows in place of an empty
@@ -2366,6 +2366,27 @@ pub struct LockConflict {
     pub owner_desc: String,
 }
 
+/// What a run request carries besides the block it names.
+#[derive(Debug, Clone, Default)]
+pub struct RunInputs {
+    /// Values for this run only (`--var`, MCP `vars`): never stored.
+    pub vars: HashMap<String, String>,
+    /// Answers just collected from a person: the worker remembers them.
+    pub answers: HashMap<String, String>,
+    /// `secret` answers the person asked to save.
+    pub save_secrets: HashSet<String>,
+}
+
+impl RunInputs {
+    /// Values for this run only.
+    pub fn values(vars: HashMap<String, String>) -> Self {
+        Self {
+            vars,
+            ..Self::default()
+        }
+    }
+}
+
 /// `GET /api/run` (or `GET /api/run/force` when `force` is `Some`) —
 /// starts a whole chain run server-side and streams it back over a
 /// WebSocket as `RunEvent`s, forwarded one at a time on the returned
@@ -2395,24 +2416,12 @@ pub async fn run_stream(
     path: &[String],
     block: &str,
     no_deps: bool,
-    vars: HashMap<String, String>,
-    save_secrets: HashSet<String>,
+    inputs: RunInputs,
     force: Option<(String, String)>,
     confirm: bool,
 ) -> Result<tokio::sync::mpsc::UnboundedReceiver<RunEvent>, String> {
     run_stream_inner(
-        port,
-        path,
-        block,
-        no_deps,
-        false,
-        false,
-        false,
-        vars,
-        save_secrets,
-        force,
-        confirm,
-        false,
+        port, path, block, no_deps, false, false, false, inputs, force, confirm, false,
     )
     .await
 }
@@ -2432,25 +2441,13 @@ pub async fn run_stream_persisted(
     no_deps: bool,
     fresh: bool,
     skip_fresh: bool,
-    vars: HashMap<String, String>,
-    save_secrets: HashSet<String>,
+    inputs: RunInputs,
     force: Option<(String, String)>,
     confirm: bool,
     detach: bool,
 ) -> Result<tokio::sync::mpsc::UnboundedReceiver<RunEvent>, String> {
     run_stream_inner(
-        port,
-        path,
-        block,
-        no_deps,
-        fresh,
-        skip_fresh,
-        true,
-        vars,
-        save_secrets,
-        force,
-        confirm,
-        detach,
+        port, path, block, no_deps, fresh, skip_fresh, true, inputs, force, confirm, detach,
     )
     .await
 }
@@ -2464,14 +2461,14 @@ async fn run_stream_inner(
     fresh: bool,
     skip_fresh: bool,
     persist: bool,
-    vars: HashMap<String, String>,
-    save_secrets: HashSet<String>,
+    inputs: RunInputs,
     force: Option<(String, String)>,
     confirm: bool,
     detach: bool,
 ) -> Result<tokio::sync::mpsc::UnboundedReceiver<RunEvent>, String> {
-    let vars_json = serde_json::to_string(&vars).map_err(|e| e.to_string())?;
-    let secrets_json = serde_json::to_string(&save_secrets).map_err(|e| e.to_string())?;
+    let vars_json = serde_json::to_string(&inputs.vars).map_err(|e| e.to_string())?;
+    let answers_json = serde_json::to_string(&inputs.answers).map_err(|e| e.to_string())?;
+    let secrets_json = serde_json::to_string(&inputs.save_secrets).map_err(|e| e.to_string())?;
     let route = if force.is_some() {
         "/api/run/force"
     } else {
@@ -2488,6 +2485,7 @@ async fn run_stream_inner(
         ("persist", persist.to_string()),
         ("source", if persist { "cli" } else { "tui" }.into()),
         ("vars", vars_json),
+        ("answers", answers_json),
         ("saveSecrets", secrets_json),
     ];
     if let Some((force_node_id, force_block)) = &force {
@@ -2650,17 +2648,18 @@ pub async fn tty_connect(
     no_deps: bool,
     fresh: bool,
     skip_fresh: bool,
-    vars: HashMap<String, String>,
-    save_secrets: HashSet<String>,
+    inputs: RunInputs,
     cols: u16,
     rows: u16,
     force: Option<(String, String)>,
     confirm: bool,
 ) -> Result<TtySocket, TtyConnectError> {
     let vars_json =
-        serde_json::to_string(&vars).map_err(|e| TtyConnectError::Other(e.to_string()))?;
-    let secrets_json =
-        serde_json::to_string(&save_secrets).map_err(|e| TtyConnectError::Other(e.to_string()))?;
+        serde_json::to_string(&inputs.vars).map_err(|e| TtyConnectError::Other(e.to_string()))?;
+    let answers_json = serde_json::to_string(&inputs.answers)
+        .map_err(|e| TtyConnectError::Other(e.to_string()))?;
+    let secrets_json = serde_json::to_string(&inputs.save_secrets)
+        .map_err(|e| TtyConnectError::Other(e.to_string()))?;
     let mut params = vec![
         ("path", path.join(",")),
         ("block", block.to_string()),
@@ -2669,6 +2668,7 @@ pub async fn tty_connect(
         ("fresh", fresh.to_string()),
         ("skipFresh", skip_fresh.to_string()),
         ("vars", vars_json),
+        ("answers", answers_json),
         ("saveSecrets", secrets_json),
         ("cols", cols.to_string()),
         ("rows", rows.to_string()),

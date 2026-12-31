@@ -2037,8 +2037,9 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
   const [awaiting, setAwaiting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const [values, setValues] = useState<Record<string, string>>({});
-  // Secret fields nobody has typed into, with what they were filled with:
-  // sending one would replace the real value with an empty string.
+  // Fields nobody has changed, with what they were filled with. A Send leaves
+  // them out, so each keeps whatever value the run already has (and a secret
+  // one never reaches this form at all).
   const [untouched, setUntouched] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -2055,11 +2056,7 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
           setAwaiting(waiting);
           setFields(f);
           setValues(Object.fromEntries(f.map((field) => [field.name, initialFormFieldValue(field)])));
-          setUntouched(
-            Object.fromEntries(
-              f.filter((field) => field.secret).map((field) => [field.name, initialFormFieldValue(field)]),
-            ),
-          );
+          setUntouched(Object.fromEntries(f.map((field) => [field.name, initialFormFieldValue(field)])));
         })
         .catch((e) => {
           if (!isCancelled()) setError(String(e));
@@ -2122,7 +2119,7 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
   };
 
   // Ticking "no value" and unticking it goes through here alone, so it leaves
-  // an untouched secret untouched; typing goes through `set`.
+  // an untouched field untouched; typing goes through `set`.
   const choose = (name: string, value: string) => setValues((prev) => ({ ...prev, [name]: value }));
   const set = (name: string, value: string) => {
     choose(name, value);
@@ -2144,7 +2141,11 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
     setError(null);
     setSubmitting(true);
     try {
-      data.onSubmitForm(seg.name, Object.fromEntries(Object.entries(values).filter(([name]) => !isKept(name))));
+      const sent = Object.fromEntries(Object.entries(values).filter(([name]) => !isKept(name)));
+      data.onSubmitForm(seg.name, sent);
+      // What was sent is the user's own from now on: going back to what the
+      // field started with is a change too.
+      setUntouched((prev) => Object.fromEntries(Object.entries(prev).filter(([name]) => !(name in sent))));
     } finally {
       setSubmitting(false);
     }

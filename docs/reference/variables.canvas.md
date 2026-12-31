@@ -17,8 +17,8 @@ Place a declaration in the body of the node that owns it. Here the default limit
 
 | Declaration | Visible to | Lifetime |
 | --- | --- | --- |
-| In the root | The whole document | Ordinary answers can be cached for later runs |
-| In a child node | That node and its descendants | Implicitly `session`, excluded from document-wide configuration |
+| In the root | The whole document | Answers are remembered; the value can also be configured |
+| In a child node | That node and its descendants | Answers are remembered until `session reset`; not part of configuration |
 | Block argument | One application of the block | Supplied for that call |
 
 Use `env="LIMIT"` on a block to request the variable. A declaration alone does not export the value to every process. Run `meshfox validate` to find references outside the declaring node’s subtree. Use `meshfox configure` to review document-wide inputs.
@@ -30,15 +30,16 @@ For an ordinary input, read the table from top to bottom. The first available va
 
 | Order | Source | Example or exception |
 | --- | --- | --- |
-| 1 | Explicit input | `--set LIMIT=2` or a submitted run value |
-| 2 | Process environment | `LIMIT=4` in the environment Meshfox reads |
-| 3 | Document cache | `.meshfox/<filename>.env`. Skipped for `session` |
-| 4 | Saved secret | For a secret without a cache entry. Skipped for `session` |
-| 5 | Shared configuration | Matching `[[env]]` defaults still apply to `session` |
-| 6 | Declaration | `default=` or `default_var=`, unless confirmation is required |
-| 7 | Interactive input | Ask for a value if the client supports prompts |
+| 1 | A value for this run | `--var LIMIT=2`, or `--var-from-env LIMIT:CI_LIMIT`. Never saved |
+| 2 | Remembered answer | What was typed at a prompt or sent with a form. Not for `ephemeral` |
+| 3 | Configured value | `meshfox configure`, or a saved secret. Not for `ephemeral` or child nodes |
+| 4 | Shared configuration | Matching `[[env]]` entries |
+| 5 | Declaration | `default=` or `default_var=`, unless confirmation is required |
+| 6 | Interactive input | Ask for a value if the client supports prompts |
 
-For example, with a cached limit of 5 and an environment value of 4, the block receives 4. Add `--set LIMIT=2` and it receives 2. A value of `two` fails integer validation even if the default is valid.
+For example, with a configured limit of 5, the block receives 5. After a prompt or form answer of 4 it receives 4. Add `--var LIMIT=2` and that one run receives 2. A value of `two` fails integer validation even if the default is valid.
+
+**The process environment is not a source.** A shell variable reaches a declared variable only through `--var-from-env`, which names it. Blocks still inherit the environment as usual.
 
 **Exceptions.** A variable declared with `from=` gets its value from a producer. A variable declared with `content=` reads the text of a named code fence without executing it. Neither accepts an ordinary override.
 
@@ -59,24 +60,26 @@ For example, with a cached limit of 5 and an environment value of 4, the block r
 
 **Paths.** A selected file grants the canvas access to that file. A selected directory can grant access to files beneath it. The local web UI browses the filesystem of the machine running Meshfox.
 
-**Null.** With `nullable`, `--set NAME=@null` explicitly supplies no value. Resolution stops there. The shell variable is unset. An empty string and an empty list are different from null. Use `@@null` for the literal text `@null`.
+**Null.** With `nullable`, `--var NAME=@null` explicitly supplies no value. Resolution stops there. The shell variable is unset. An empty string and an empty list are different from null. Use `@@null` for the literal text `@null`.
 
 ## Defaults, choices, and storage
 <!-- meshfox:node id="defaults-choices-and-storage" -->
 
 | Attribute | Effect |
 | --- | --- |
-| `required` | A default becomes a suggestion that needs confirmation. An explicit value, environment value, or cached answer can still satisfy the input. |
-| `session` | Skip the variable cache. The same answer can serve several blocks in one invocation. |
-| `required session` | Ask again on the next invocation unless a higher-priority source supplies the value. |
+| `required` | A default becomes a suggestion that needs confirmation. A run value, a remembered answer, a configured value, or shared configuration also satisfies it. |
+| `ephemeral` | Never remember an answer. It serves the current run only. |
+| `required ephemeral` | Ask on every run unless `--var` or shared configuration supplies the value. |
 | `default_var="REGION"` | Take the fallback from another variable. |
 | `choices="test,prod"` | Offer a fixed set of allowed values for a selection. |
 | `choices_var="REGIONS"` | Build the choices from another variable. |
 | `suggest=` or `suggest_var=` | Offer completions for text while allowing other answers. |
 
-For a one-time confirmation of an installation path, use `required`. For a deployment target that should not reuse a cached answer, use `required session`. Check the process environment and shared settings if the prompt still does not appear.
+For a one-time confirmation of an installation path, use `required`. For a deployment target that should not reuse an earlier answer, use `required ephemeral`. Check shared settings if the prompt still does not appear. `session` is the deprecated name of `ephemeral`.
 
-**Secrets.** The `secret` flag masks input. When you choose to save a secret, the default `secret_store = "plaintext"` can put it in the document’s local environment file. With `secret_store = "keychain"`, Meshfox uses macOS Keychain or the Linux Secret Service. A value already in the document cache takes precedence over the system store.
+**Forgetting.** A form’s **Reset** removes the answers for its fields. `session reset` removes the answers for child-node variables. Clearing a variable in configuration (`meshfox configure --clear NAME`) removes both its answer and its configured value.
+
+**Secrets.** The `secret` flag masks input. An answer is kept only while Meshfox runs. When you choose to save a secret, the default `secret_store = "plaintext"` can put it in the document’s local environment file. With `secret_store = "keychain"`, Meshfox uses macOS Keychain or the Linux Secret Service. A value already in the document’s environment file takes precedence over the system store.
 
 ## Pass typed values between blocks
 <!-- meshfox:node id="pass-typed-values-between-blocks" -->
@@ -94,7 +97,7 @@ A producer may use both files if each name appears in only one. The consumer sti
 From a checkout with Python 3 available, run:
 
 ```sh norun
-meshfox examples/typed-vars.canvas.md run --fresh --set LIMIT=2 --set VERBOSE=true python report
+meshfox examples/typed-vars.canvas.md run --fresh --var LIMIT=2 --var VERBOSE=true python report
 ```
 
 ```text
@@ -123,7 +126,7 @@ field var="SHOP" keep
 | Action | Result |
 | --- | --- |
 | Type in a field | Edit a draft. No block starts. |
-| Select **Add** | Submit the values together. Blocks marked `autorun` that consume them start. |
+| Select **Add** | Submit the changed values together. Blocks marked `autorun` that consume them start. |
 | All triggered blocks succeed | The form’s `reset` flag restores defaults except for fields marked `keep`. |
 | A triggered block fails | Values remain available for correction. |
 | Select **Reset** | Restore all fields, including the shop. No block starts. |
@@ -144,6 +147,6 @@ When a block lists a form in `deps=`, the chain waits at that step for a fresh a
 
 In [Lists](../../examples/lists.canvas.md), `rollout` depends on `pick`. Select two regions and keep the two default architectures. Expect four simulated deployments, one for each pair. The commands only print messages.
 
-A submitted form value belongs to the running session. Resetting a field clears that submitted value. The `session` declaration flag separately controls whether ordinary variable resolution consults the document’s variable cache.
+A submitted value is remembered until the form is reset. Inside a run it replaces that variable for the rest of the chain, even one given with `--var`. An `ephemeral` variable’s value is not remembered at all.
 
 For the full syntax, see **Form fences** and **Variables** in the [file specification](../../SPEC.md).

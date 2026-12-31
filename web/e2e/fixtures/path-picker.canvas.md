@@ -11,9 +11,9 @@ the worker-backed file browser (`GET /api/fs/list`). The files it browses
 live in `path-picker-data/` next to this canvas. The variables are `session`
 so no answer ever lands in the on-disk var cache between runs.
 
-<!-- meshfox:var name="INPUT" type="file" ext="mp4,mkv" prompt="Input video" session -->
-<!-- meshfox:var name="OUTPUT" type="file" mode="save" prompt="Output file" session -->
-<!-- meshfox:var name="WORKDIR" type="dir" prompt="Work directory" session -->
+<!-- meshfox:var name="INPUT" type="file" ext="mp4,mkv" prompt="Input video" ephemeral -->
+<!-- meshfox:var name="OUTPUT" type="file" mode="save" prompt="Output file" ephemeral -->
+<!-- meshfox:var name="WORKDIR" type="dir" prompt="Work directory" ephemeral -->
 
 ```form name="pick" send="Apply"
 field var="INPUT" label="Input video"

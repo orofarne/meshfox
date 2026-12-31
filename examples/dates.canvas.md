@@ -17,7 +17,7 @@ only ever receives the canonical form, so it can be taken apart with plain
 shell parameter expansion — no `date` command, which differs between macOS
 and Linux. A value that is not a real day (`2026-02-30`) or a datetime
 without an offset is rejected, in the form, on the command line
-(`--set START_DAY=2026-02-30`) and in the cache.
+(`--var START_DAY=2026-02-30`) and in saved values.
 
 <!-- meshfox:var name="START_DAY" type="date" prompt="From" default="2026-01-01" -->
 <!-- meshfox:var name="END_DAY" type="date" prompt="To" default="2026-12-31" -->

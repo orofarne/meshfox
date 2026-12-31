@@ -102,10 +102,10 @@ those blocks compute, to read or verify a computed view without a UI.
 require an interactive terminal — don't use them. Supply variable values
 directly instead:
 
-    meshfox run <path...> <block> --set NAME=VALUE --set OTHER=VALUE
+    meshfox run <path...> <block> --var NAME=VALUE --var OTHER=VALUE
 
 A `nullable` variable or argument takes `@null` for "no value"
-(`--set NAME=@null`, `block[arg=@null]`; JSON `null` over MCP).
+(`--var NAME=@null`, `block[arg=@null]`; JSON `null` over MCP).
 
 `--no-deps` skips a block's `deps=` chain and runs only what's named on the
 command line, if that's what's intended instead of the full chain.

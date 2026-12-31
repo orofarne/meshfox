@@ -195,7 +195,7 @@ export function TtyPanel({
           noDeps: String(!withDeps),
           confirm: String(confirm),
           persist: String(persist),
-          vars: JSON.stringify(vars ?? {}),
+          answers: JSON.stringify(vars ?? {}),
           saveSecrets: JSON.stringify(saveSecrets ?? []),
           cols: String(term.cols),
           rows: String(term.rows),

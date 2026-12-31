@@ -332,7 +332,7 @@ echo "$(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1)"
 The `install` block copies `target/release/meshfox` to the directory in `INSTALL_PATH` and signs the copy on macOS. The default destination is `/usr/local/bin`. To install in your home directory, run the following command from the repository root. It replaces an existing `meshfox` at that destination.
 
 ```sh norun
-target/debug/meshfox DEVELOPMENT.canvas.md run --set INSTALL_PATH="$HOME/.local/bin" install
+target/debug/meshfox DEVELOPMENT.canvas.md run --var INSTALL_PATH="$HOME/.local/bin" install
 ```
 
 Meshfox matches the declared input to the release build’s output. It can reuse the binary when its inputs are unchanged. Explicitly requesting `install` repeats the copy unless you pass `--skip-fresh`.

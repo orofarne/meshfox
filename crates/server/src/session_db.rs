@@ -13,33 +13,14 @@
 
 use rusqlite::Connection;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 pub(crate) fn sqlite_err(e: rusqlite::Error) -> io::Error {
     io::Error::other(e)
 }
 
-/// Where a canvas's session database lives — canonicalizes `canvas_path`
-/// first so callers that reach the same file via different (relative,
-/// symlinked, differently-`cwd`'d) spellings still agree on one path; falls
-/// back to the path as given if canonicalization fails (e.g. the canvas
-/// doesn't exist yet).
-pub(crate) fn session_db_path(canvas_path: &Path) -> PathBuf {
-    let canvas_path = canvas_path
-        .canonicalize()
-        .unwrap_or_else(|_| canvas_path.to_path_buf());
-    let dir = match canvas_path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    let file_name = canvas_path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    dir.join(".meshfox")
-        .join(format!("{file_name}.session.sqlite3"))
-}
+pub(crate) use meshfox_core::varcache::session_db_path;
 
 /// Opens (creating the file and its parent directory if needed)
 /// `canvas_path`'s own session database — no schema of its own here, just

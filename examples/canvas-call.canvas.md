@@ -54,7 +54,7 @@ run: ask
 For non-interactive use, supply the scoped field explicitly:
 
 ```console
-meshfox examples/canvas-call.canvas.md run ask-for-child-input --set '@canvas[ask-for-child-input:ask-for-child-input]/INPUT=Ada'
+meshfox examples/canvas-call.canvas.md run ask-for-child-input --var '@canvas[ask-for-child-input:ask-for-child-input]/INPUT=Ada'
 ```
 
 ## Try cancellation

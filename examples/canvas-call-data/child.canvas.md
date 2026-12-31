@@ -10,7 +10,7 @@ This canvas is called by [the parent example](../canvas-call.canvas.md). `WHO` i
 Run the child directly to compare its output with the parent's nested output:
 
 ```console
-meshfox examples/canvas-call-data/child.canvas.md run greet --set WHO=direct
+meshfox examples/canvas-call-data/child.canvas.md run greet --var WHO=direct
 ```
 
 ```bash name="greet" env="$WHO"

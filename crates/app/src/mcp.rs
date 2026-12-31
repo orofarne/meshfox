@@ -377,7 +377,7 @@ struct DebugStartParams {
     #[serde(default)]
     block_name: Option<String>,
     /// Explicit values for `meshfox:var` declarations this block's `env=`
-    /// references — same role as `meshfox run --set NAME=VALUE`. A
+    /// references — same role as `meshfox run --var NAME=VALUE`. A
     /// `required` variable with no default and no override here comes
     /// back as a structured error (`missing_vars`), never a hang or a
     /// guess — there's no interactive terminal on the other end of this
@@ -1406,7 +1406,7 @@ impl CanvasCtx {
         if !missing.is_empty() {
             return Err(invalid_params(format!(
                 "missing required variable(s): {} — pass the non-secret ones in `vars`; a secret \
-                 has to be set in the environment or the secret store",
+                 has to be saved with `meshfox configure` or `meshfox secret set`, or come from the config's `[[env]]`",
                 missing.join(", ")
             )));
         }
@@ -1418,8 +1418,7 @@ impl CanvasCtx {
             params.no_deps,
             params.fresh,
             params.skip_fresh,
-            vars,
-            std::collections::HashSet::new(),
+            crate::worker_client::RunInputs::values(vars),
             None,
             params.confirm,
             params.detach,

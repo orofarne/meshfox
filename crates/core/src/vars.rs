@@ -142,16 +142,18 @@ pub struct VarDecl {
     /// the time a `VarDecl` reaches any other code, `from`'s `node_id` is
     /// always `Some`.
     pub from: Option<crate::fence::BlockRef>,
-    /// Never read from or written to the on-disk cache -- unlike
-    /// `secret`, input isn't masked; this is about lifetime (never
-    /// remembered past this one `meshfox run` invocation), not
-    /// confidentiality. Combined with `required`, this guarantees a real
-    /// prompt on every single run (a plain `session` alone still silently
-    /// takes an `--set`/env/`default` value if one resolves it, exactly
-    /// like any other declaration -- it just never remembers the answer).
-    /// Mutually exclusive with `from=` (a computed value is already never
-    /// cached, so `session` on it would be a no-op).
-    pub session: bool,
+    /// The value lives for one run only: nothing is remembered and nothing
+    /// is configured for it, so only the run itself (`--var`, a prompt, a
+    /// form step), shared config and `default` can supply it. This is about
+    /// lifetime, not confidentiality (see `secret`). Spelled `ephemeral`;
+    /// `session` is the deprecated former name. Mutually exclusive with
+    /// `from=` (a computed value is already never stored).
+    pub ephemeral: bool,
+    /// Declared outside the root node (set by `declared_vars`, never by the
+    /// comment itself): visible to that node's subtree only, not offered by
+    /// `configure`, and its remembered answer is forgotten by
+    /// `meshfox session reset`.
+    pub scoped: bool,
     /// `nullable`: the variable may hold "no value", written `@null` in every
     /// textual channel (see [`crate::nullable`]) and delivered to a block as
     /// an unset environment variable.
@@ -387,6 +389,7 @@ const VAR_ATTRS: &[&str] = &[
     "suggest_var",
     "secret",
     "required",
+    "ephemeral",
     "session",
     "nullable",
     "prompt",
@@ -497,7 +500,8 @@ pub(crate) fn build_var_decl(attrs: HashMap<String, String>) -> Result<VarDecl, 
         return Err(VarsError::ListSecret(name));
     }
     let required = attrs.get("required").map(|v| v != "false").unwrap_or(false);
-    let session = attrs.get("session").map(|v| v != "false").unwrap_or(false);
+    let flag = |key: &str| attrs.get(key).map(|v| v != "false").unwrap_or(false);
+    let ephemeral = flag("ephemeral") || flag("session");
     let nullable = attrs.get("nullable").map(|v| v != "false").unwrap_or(false);
     let prompt = attrs.get("prompt").cloned().unwrap_or_else(|| name.clone());
     let default = attrs.get("default").cloned();
@@ -528,8 +532,8 @@ pub(crate) fn build_var_decl(attrs: HashMap<String, String>) -> Result<VarDecl, 
         if secret {
             return Err(VarsError::FromConflict(name, "secret"));
         }
-        if session {
-            return Err(VarsError::FromConflict(name, "session"));
+        if ephemeral {
+            return Err(VarsError::FromConflict(name, "ephemeral"));
         }
         if default_var.is_some() {
             return Err(VarsError::FromConflict(name, "default_var"));
@@ -562,7 +566,7 @@ pub(crate) fn build_var_decl(attrs: HashMap<String, String>) -> Result<VarDecl, 
             (default_var.is_some(), "default_var"),
             (required, "required"),
             (secret, "secret"),
-            (session, "session"),
+            (ephemeral, "ephemeral"),
             (nullable, "nullable"),
             (choices_var.is_some(), "choices_var"),
             (!choices.is_empty(), "choices"),
@@ -587,7 +591,8 @@ pub(crate) fn build_var_decl(attrs: HashMap<String, String>) -> Result<VarDecl, 
         secret,
         required,
         from,
-        session,
+        ephemeral,
+        scoped: false,
         nullable,
         default_var,
         choices_var,
@@ -894,6 +899,38 @@ pub fn unknown_var_attr(markdown: &str) -> Option<crate::attrs::UnknownAttrError
     None
 }
 
+/// Names of the declarations in `markdown` still spelled with the deprecated
+/// `session` flag (now `ephemeral`), for `meshfox validate`'s warning. Same
+/// fence- and output-aware line scan as `unknown_var_attr`.
+pub(crate) fn deprecated_session_vars(markdown: &str) -> Vec<String> {
+    let fence_ranges = crate::fence::fenced_byte_ranges(markdown);
+    let output_ranges = crate::output::output_byte_ranges(markdown);
+    let mut fi = 0;
+    let mut offset = 0;
+    let mut names = Vec::new();
+    for line in markdown.split('\n') {
+        let start = offset;
+        offset += line.len() + 1;
+        while fi < fence_ranges.len() && fence_ranges[fi].end <= start {
+            fi += 1;
+        }
+        if (fi < fence_ranges.len() && fence_ranges[fi].start <= start)
+            || crate::fence::in_output_region(&output_ranges, start)
+            || crate::attrs::is_indented_as_code(line)
+        {
+            continue;
+        }
+        if let Some(attrs) = parse_var_comment(line) {
+            if attrs.get("session").is_some_and(|v| v != "false") {
+                if let Some(name) = attrs.get("name") {
+                    names.push(name.clone());
+                }
+            }
+        }
+    }
+    names
+}
+
 /// One `meshfox:var` declaration together with the node it was actually
 /// written in — the "owner" that `declared_vars`'s implicit-`session`
 /// forcing and `validate_var_scope`'s subtree check both key off of. Kept
@@ -912,15 +949,7 @@ fn scan_all_var_decls(canvas: &Canvas) -> Result<Vec<ScannedVar>, VarsError> {
     for node in &canvas.nodes {
         let is_root = node.parent.is_none();
         for mut decl in scan_var_decls(&node.text)? {
-            // A var declared outside the root is implicitly `session` —
-            // never cached to disk, and (since `configure`/`GET
-            // /api/vars/configure` both already skip `session` declarations)
-            // never shown in the document-wide "configure everything" list
-            // either. No new field/filter needed for either of those; this
-            // is the one place that makes both true at once.
-            if !is_root {
-                decl.session = true;
-            }
+            decl.scoped = !is_root;
             // A bare `from="block-name"` (no `node-id/`) means a block in
             // the *same node this var is declared in* — same convention
             // `deps=`'s bare form already uses. Root-declared vars keep
@@ -958,7 +987,7 @@ fn scan_all_var_decls(canvas: &Canvas) -> Result<Vec<ScannedVar>, VarsError> {
 /// Every variable `canvas` declares, in document order. A `meshfox:var` may
 /// be declared in any node, not just root — one declared outside root is
 /// scoped to that node's own subtree (see `validate_var_scope`) and
-/// implicitly `session` (see `scan_all_var_decls`), the shape a
+/// marked `scoped` (see `scan_all_var_decls`), the shape a
 /// node-specific, never-cached, never-in-general-`configure` value like a
 /// one-block query parameter wants. Also rejects a repeated `name` anywhere
 /// in the document — variable names stay a single flat namespace regardless
@@ -1619,7 +1648,8 @@ pub struct ResolvedVars {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueSource {
     Override,
-    Environment,
+    /// A remembered prompt or form answer.
+    Answer,
     Cache,
     Shared,
     /// The `content=` fence of the declaration itself.
@@ -1629,8 +1659,8 @@ pub enum ValueSource {
 impl ValueSource {
     pub fn describe(&self) -> &'static str {
         match self {
-            ValueSource::Override => "--set or the submitted request",
-            ValueSource::Environment => "the process environment",
+            ValueSource::Override => "--var or the submitted request",
+            ValueSource::Answer => "a remembered answer",
             ValueSource::Cache => "the variable cache",
             ValueSource::Shared => "shared config",
             ValueSource::Content => "its content= block",
@@ -1655,9 +1685,9 @@ pub fn invalid_vars_error(invalid: &[InvalidVar]) -> String {
         .map(|i| {
             let fix = match i.source {
                 ValueSource::Cache => {
-                    " — answer it again with --set, or fix/remove it in the .meshfox cache file"
+                    " — set it again in configure, or fix/remove it in the .meshfox cache file"
                 }
-                ValueSource::Environment => " — fix or unset it in the environment",
+                ValueSource::Answer => " — reset the form, or set it again in configure",
                 ValueSource::Shared => " — fix it in the shared config",
                 ValueSource::Override => "",
                 ValueSource::Content => " — fix the content= reference or add the fence",
@@ -1754,14 +1784,9 @@ pub fn preview_with_shared(
 }
 
 /// Same as `resolve`, but additionally consults `shared` (see
-/// `crate::shared_env::load`) as a precedence tier between the on-disk
-/// document `cache` and a declaration's own `default`. Unlike `cache`,
-/// `shared` is **not** skipped for a `session`-flagged decl: `session`
-/// only means "never remembered past this one run" (the on-disk cache),
-/// not "never read from anything but overrides/env/default" -- a
-/// `session` decl already still reads the live process environment, and
-/// `shared` is the same kind of live external input, just sourced from a
-/// config file instead of the process's own env block.
+/// `crate::shared_env::load`) as a tier between the configured value and a
+/// declaration's own `default`. It applies to every declaration, `ephemeral`
+/// ones included: shared config is live input, not a remembered answer.
 pub fn resolve_with_shared(
     decls: &[VarDecl],
     overrides: &HashMap<String, String>,
@@ -1812,70 +1837,51 @@ pub fn resolve_with_shared(
             continue;
         }
 
-        // override -> env -> cache -> shared, same steps as any other
-        // decl -- none of these need `default_var`/`choices_var`
-        // substitution at all, since they already supply a final answer
-        // outright. Checking them before touching `default_var`/
-        // `choices_var` (rather than substituting unconditionally, up
-        // front) is what lets an already-known answer resolve even when
-        // the referenced variable genuinely can't be (e.g. a client
-        // supplying `REGION` directly before `REGIONS_LIST`'s own
-        // `from=` source has ever run) -- there's nothing to defer for if
-        // nothing downstream needs the substituted value in the first
-        // place.
+        // run value -> remembered answer -> configured value -> shared
+        // config. None of these need `default_var`/`choices_var`
+        // substitution, since they already supply a final answer. Checking
+        // them before touching `default_var`/`choices_var` lets an
+        // already-known answer resolve even when the referenced variable
+        // can't be (e.g. a client supplying `REGION` directly before
+        // `REGIONS_LIST`'s own `from=` source has ever run).
+        //
+        // The process environment is deliberately not a source: a client
+        // that wants an environment value reads it itself and passes it as
+        // a run value (`--var-from-env`).
         let mut shared_origin: Option<crate::shared_env::SharedOrigin> = None;
         let mut source = ValueSource::Override;
-        let already_resolved: Option<String> = if let Some(v) = overrides.get(&decl.name) {
-            Some(v.clone())
-        } else if let Ok(v) = std::env::var(&decl.name) {
-            source = ValueSource::Environment;
-            Some(v)
-        } else if !decl.session {
+        let mut already_resolved: Option<String> = overrides.get(&decl.name).cloned();
+        if already_resolved.is_none() && !decl.ephemeral {
+            if let Some(v) = cache.answer(&decl.name) {
+                source = ValueSource::Answer;
+                already_resolved = Some(v.to_string());
+            }
+        }
+        // Only a root declaration that is remembered can be configured. A
+        // `secret` may be here too: `configure` and the prompt's own save
+        // checkbox write it, and a hand-written cache value beats the
+        // secret store (the user's explicit choice).
+        if already_resolved.is_none() && !decl.ephemeral && !decl.scoped {
             source = ValueSource::Cache;
-            // `secret` does *not* skip the cache here: nothing in this
-            // module ever *writes* one there (`resolve`/`resolve_with_
-            // shared` only read `cache`, never mutate it), but a `secret`
-            // value can still legitimately be sitting in it -- a caller
-            // explicitly opted a specific answer into being persisted
-            // anyway (the web UI's "save (plaintext)" checkbox,
-            // `RunRequest::save_secrets`/`TtyRunQuery::save_secrets` in
-            // `meshfox-server`), or the cache file was hand-edited (it's a
-            // small, hand-editable dotenv file, see `crate::varcache`'s
-            // own doc comment). Refusing to read it back here would make
-            // that persistence a silent no-op.
-            //
-            // A hand-written cache value beats the secret store (the user's
-            // explicit choice), which in turn beats shared config.
-            if let Some(v) = cache.get(&decl.name) {
-                Some(v.to_string())
-            } else if let Some(v) = decl
-                .secret
-                .then(|| cache.try_get_secret(&decl.name))
-                .and_then(|r| match r {
-                    Ok(v) => v,
-                    Err(e) => {
-                        secret_errors.insert(decl.name.clone(), e.to_string());
-                        None
-                    }
-                })
-            {
-                Some(v)
-            } else if let Some(sv) = shared.get(&decl.name) {
+            already_resolved = cache.get(&decl.name).map(str::to_string).or_else(|| {
+                decl.secret
+                    .then(|| cache.try_get_secret(&decl.name))
+                    .and_then(|r| match r {
+                        Ok(v) => v,
+                        Err(e) => {
+                            secret_errors.insert(decl.name.clone(), e.to_string());
+                            None
+                        }
+                    })
+            });
+        }
+        if already_resolved.is_none() {
+            if let Some(sv) = shared.get(&decl.name) {
                 source = ValueSource::Shared;
                 shared_origin = Some(sv.origin.clone());
-                Some(sv.value.clone())
-            } else {
-                None
+                already_resolved = Some(sv.value.clone());
             }
-        } else if let Some(sv) = shared.get(&decl.name) {
-            // `session` skips the cache step above entirely, but still
-            // consults `shared` -- see this function's own doc comment.
-            source = ValueSource::Shared;
-            shared_origin = Some(sv.origin.clone());
-            Some(sv.value.clone())
-        } else {
-            None
-        };
+        }
         if already_resolved.is_none() {
             if let Some(e) = shared.secret_error(&decl.name) {
                 secret_errors.insert(decl.name.clone(), e.to_string());
@@ -2387,7 +2393,7 @@ mod tests {
         assert_eq!(decls.len(), 1);
         assert_eq!(decls[0].name, "NAME");
         assert!(
-            !decls[0].session,
+            !decls[0].ephemeral,
             "declared in the root, so it is cached like any root variable"
         );
     }
@@ -2406,14 +2412,15 @@ mod tests {
     }
 
     #[test]
-    fn a_non_root_declaration_is_implicitly_session() {
+    fn a_non_root_declaration_is_scoped_but_not_ephemeral() {
         let doc = concat!(
             "# Root\n\n",
             "## Install\n<!-- meshfox:node id=\"install\" -->\n\n",
             "<!-- meshfox:var name=\"INSTALL_PATH\" default=\"/usr/local/bin\" -->\n",
         );
         let decls = declared_vars(&canvas(doc)).unwrap();
-        assert!(decls[0].session);
+        assert!(decls[0].scoped);
+        assert!(!decls[0].ephemeral);
     }
 
     #[test]
@@ -2548,7 +2555,8 @@ mod tests {
             ("default=\"x\"", "default"),
             ("required", "required"),
             ("secret", "secret"),
-            ("session", "session"),
+            ("ephemeral", "ephemeral"),
+            ("session", "ephemeral"),
             ("from=\"queries/get-users\"", "from"),
             ("default_var=\"Y\"", "default_var"),
             ("type=\"int\"", "type"),
@@ -2578,7 +2586,7 @@ mod tests {
     fn a_root_declaration_stays_non_session_by_default() {
         let doc = "# Root\n\n<!-- meshfox:var name=\"X\" default=\"1\" -->\n";
         let decls = declared_vars(&canvas(doc)).unwrap();
-        assert!(!decls[0].session);
+        assert!(!decls[0].ephemeral);
     }
 
     #[test]
@@ -2806,7 +2814,8 @@ mod tests {
             secret,
             required,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),
@@ -3009,7 +3018,8 @@ mod tests {
             secret: false,
             required: false,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),
@@ -3033,7 +3043,8 @@ mod tests {
             secret: false,
             required: false,
             from: Some(from),
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),
@@ -3173,7 +3184,7 @@ mod tests {
         let text = invalid_vars_error(&r.invalid);
         assert!(text.contains("yesterday"), "{text}");
         assert!(text.contains("variable cache"), "{text}");
-        assert!(text.contains("--set"), "{text}");
+        assert!(text.contains("configure"), "{text}");
 
         // A good cached value resolves normally.
         let mut ok = VarCache::in_memory();
@@ -3192,9 +3203,9 @@ mod tests {
     }
 
     #[test]
-    fn an_environment_value_that_does_not_fit_its_type_is_invalid() {
+    fn the_process_environment_never_supplies_a_value() {
         let decl = typed_decl("MESHFOX_TEST_ENV_COUNT", VarType::Int, &[]);
-        std::env::set_var("MESHFOX_TEST_ENV_COUNT", "many");
+        std::env::set_var("MESHFOX_TEST_ENV_COUNT", "7");
         let r = typed_resolve(
             &decl,
             &HashMap::new(),
@@ -3203,8 +3214,60 @@ mod tests {
         );
         std::env::remove_var("MESHFOX_TEST_ENV_COUNT");
         assert!(r.values.is_empty());
-        assert_eq!(r.invalid.len(), 1);
-        assert_eq!(r.invalid[0].source, ValueSource::Environment);
+        assert!(r.invalid.is_empty());
+    }
+
+    // --- tiers: run value, answer, configured, shared, default ---
+
+    #[test]
+    fn an_answer_beats_the_configured_value_and_a_run_value_beats_both() {
+        let decls = vec![decl("X", Some("def"), false)];
+        let mut cache = VarCache::in_memory();
+        let value = |cache: &VarCache, run: Option<&str>| {
+            let overrides = run
+                .map(|v| HashMap::from([("X".to_string(), v.to_string())]))
+                .unwrap_or_default();
+            resolve(&decls, &overrides, cache, &HashMap::new()).values["X"].clone()
+        };
+        assert_eq!(value(&cache, None), "def");
+        cache.set("X", "configured").unwrap();
+        assert_eq!(value(&cache, None), "configured");
+        cache.set_answer("X", "answered");
+        assert_eq!(value(&cache, None), "answered");
+        assert_eq!(value(&cache, Some("run")), "run");
+        cache.remove_answer("X");
+        assert_eq!(value(&cache, None), "configured");
+    }
+
+    #[test]
+    fn a_scoped_variable_remembers_answers_but_is_never_configured() {
+        let mut decls = vec![decl("X", None, false)];
+        decls[0].scoped = true;
+        let mut cache = VarCache::in_memory();
+        cache.set("X", "configured").unwrap();
+        let resolved = resolve(&decls, &HashMap::new(), &cache, &HashMap::new());
+        assert_eq!(resolved.missing.len(), 1);
+        cache.set_answer("X", "answered");
+        let resolved = resolve(&decls, &HashMap::new(), &cache, &HashMap::new());
+        assert_eq!(resolved.values["X"], "answered");
+    }
+
+    #[test]
+    fn an_ephemeral_variable_ignores_answers_and_configured_values() {
+        let decls = vec![ephemeral_decl("X", false)];
+        let mut cache = VarCache::in_memory();
+        cache.set("X", "configured").unwrap();
+        cache.set_answer("X", "answered");
+        let resolved = resolve(&decls, &HashMap::new(), &cache, &HashMap::new());
+        assert_eq!(resolved.missing.len(), 1);
+    }
+
+    #[test]
+    fn session_is_read_as_the_deprecated_spelling_of_ephemeral() {
+        for flag in ["session", "ephemeral"] {
+            let md = format!("<!-- meshfox:var name=\"X\" {flag} -->\n");
+            assert!(scan_var_decls(&md).unwrap()[0].ephemeral, "{flag}");
+        }
     }
 
     #[test]
@@ -3364,7 +3427,7 @@ mod tests {
         // before `session` was added to the declaration) left a value
         // sitting in the cache file.
         let mut decls = vec![required_decl("TOKEN", None, true, false)];
-        decls[0].session = true;
+        decls[0].ephemeral = true;
         let mut cache = VarCache::in_memory();
         cache
             .values_mut_for_test()
@@ -3808,7 +3871,7 @@ mod tests {
 
     // --- session ---
 
-    fn session_decl(name: &str, required: bool) -> VarDecl {
+    fn ephemeral_decl(name: &str, required: bool) -> VarDecl {
         VarDecl {
             content: None,
             of: None,
@@ -3820,7 +3883,8 @@ mod tests {
             secret: false,
             required,
             from: None,
-            session: true,
+            ephemeral: true,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),
@@ -3836,14 +3900,14 @@ mod tests {
     fn scans_session_flag() {
         let md = "<!-- meshfox:var name=\"X\" session -->\n";
         let decls = scan_var_decls(md).unwrap();
-        assert!(decls[0].session);
+        assert!(decls[0].ephemeral);
     }
 
     #[test]
     fn session_defaults_to_false() {
         let md = "<!-- meshfox:var name=\"X\" -->\n";
         let decls = scan_var_decls(md).unwrap();
-        assert!(!decls[0].session);
+        assert!(!decls[0].ephemeral);
     }
 
     #[test]
@@ -3851,13 +3915,13 @@ mod tests {
         let md = "<!-- meshfox:var name=\"X\" from=\"a\" session -->\n";
         assert_eq!(
             scan_var_decls(md).unwrap_err(),
-            VarsError::FromConflict("X".to_string(), "session")
+            VarsError::FromConflict("X".to_string(), "ephemeral")
         );
     }
 
     #[test]
     fn resolve_never_reads_a_session_var_from_cache() {
-        let decls = vec![session_decl("X", false)];
+        let decls = vec![ephemeral_decl("X", false)];
         let mut cache = VarCache::in_memory();
         cache.set("X", "stale-cached-val").unwrap();
         let resolved = resolve(&decls, &HashMap::new(), &cache, &HashMap::new());
@@ -3870,7 +3934,7 @@ mod tests {
         // Neither an env-var-less default nor a prior cache entry can
         // silently resolve this -- every call needs a fresh answer.
         let decls = vec![{
-            let mut d = session_decl("X", true);
+            let mut d = ephemeral_decl("X", true);
             d.default = Some("staging".to_string());
             d
         }];
@@ -3884,8 +3948,8 @@ mod tests {
     }
 
     #[test]
-    fn resolve_session_still_prefers_an_override_or_env_value() {
-        let decls = vec![session_decl("X", true)];
+    fn resolve_ephemeral_still_takes_a_run_value() {
+        let decls = vec![ephemeral_decl("X", true)];
         let mut overrides = HashMap::new();
         overrides.insert("X".to_string(), "ci-val".to_string());
         let cache = VarCache::in_memory();
@@ -3974,7 +4038,8 @@ mod tests {
             secret: false,
             required: false,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: Some(default_var.to_string()),
             choices_var: None,
             suggest: Vec::new(),
@@ -3998,7 +4063,8 @@ mod tests {
             secret: false,
             required: false,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: Some(choices_var.to_string()),
             suggest: Vec::new(),

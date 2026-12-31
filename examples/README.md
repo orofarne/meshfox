@@ -65,8 +65,8 @@ Find the `deploy` block under **Examples**. Its prerequisite lives under **Tests
 Start with an optional prerequisite. These two Bash commands run the same block with different inputs. Both simulate the work locally.
 
 ```sh norun
-meshfox examples/optional-deps.canvas.md run --set USE_AGENT=false convert
-meshfox examples/optional-deps.canvas.md run --set USE_AGENT=true --set PROVIDER=codex convert
+meshfox examples/optional-deps.canvas.md run --var USE_AGENT=false convert
+meshfox examples/optional-deps.canvas.md run --var USE_AGENT=true --var PROVIDER=codex convert
 ```
 
 ### Switch a prerequisite on and off
@@ -157,7 +157,7 @@ Run `render` to turn a Mermaid definition into an SVG with three connected shape
 Use Bash to try a single value and a list. The first command changes a greeting. The second runs a calculation for each item.
 
 ```sh norun
-meshfox examples/vars.canvas.md run --set GREETING=Hi plain-default greet
+meshfox examples/vars.canvas.md run --var GREETING=Hi plain-default greet
 meshfox examples/lists.canvas.md run --fresh map total
 ```
 

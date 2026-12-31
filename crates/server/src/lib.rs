@@ -187,12 +187,15 @@ fn chain_form_fields(
 struct ParkedForm {
     run_id: String,
     tx: oneshot::Sender<FormDecision>,
+    /// The values the parked run is using, so the form shows them.
+    vars: HashMap<String, String>,
 }
 
 /// What a person decided for a form a run is parked on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 enum FormDecision {
-    Submitted,
+    /// Sent, with the values the Send set.
+    Submitted(HashMap<String, String>),
     Cancelled,
 }
 
@@ -291,17 +294,6 @@ struct AppState {
     /// Write-through persistence for `session_runs`/`session_vars`, seeded
     /// back from at startup — see `session_state`'s module doc comment.
     session_store: session_state::SessionStore,
-    /// Resolved values for a `form` fence's own `field var=` entries (see
-    /// SPEC.md's "Form fences"), submitted via `POST /api/form/submit` —
-    /// same lifetime as `session_runs` (written through to `session_store`,
-    /// reloaded at startup, cleared alongside it in `reset_session`), since
-    /// every variable a form targets is itself implicitly `session`-scoped by its own `meshfox:var` declaration
-    /// (node-scoped, per `meshfox_core::declared_vars`) — there'd be
-    /// nothing for an on-disk cache entry to mean here. Folded into the
-    /// `overrides` map at every variable-resolution call site, underneath
-    /// whatever that specific call's own one-shot override already
-    /// supplies — see `effective_overrides`.
-    session_vars: Mutex<HashMap<String, String>>,
     /// Bumped by every form Send. An automatic form reset (`reset` flag)
     /// waits for the Send's `autorun` blocks to finish; if another Send
     /// happened meanwhile, the reset is stale and must not wipe the newer
@@ -311,9 +303,6 @@ struct AppState {
     /// A Send (or Cancel) for that address is delivered to the waiting run
     /// through the stored sender instead of being refused with `409`.
     parked_forms: Mutex<HashMap<(String, String), ParkedForm>>,
-    /// Last confirmed session path values for previews only. Kept separate
-    /// from run overrides so `required` still prompts on every invocation.
-    session_paths: Mutex<HashMap<String, String>>,
     /// Every `service` block this process has spawned and still knows
     /// about (running, crashed, or just-stopped — never removed on its
     /// own), keyed by `(node_id, block_name)` — see `crate::services`'s own
@@ -1628,22 +1617,6 @@ async fn api_history_goto(
     undo_redo_response(&state, &raw, changed)
 }
 
-/// `session_vars` (a form's own Send, see `submit_form`) folded underneath
-/// `request_vars` (whatever one-shot override this specific call already
-/// carries — a `RunRequest.vars`/`TtyRunQuery.vars` entry, or none at all)
-/// — the map every variable-resolution call site actually passes as its
-/// `overrides` argument. A request-specific override still wins over a
-/// stored session value, same "most specific wins" precedence every other
-/// override tier here already has.
-fn effective_overrides(
-    state: &AppState,
-    request_vars: &HashMap<String, String>,
-) -> HashMap<String, String> {
-    let mut overrides = state.session_vars.lock().unwrap().clone();
-    overrides.extend(request_vars.iter().map(|(k, v)| (k.clone(), v.clone())));
-    overrides
-}
-
 /// One block's most recent successful run this session — see
 /// `AppState::session_runs`.
 #[derive(Clone)]
@@ -1711,11 +1684,7 @@ impl RunFingerprintCtx {
     fn load(state: &AppState) -> Option<Self> {
         let raw = state.raw.lock().unwrap().clone();
         let mut canvas = resolved_canvas_live(state, &raw).ok()?;
-        seed_artifact_paths(
-            state,
-            &mut canvas,
-            &effective_overrides(state, &HashMap::new()),
-        );
+        seed_artifact_paths(state, &mut canvas, &HashMap::new());
         let decls = meshfox_core::declared_vars(&canvas).ok()?;
         let shared = meshfox_core::load_shared_env(canvas_root_dir(&state.canvas_path));
         Some(RunFingerprintCtx {
@@ -1738,7 +1707,7 @@ fn run_fingerprint_in(
         .filter(|d| needed.contains(&d.name))
         .cloned()
         .collect();
-    let overrides = effective_overrides(state, &HashMap::new());
+    let overrides = HashMap::new();
     let resolved = {
         let cache = state.vars_cache.lock().unwrap();
         meshfox_core::preview_with_shared(
@@ -2878,7 +2847,7 @@ fn step_values(
         .collect();
     let shared = meshfox_core::load_shared_env(canvas_root_dir(&state.canvas_path));
     let cache = state.vars_cache.lock().unwrap();
-    let overrides = effective_overrides(state, values);
+    let overrides = values.clone();
     let resolved =
         meshfox_core::preview_with_shared(&relevant, &overrides, &cache, values, &shared);
     if !resolved.missing.is_empty() || !resolved.unresolved_from.is_empty() {
@@ -3171,23 +3140,99 @@ struct RunRequest {
     /// `meshfox run --skip-fresh` sends.
     #[serde(default)]
     skip_fresh: bool,
-    /// Answers for any `meshfox:var` the UI's pre-run form just collected
-    /// (see `GET /api/vars`) — takes precedence over the process
-    /// environment/cache/default, same as the CLI's `--set`. Every
-    /// non-secret entry here is persisted to the var cache before the run
-    /// starts, so the next run doesn't ask again.
+    /// Values for this run only (`meshfox run --var`/`--var-from-env`, a
+    /// canvas call's own inputs): above every other source, never stored.
     #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     vars: HashMap<String, String>,
-    /// Names (a subset of `vars`' own keys) of `secret`-declared variables
-    /// the user explicitly opted into persisting anyway, via `VarsForm`'s
-    /// own "save (plaintext)" checkbox — TODO.canvas.md: "Галочка
-    /// 'сохранить' у secret". A name here only actually overrides anything
-    /// for a declaration that's both `secret` *and* named here; harmless
-    /// (ignored) for a non-secret name, since those already persist
-    /// unconditionally. Never overrides `session` — see this override's own
-    /// use below.
+    /// Answers the client just collected from a person (a terminal prompt,
+    /// the pre-run form). They apply to this run like `vars` and are also
+    /// remembered — see `remember_answers`.
+    #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
+    answers: HashMap<String, String>,
+    /// Names (a subset of `answers`' keys) of `secret` variables the user
+    /// ticked "save" for: stored as their configured value, like
+    /// `configure` would. Ignored for a variable that can't be configured
+    /// (node-scoped or `ephemeral`).
     #[serde(default)]
     save_secrets: std::collections::HashSet<String>,
+}
+
+impl RunRequest {
+    /// Every value the request itself supplies.
+    fn run_values(&self) -> HashMap<String, String> {
+        let mut values = self.answers.clone();
+        values.extend(self.vars.clone());
+        values
+    }
+}
+
+/// Whether `configure` (and the prompt's own "save" checkbox) applies to
+/// `decl`: a root declaration that is typed in by a person and remembered.
+fn is_configurable(decl: &meshfox_core::VarDecl) -> bool {
+    !decl.ephemeral && !decl.scoped && decl.from.is_none() && decl.content.is_none()
+}
+
+/// Remembers one prompt or form answer: in memory, and (unless it's a
+/// `secret`) in the session store so it survives the worker.
+fn remember_answer(
+    state: &AppState,
+    cache: &mut VarCache,
+    decl: &meshfox_core::VarDecl,
+    value: &str,
+) {
+    if decl.ephemeral || decl.from.is_some() || decl.content.is_some() {
+        return;
+    }
+    cache.set_answer(&decl.name, value);
+    if !decl.secret {
+        if let Err(e) = state.session_store.save_var(&decl.name, value) {
+            eprintln!(
+                "meshfox: failed to persist the answer for {} ({e})",
+                decl.name
+            );
+        }
+    }
+}
+
+/// Forgets the remembered answers for `names`; returns how many existed.
+fn forget_answers(state: &AppState, cache: &mut VarCache, names: &[String]) -> usize {
+    let forgotten = names.iter().filter(|n| cache.remove_answer(n)).count();
+    if let Err(e) = state.session_store.delete_vars(names) {
+        eprintln!("meshfox: failed to drop persisted answers ({e})");
+    }
+    forgotten
+}
+
+/// Stores what a run request's `answers` say: each as a remembered answer,
+/// or — for a `secret` named in `save_secrets` — as its configured value,
+/// which then replaces any remembered answer.
+fn remember_answers(
+    state: &AppState,
+    declarations: &[meshfox_core::VarDecl],
+    answers: &HashMap<String, String>,
+    save_secrets: &std::collections::HashSet<String>,
+) -> Result<(), ApiError> {
+    let mut cache = state.vars_cache.lock().unwrap();
+    for decl in declarations {
+        let Some(value) = answers.get(&decl.name) else {
+            continue;
+        };
+        if decl.secret && save_secrets.contains(&decl.name) && is_configurable(decl) {
+            // The user explicitly asked to save this one: if the store
+            // refuses, say so now instead of starting a run that will ask
+            // for it again next time.
+            cache.save_secret(&decl.name, value).map_err(|e| {
+                ApiError(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("couldn't save {} to the secret store: {e}", decl.name),
+                )
+            })?;
+            forget_answers(state, &mut cache, std::slice::from_ref(&decl.name));
+        } else {
+            remember_answer(state, &mut cache, decl, value);
+        }
+    }
+    Ok(())
 }
 
 /// One declared `meshfox:var`'s current status — what `GET /api/vars`
@@ -3264,6 +3309,9 @@ struct VarStatus {
     /// empty list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     choices_pending: Option<meshfox_core::ChoicesPending>,
+    /// A `secret` whose answer can also be saved (see `is_configurable`);
+    /// a form offers its "save" checkbox only then.
+    can_save: bool,
 }
 
 impl VarStatus {
@@ -3360,15 +3408,8 @@ async fn prepare_arguments(
         let raw = state.raw.lock().unwrap().clone();
         let mut canvas = resolved_canvas_live(&state, &raw)?;
         let path: Vec<_> = response.path.iter().map(String::as_str).collect();
-        let chain = prepare_run_plan(
-            &state,
-            &mut canvas,
-            &path,
-            block,
-            !no_deps,
-            &effective_overrides(&state, &HashMap::new()),
-        )?
-        .chain;
+        let chain =
+            prepare_run_plan(&state, &mut canvas, &path, block, !no_deps, &HashMap::new())?.chain;
         let calls = canvas_call::plan(
             &state,
             &canvas,
@@ -3425,11 +3466,7 @@ async fn prepare_arguments_local(
 ) -> Result<Json<ArgumentsResponse>, ApiError> {
     let raw = state.raw.lock().unwrap().clone();
     let mut canvas = resolved_canvas_live(&state, &raw)?;
-    seed_artifact_paths(
-        &state,
-        &mut canvas,
-        &effective_overrides(&state, &HashMap::new()),
-    );
+    seed_artifact_paths(&state, &mut canvas, &HashMap::new());
     let path: Vec<&str> = request.path.iter().map(String::as_str).collect();
     let mut node = canvas
         .resolve_path(&path)
@@ -3491,7 +3528,7 @@ async fn prepare_arguments_local(
             &canonical_refs,
             block,
             !request.no_deps,
-            &effective_overrides(&state, &HashMap::new()),
+            &HashMap::new(),
         )?
         .chain
     } else {
@@ -3572,7 +3609,7 @@ async fn argument_choice_sources(
         .collect();
     let cache = state.vars_cache.lock().unwrap().clone();
     let shared = meshfox_core::load_shared_env(canvas_root_dir(&state.canvas_path));
-    let overrides = effective_overrides(state, &HashMap::new());
+    let overrides = HashMap::new();
     let resolved = meshfox_core::resolve_with_shared(
         &decls_for_resolve,
         &overrides,
@@ -3624,7 +3661,7 @@ async fn get_vars_with_plan(
     } else {
         query.path.split(',').collect()
     };
-    let mut overrides = effective_overrides(&state, submitted);
+    let mut overrides = submitted.clone();
     let plan = prepare_run_plan(
         &state,
         &mut canvas,
@@ -3916,6 +3953,7 @@ fn var_status(
     decls: &[meshfox_core::VarDecl],
     store: meshfox_core::secret_store::SecretStoreKind,
 ) -> VarStatus {
+    let can_save = d.secret && is_configurable(&d);
     // Resolved fields bypass reference substitution in vars::resolve: their
     // existing answer needs no choices/default. A displayed form still does.
     meshfox_core::vars::substitute_refs(&mut d, &resolved.values, decls);
@@ -3958,6 +3996,7 @@ fn var_status(
         secret_state,
         secret_error,
         stored: None,
+        can_save,
         choices_pending,
     }
 }
@@ -3989,9 +4028,8 @@ fn validate_var_overrides(
 /// `env=` actually references it. The browser counterpart to
 /// `meshfox configure` (see `crates/app/src/main.rs`'s `configure`, and
 /// the TUI's `c` key): unlike `GET /api/vars`, this is never scoped to one
-/// block's chain. A `secret` declaration is included only when
-/// `secret_store = "keychain"` (with the plaintext store, configure would
-/// just write it into the cache file); its value is never returned, only
+/// block's chain. Only variables that can be configured are listed (see
+/// `is_configurable`). A secret's value is never returned, only
 /// `stored`/`inheritedFrom`.
 async fn get_configure_vars(
     State(state): State<Arc<AppState>>,
@@ -4002,16 +4040,11 @@ async fn get_configure_vars(
     let canvas = resolved_canvas_live(&state, &raw)?;
     let decls = meshfox_core::declared_vars(&canvas)
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
-    // Same reasoning as `get_vars`: a `from`-declared variable is computed,
-    // never something to configure by hand. A `session` variable is never
-    // cached at all, so there's nothing here to configure either.
-    let keychain = state.vars_cache.lock().unwrap().secret_store_kind()
-        == meshfox_core::secret_store::SecretStoreKind::Keychain;
+    // Only a root variable a person types in and meshfox remembers: not a
+    // computed one, not node-scoped, not `ephemeral`.
     let configurable: Vec<_> = decls
         .iter()
-        .filter(|d| {
-            (keychain || !d.secret) && !d.session && d.from.is_none() && d.content.is_none()
-        })
+        .filter(|d| is_configurable(d))
         .cloned()
         .collect();
 
@@ -4060,10 +4093,13 @@ async fn get_configure_vars(
             let name = materialized.name.clone();
             let mut status = var_status(materialized, &resolved, &decls, cache.secret_store_kind());
             status.explain_pending(&source_failures);
-            if secret {
-                // Existence only; the value never leaves the cache.
-                status.stored = Some(matches!(cache.try_get_secret(&name), Ok(Some(_))));
-            }
+            // Whether there is anything a "clear" would remove. For a secret
+            // only this is told; the value never leaves the cache.
+            status.stored = Some(
+                cache.answer(&name).is_some()
+                    || cache.get(&name).is_some()
+                    || (secret && matches!(cache.try_get_secret(&name), Ok(Some(_)))),
+            );
             status
         })
         .collect();
@@ -4079,7 +4115,8 @@ struct ConfigureVarsRequest {
     /// name that isn't here (or has an empty value) is left untouched.
     #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     secrets: HashMap<String, String>,
-    /// `secret` variables whose stored value should be deleted.
+    /// Variables whose remembered answer and configured value should both
+    /// be removed.
     #[serde(default)]
     clear: Vec<String>,
 }
@@ -4109,9 +4146,9 @@ async fn post_configure_vars(
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     let (secret_decls, configurable): (Vec<_>, Vec<_>) = decls
         .into_iter()
-        .filter(|d| !d.session)
+        .filter(is_configurable)
         .partition(|d| d.secret);
-    for name in req.secrets.keys().chain(req.clear.iter()) {
+    for name in req.secrets.keys() {
         if !secret_decls.iter().any(|d| &d.name == name) {
             return Err(ApiError(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -4119,14 +4156,17 @@ async fn post_configure_vars(
             ));
         }
     }
-    if (!req.secrets.is_empty() || !req.clear.is_empty())
-        && state.vars_cache.lock().unwrap().secret_store_kind()
-            != meshfox_core::secret_store::SecretStoreKind::Keychain
-    {
-        return Err(ApiError(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "secrets can only be configured with secret_store = \"keychain\"".into(),
-        ));
+    for name in &req.clear {
+        if !secret_decls
+            .iter()
+            .chain(&configurable)
+            .any(|d| &d.name == name)
+        {
+            return Err(ApiError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{name} is not a variable that can be configured"),
+            ));
+        }
     }
     for decl in &secret_decls {
         if let Some(value) = req.secrets.get(&decl.name).filter(|v| !v.is_empty()) {
@@ -4158,6 +4198,7 @@ async fn post_configure_vars(
                     format!("failed to save {}: {e}", decl.name),
                 )
             })?;
+            forget_answers(&state, &mut cache, std::slice::from_ref(&decl.name));
             saved += 1;
         }
     }
@@ -4168,15 +4209,20 @@ async fn post_configure_vars(
                 format!("failed to save {name}: {e}"),
             )
         })?;
+        forget_answers(&state, &mut cache, std::slice::from_ref(name));
         saved += 1;
     }
     for name in &req.clear {
-        cache.delete_secret(name).map_err(|e| {
-            ApiError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("failed to clear {name}: {e}"),
-            )
-        })?;
+        cache
+            .delete_secret(name)
+            .and_then(|_| cache.remove(name))
+            .map_err(|e| {
+                ApiError(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("failed to clear {name}: {e}"),
+                )
+            })?;
+        forget_answers(&state, &mut cache, std::slice::from_ref(name));
         saved += 1;
     }
     Ok(Json(ConfigureVarsResponse { saved }))
@@ -6030,12 +6076,9 @@ fn with_live_inputs<R>(
         &meshfox_core::shared_env::SharedEnv,
     ) -> R,
 ) -> Option<R> {
-    let session_paths = state.session_paths.try_lock().ok()?;
-    let session_vars = state.session_vars.try_lock().ok()?;
     let session_runs = state.session_runs.try_lock().ok()?;
     let cache = state.vars_cache.try_lock().ok()?;
-    let mut overrides = session_paths.clone();
-    overrides.extend(session_vars.clone());
+    let overrides = HashMap::new();
     let computed: HashMap<String, String> = session_runs
         .values()
         .flat_map(|run| run.produced_vars.clone())
@@ -6101,8 +6144,7 @@ fn file_access(state: &AppState) -> meshfox_core::FileAccess {
     let Ok(canvas) = parse_or_error(&raw) else {
         return meshfox_core::FileAccess::none();
     };
-    let mut overrides = state.session_paths.lock().unwrap().clone();
-    overrides.extend(effective_overrides(state, &HashMap::new()));
+    let overrides = HashMap::new();
     let computed: HashMap<String, String> = state
         .session_runs
         .lock()
@@ -6120,43 +6162,6 @@ fn file_access(state: &AppState) -> meshfox_core::FileAccess {
         &computed,
         &shared,
     )
-}
-
-/// Remember admitted run inputs for file display, without making them inputs
-/// to subsequent runs. Only resolved non-secret session path declarations qualify.
-fn remember_session_paths(
-    state: &AppState,
-    declarations: &[meshfox_core::VarDecl],
-    values: &HashMap<String, String>,
-) -> Result<(), ApiError> {
-    let mut paths = state.session_paths.lock().unwrap();
-    for decl in declarations {
-        if !decl.session
-            || decl.secret
-            || !matches!(
-                decl.var_type,
-                meshfox_core::VarType::File | meshfox_core::VarType::Dir
-            )
-        {
-            continue;
-        }
-        let value = values
-            .get(&decl.name)
-            .filter(|v| !meshfox_core::nullable::is_null(v));
-        if let Some(value) = value {
-            state
-                .session_store
-                .save_path(&decl.name, value)
-                .map_err(|e| {
-                    ApiError(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("couldn't remember selected path {}: {e}", decl.name),
-                    )
-                })?;
-            paths.insert(decl.name.clone(), value.clone());
-        }
-    }
-    Ok(())
 }
 
 fn confine_api_error(target: &str) -> impl Fn(meshfox_core::ConfineError) -> ApiError + '_ {
@@ -6455,6 +6460,7 @@ async fn run_file_node_impl(state: Arc<AppState>, id: String) -> Result<Response
             fresh: false,
             skip_fresh: false,
             vars: HashMap::new(),
+            answers: HashMap::new(),
             save_secrets: Default::default(),
         },
     )
@@ -7030,6 +7036,8 @@ struct RunWsQuery {
     #[serde(default)]
     vars: String,
     #[serde(default)]
+    answers: String,
+    #[serde(default)]
     save_secrets: String,
 }
 
@@ -7056,6 +7064,7 @@ fn parse_run_request(
     persist: bool,
     confirm: bool,
     vars: &str,
+    answers: &str,
     save_secrets: &str,
 ) -> Result<RunRequest, ApiError> {
     let path: Vec<String> = if path.is_empty() {
@@ -7068,6 +7077,12 @@ fn parse_run_request(
     } else {
         serde_json::from_str(vars)
             .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid `vars`: {e}")))?
+    };
+    let answers: HashMap<String, String> = if answers.is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(answers)
+            .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid `answers`: {e}")))?
     };
     let save_secrets: std::collections::HashSet<String> = if save_secrets.is_empty() {
         std::collections::HashSet::new()
@@ -7089,6 +7104,7 @@ fn parse_run_request(
         fresh,
         skip_fresh,
         vars,
+        answers,
         save_secrets,
     })
 }
@@ -7118,6 +7134,7 @@ async fn run_block(
             query.persist,
             query.confirm,
             &query.vars,
+            &query.answers,
             &query.save_secrets,
         ) {
             Ok(req) => {
@@ -7162,6 +7179,8 @@ struct ForceRunWsQuery {
     persist: bool,
     #[serde(default)]
     vars: String,
+    #[serde(default)]
+    answers: String,
     #[serde(default)]
     save_secrets: String,
     force_node_id: String,
@@ -7224,6 +7243,7 @@ async fn force_run(
                 query.persist,
                 query.confirm,
                 &query.vars,
+                &query.answers,
                 &query.save_secrets,
             )?;
             let raw = state.raw.lock().unwrap().clone();
@@ -7235,7 +7255,7 @@ async fn force_run(
                 &path,
                 &req.block,
                 !req.no_deps,
-                &effective_overrides(&state, &req.vars),
+                &req.run_values(),
             )?
             .chain;
             require_run_allowed(&state, &canvas, &chain, req.confirm)?;
@@ -7326,7 +7346,7 @@ async fn run_block_impl_sized(
     // the UI read off that response resolves the same way here.
     let mut canvas = resolved_canvas_live(&state, &raw_snapshot)?;
     let path: Vec<&str> = req.path.iter().map(String::as_str).collect();
-    let overrides = effective_overrides(&state, &req.vars);
+    let overrides = req.run_values();
     let plan = prepare_run_plan(
         &state,
         &mut canvas,
@@ -7358,7 +7378,7 @@ async fn run_block_impl_sized(
         &state,
         &canvas,
         &call_chain,
-        &req.vars,
+        &overrides,
         &canvas_call::ancestry(),
     )
     .await?;
@@ -7382,9 +7402,8 @@ async fn run_block_impl_sized(
     let decls = meshfox_core::declared_vars(&canvas)
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     let relevant_decls = plan.declarations;
-    validate_var_overrides(&relevant_decls, &req.vars)?;
+    validate_var_overrides(&relevant_decls, &req.run_values())?;
     let mut resolved_vars = {
-        let mut cache = state.vars_cache.lock().unwrap();
         let mut resolved = plan.resolved;
         // A variable that is a field of a `form` step in this chain gets its
         // value from that form while the run is parked on it — not missing.
@@ -7401,30 +7420,7 @@ async fn run_block_impl_sized(
                 ),
             ));
         }
-        for (name, value) in &req.vars {
-            if let Some(d) = relevant_decls.iter().find(|d| {
-                &d.name == name && (!d.secret || req.save_secrets.contains(name)) && !d.session
-            }) {
-                if d.secret {
-                    // The user explicitly asked to save this one: if the
-                    // store refuses, say so now instead of starting a run
-                    // that will ask for it again next time.
-                    cache.save_secret(name, value).map_err(|e| {
-                        ApiError(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            format!("couldn't save {name} to the secret store: {e}"),
-                        )
-                    })?;
-                } else {
-                    cache.set(name, value).map_err(|e| {
-                        ApiError(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            format!("couldn't save {name} to the variable cache: {e}"),
-                        )
-                    })?;
-                }
-            }
-        }
+        remember_answers(&state, &relevant_decls, &req.answers, &req.save_secrets)?;
         resolved.values
     };
 
@@ -7472,14 +7468,6 @@ async fn run_block_impl_sized(
             return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
         }
     };
-    // Admitted: the chain planned and holds its locks. Earlier rejections
-    // (missing/invalid vars, a plan error, a lock conflict) grant nothing.
-    if let Err(e) = remember_session_paths(&state, &relevant_decls, &resolved_vars) {
-        for (_, id) in held_locks {
-            let _ = state.run_ledger.discard_reservation(id);
-        }
-        return Err(e);
-    }
 
     // Reserves the requested block's own next-run identity in
     // `runs_registry` *now*, synchronously, before this function returns —
@@ -7725,7 +7713,7 @@ async fn run_block_impl_sized(
                 let (form_tx, form_rx) = oneshot::channel::<FormDecision>();
                 state.parked_forms.lock().unwrap().insert(
                     key.clone(),
-                    ParkedForm { run_id: run_id.clone(), tx: form_tx },
+                    ParkedForm { run_id: run_id.clone(), tx: form_tx, vars: resolved_vars.clone() },
                 );
                 state.canvas_events.push(ServerEvent::FormAwaited {
                     node_id: addr.node_id.clone(),
@@ -7753,14 +7741,14 @@ async fn run_block_impl_sized(
                     node_id: addr.node_id.clone(),
                     block: addr.block_name.clone(),
                     run_id: run_id.clone(),
-                    cancelled: decision != Some(FormDecision::Submitted),
+                    cancelled: !matches!(decision, Some(FormDecision::Submitted(_))),
                 });
                 state.notify_coordinator(
                     watcher_protocol::event_kind::FORM_RESOLVED,
                     Some(&addr.node_id),
                     Some(&addr.block_name),
                     Some(&run_id),
-                    (decision != Some(FormDecision::Submitted)).then(|| "cancelled".to_string()),
+                    (!matches!(decision, Some(FormDecision::Submitted(_)))).then(|| "cancelled".to_string()),
                 );
                 if let Some(id) = held_locks.remove(&key) {
                     let _ = state.run_ledger.discard_reservation(id);
@@ -7768,23 +7756,24 @@ async fn run_block_impl_sized(
                 if killed {
                     break;
                 }
-                if decision != Some(FormDecision::Submitted) {
+                let Some(FormDecision::Submitted(submitted)) = decision else {
                     final_exit_code = 1;
                     yield Ok(ndjson_line(&RunEvent::Error {
                         message: format!("form {:?} in node {:?} was cancelled", addr.block_name, addr.node_id),
                     }));
                     break;
-                }
-                let answers: std::collections::BTreeMap<String, String> = {
-                    let session = state.session_vars.lock().unwrap();
+                };
+                // What the Send set replaces this run's values for the rest
+                // of the chain; everything else stays as the run had it.
+                resolved_vars.extend(submitted);
+                let answers: std::collections::BTreeMap<String, String> =
                     meshfox_core::form_block(&block)
                         .map(|form| form.fields)
                         .unwrap_or_default()
                         .into_iter()
                         .filter(|f| !decls.iter().any(|d| d.name == f.var && d.secret))
-                        .filter_map(|f| session.get(&f.var).map(|v| (f.var, v.clone())))
-                        .collect()
-                };
+                        .filter_map(|f| resolved_vars.get(&f.var).map(|v| (f.var, v.clone())))
+                        .collect();
                 yield Ok(ndjson_line(&RunEvent::FormAnswered {
                     node_id: addr.node_id.clone(),
                     block: addr.block_name.clone(),
@@ -7804,11 +7793,6 @@ async fn run_block_impl_sized(
                     if let Some(handle) = &target_reservation {
                         handle.resolve_if_unreached(run_registry::RunOutcome::Exited { exit_code: 0 });
                     }
-                }
-                // The session values the Send committed now apply to the
-                // rest of this chain.
-                for (name, value) in state.session_vars.lock().unwrap().iter() {
-                    resolved_vars.insert(name.clone(), value.clone());
                 }
                 final_exit_code = 0;
                 continue;
@@ -8191,7 +8175,7 @@ async fn run_block_impl_sized(
                 let row = held_locks.remove(&(addr.node_id.clone(), addr.block_name.clone()))
                     .map(|id| (state.run_ledger.clone(), id));
                 if let Some((_, id)) = &row { stamp_run_fingerprint(&state, addr, *id); }
-                canvas_call::attach(&handle, call.clone(), req.confirm, req.persist, &req.save_secrets, row, Some(lease_scope.clone()));
+                canvas_call::attach(&handle, call.clone(), req.confirm, req.persist, &req.answers, &req.save_secrets, row, Some(lease_scope.clone()));
                 if is_requested_target { _reservation_guard.0 = None; }
                 handle
             } else {
@@ -8508,7 +8492,7 @@ async fn run_block_impl_sized(
             let began = std::time::Instant::now();
             let reservation = held_locks.remove(&(addr.node_id.clone(), addr.block_name.clone()));
             let result = lifecycle::cleanup(&state, &canvas, &addr, &resolved_vars, environment,
-                native_calls.get(&addr).cloned(), req.confirm, req.persist, &req.save_secrets, Some(lease_scope.clone()), reservation).await;
+                native_calls.get(&addr).cloned(), req.confirm, req.persist, &req.answers, &req.save_secrets, Some(lease_scope.clone()), reservation).await;
             match result {
                 Ok((code, lines)) => {
                     for line in lines { yield Ok(ndjson_line(&RunEvent::Output { node_id: addr.node_id.clone(), block: addr.block_name.clone(), stream: line.stream, text: line.text, child: line.child })); }
@@ -8661,7 +8645,11 @@ where
 const AUTORUN_CONFLICT_RETRIES: u32 = 20;
 const AUTORUN_CONFLICT_RETRY_DELAY: Duration = Duration::from_millis(100);
 
-async fn trigger_autorun(state: Arc<AppState>, addr: meshfox_core::BlockAddr) {
+async fn trigger_autorun(
+    state: Arc<AppState>,
+    addr: meshfox_core::BlockAddr,
+    values: HashMap<String, String>,
+) {
     let raw = state.raw.lock().unwrap().clone();
     let Ok(canvas) = resolved_canvas_live(&state, &raw) else {
         return;
@@ -8678,7 +8666,8 @@ async fn trigger_autorun(state: Arc<AppState>, addr: meshfox_core::BlockAddr) {
         no_deps: false,
         fresh: false,
         skip_fresh: false,
-        vars: HashMap::new(),
+        vars: values.clone(),
+        answers: HashMap::new(),
         save_secrets: std::collections::HashSet::new(),
     };
 
@@ -8913,7 +8902,14 @@ async fn get_form_fields(
         .collect();
     let cache = state.vars_cache.lock().unwrap();
     let shared = meshfox_core::load_shared_env(canvas_root_dir(&state.canvas_path));
-    let overrides = effective_overrides(&state, &HashMap::new());
+    // A run parked on this form shows the values that run is using.
+    let overrides = state
+        .parked_forms
+        .lock()
+        .unwrap()
+        .get(&(query.node_id.clone(), query.block.clone()))
+        .map(|parked| parked.vars.clone())
+        .unwrap_or_default();
     let resolved = meshfox_core::preview_with_shared(
         &decls_for_resolve,
         &overrides,
@@ -9016,38 +9012,59 @@ async fn submit_form(
     let decls_by_name: HashMap<&str, &meshfox_core::VarDecl> =
         decls.iter().map(|d| (d.name.as_str(), d)).collect();
 
+    // Only what the request carries counts as said by the user; a client
+    // leaves out the fields nobody touched.
     let mut changed = std::collections::HashSet::new();
-    let mut saved = 0usize;
+    let mut submitted: HashMap<String, String> = HashMap::new();
+    let run_values = state
+        .parked_forms
+        .lock()
+        .unwrap()
+        .get(&(req.node_id.clone(), req.block.clone()))
+        .map(|parked| parked.vars.clone())
+        .unwrap_or_default();
     {
-        let mut session_vars = state.session_vars.lock().unwrap();
+        let mut cache = state.vars_cache.lock().unwrap();
+        let mut untouched = Vec::new();
         for field in &form.fields {
             let Some(decl) = decls_by_name.get(field.var.as_str()) else {
                 continue;
             };
-            let Some(value) = req.values.get(&field.var) else {
-                // A form leaves out a `secret` nobody typed into (it never
-                // had the value): the current one stands, and the Send still
-                // reaches the blocks that use it.
-                if decl.secret {
-                    changed.insert(field.var.clone());
+            // A Send reaches the `autorun` blocks of every field, whether or
+            // not its value was touched.
+            changed.insert(field.var.clone());
+            match req.values.get(&field.var) {
+                Some(value) => {
+                    meshfox_core::validate_value(decl, value)
+                        .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+                    submitted.insert(field.var.clone(), value.clone());
                 }
+                None => untouched.push((*decl).clone()),
+            }
+        }
+        for (name, value) in &submitted {
+            if let Some(decl) = decls_by_name.get(name.as_str()) {
+                remember_answer(&state, &mut cache, decl, value);
+            }
+        }
+        // Sending a form confirms the default shown for a `required` field
+        // that nothing else supplies, so it isn't asked for again.
+        let mut overrides = run_values.clone();
+        overrides.extend(submitted.clone());
+        let shared = meshfox_core::load_shared_env(canvas_root_dir(&state.canvas_path));
+        let resolved =
+            meshfox_core::preview_with_shared(&decls, &overrides, &cache, &HashMap::new(), &shared);
+        for decl in resolved.missing {
+            let Some(value) = decl.default.clone() else {
                 continue;
             };
-            meshfox_core::validate_value(decl, value)
-                .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
-            session_vars.insert(field.var.clone(), value.clone());
-            if !decl.secret {
-                if let Err(e) = state.session_store.save_var(&field.var, value) {
-                    eprintln!(
-                        "meshfox: failed to persist session variable {} ({e})",
-                        field.var
-                    );
-                }
+            if untouched.iter().any(|d| d.name == decl.name) && !decl.secret {
+                remember_answer(&state, &mut cache, &decl, &value);
+                submitted.insert(decl.name, value);
             }
-            changed.insert(field.var.clone());
-            saved += 1;
         }
     }
+    let saved = submitted.len();
 
     let submit_seq = state
         .form_submit_seq
@@ -9062,7 +9079,7 @@ async fn submit_form(
         .unwrap()
         .remove(&(req.node_id.clone(), req.block.clone()))
     {
-        let _ = parked.tx.send(FormDecision::Submitted);
+        let _ = parked.tx.send(FormDecision::Submitted(submitted.clone()));
     }
     for addr in &triggered {
         // Awaited (not `tokio::spawn`ed away) — see `trigger_autorun`'s
@@ -9072,7 +9089,7 @@ async fn submit_form(
         // `run_block_impl` (see its own `target_reservation` doc comment)
         // — `trigger_autorun` calls that for every triggered address, so
         // there's nothing left to broadcast here.
-        trigger_autorun(Arc::clone(&state), addr.clone()).await;
+        trigger_autorun(Arc::clone(&state), addr.clone(), submitted.clone()).await;
     }
 
     if form.reset {
@@ -9185,21 +9202,13 @@ struct ResetFormResponse {
     cleared: usize,
 }
 
-/// Forgets the session values of `vars` (a form's own fields): in memory and
-/// in the persisted session store. Commits nothing and starts nothing — in
+/// Forgets the remembered answers for `vars` (a form's own fields), leaving
+/// configured values alone. Commits nothing and starts nothing — in
 /// particular it never reaches `autorun_blocks_for_changed_vars`, so no
-/// `autorun` block runs. Returns how many names actually had a value.
+/// `autorun` block runs. Returns how many names actually had one.
 fn clear_form_vars(state: &AppState, vars: &[String]) -> usize {
-    let cleared = {
-        let mut session_vars = state.session_vars.lock().unwrap();
-        vars.iter()
-            .filter(|name| session_vars.remove(name.as_str()).is_some())
-            .count()
-    };
-    if let Err(e) = state.session_store.delete_vars(vars) {
-        eprintln!("meshfox: failed to drop persisted session variables ({e})");
-    }
-    cleared
+    let mut cache = state.vars_cache.lock().unwrap();
+    forget_answers(state, &mut cache, vars)
 }
 
 /// `POST /api/form/reset` — puts a `form` fence's fields back to their
@@ -9376,6 +9385,9 @@ struct TtyRunQuery {
     persist: bool,
     #[serde(default)]
     vars: String,
+    /// `RunRequest::answers`, as a JSON object.
+    #[serde(default)]
+    answers: String,
     /// JSON-encoded array of secret variable names to persist anyway — same
     /// meaning as `RunRequest::save_secrets`, just query-string-encoded
     /// (like `vars` itself) since this is a `GET` for the WebSocket
@@ -9448,6 +9460,7 @@ async fn run_block_tty(
         query.persist,
         query.confirm,
         &query.vars,
+        &query.answers,
         &query.save_secrets,
     )?;
     let (cols, rows) = (query.cols.max(1), query.rows.max(1));
@@ -9464,7 +9477,7 @@ async fn run_block_tty(
             &path,
             &req.block,
             !req.no_deps,
-            &effective_overrides(&state, &req.vars),
+            &req.run_values(),
         )?
         .chain;
         require_run_allowed(&state, &canvas, &chain, req.confirm)?;
@@ -10162,7 +10175,6 @@ async fn force_start_service(
         resolved.values
     };
 
-    remember_session_paths(&state, &relevant_decls, &resolved_vars)?;
     let located = locate_node(&raw_snapshot, &target.node_id)?;
     let step_canvas = resolved_canvas_live(&state, &located.raw)?;
     let step_node = step_canvas.node(&target.node_id).ok_or_else(|| {
@@ -10344,7 +10356,7 @@ async fn debug_start(
         .collect();
     validate_var_overrides(&relevant, &req.vars)?;
 
-    let mut cache = state.vars_cache.lock().unwrap();
+    let cache = state.vars_cache.lock().unwrap();
     let shared = meshfox_core::load_shared_env(canvas_root_dir(&state.canvas_path));
     let resolved =
         meshfox_core::resolve_with_shared(&relevant, &req.vars, &cache, &HashMap::new(), &shared);
@@ -10365,22 +10377,8 @@ async fn debug_start(
             ),
         ));
     }
-    for (name, value) in &req.vars {
-        if relevant
-            .iter()
-            .any(|d| &d.name == name && !d.secret && !d.session)
-        {
-            cache.set(name, value).map_err(|e| {
-                ApiError(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("couldn't save {name} to the variable cache: {e}"),
-                )
-            })?;
-        }
-    }
     drop(cache);
 
-    remember_session_paths(&state, &relevant, &resolved.values)?;
     let envs = meshfox_core::args::block_env(&block, &resolved.values, &relevant);
     let cwd = node.cwd(canvas_root_dir(&state.canvas_path));
 
@@ -10981,6 +10979,42 @@ async fn subscribe_run_impl(
         .unwrap())
 }
 
+/// The answers part of a session reset: node-scoped variables are asked
+/// again, the answers of root variables stay. When the document can't be
+/// read, nothing is forgotten.
+fn forget_session_answers(state: &AppState) {
+    let raw = state.raw.lock().unwrap().clone();
+    let decls = parse_or_error(&raw)
+        .ok()
+        .and_then(|canvas| meshfox_core::declared_vars(&canvas).ok());
+    let mut cache = state.vars_cache.lock().unwrap();
+    let kept: Vec<(String, String)> = cache
+        .answers()
+        .filter(|(name, _)| {
+            decls.as_ref().is_none_or(|decls| {
+                decls
+                    .iter()
+                    .any(|d| d.name == *name && !d.scoped && !d.ephemeral)
+            })
+        })
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect();
+    cache.clear_answers(|name| kept.iter().any(|(k, _)| k == name));
+    if let Err(e) = state.session_store.clear() {
+        eprintln!("meshfox: failed to clear the persisted session state ({e})");
+    }
+    for (name, value) in kept {
+        let secret = decls
+            .as_ref()
+            .is_some_and(|decls| decls.iter().any(|d| d.name == name && d.secret));
+        if !secret {
+            if let Err(e) = state.session_store.save_var(&name, &value) {
+                eprintln!("meshfox: failed to keep the answer for {name} ({e})");
+            }
+        }
+    }
+}
+
 /// Forgets every block's session-freshness record (`AppState::session_runs`)
 /// and submitted `form` values — the next "⛓ run chain" re-runs every
 /// pulled-in dependency for real instead of skipping whichever ones still
@@ -10995,11 +11029,7 @@ async fn subscribe_run_impl(
 /// TODO.canvas.md: "Сброс сессии".
 async fn reset_session(State(state): State<Arc<AppState>>) -> StatusCode {
     state.session_runs.lock().unwrap().clear();
-    state.session_vars.lock().unwrap().clear();
-    state.session_paths.lock().unwrap().clear();
-    if let Err(e) = state.session_store.clear() {
-        eprintln!("meshfox: failed to clear the persisted session state ({e})");
-    }
+    forget_session_answers(&state);
     // What finished runs did and printed no longer describes the current
     // state: hide them from `subscribe_run` (the in-memory handle of a
     // finished run and, after a restart, the stored copy), while the rows
@@ -11466,8 +11496,6 @@ async fn build_state_with(
             )
         })
         .collect();
-    let session_vars = session_store.load_vars()?;
-    let session_paths = session_store.load_paths()?;
     let run_journal = run_journal::RunJournal::new(
         Arc::clone(&session_conn),
         meshfox_core::config::session_max_chain_output_bytes(&config_root),
@@ -11526,10 +11554,8 @@ async fn build_state_with(
         link_preview_cache: link_preview::PreviewCache::new(),
         session_runs: Mutex::new(session_runs),
         session_store,
-        session_vars: Mutex::new(session_vars),
         form_submit_seq: std::sync::atomic::AtomicU64::new(0),
         parked_forms: Mutex::new(HashMap::new()),
-        session_paths: Mutex::new(session_paths),
         services: Mutex::new(HashMap::new()),
         lease_scopes: Mutex::new(HashMap::new()),
         runs_registry: Mutex::new(HashMap::new()),
@@ -12210,10 +12236,10 @@ mod node_op_broadcast_tests {
         assert_eq!(shown(Some(&state)), "from default");
         // A form's Send / a session answer lives only in the worker's memory.
         state
-            .session_vars
+            .vars_cache
             .lock()
             .unwrap()
-            .insert("MFX_LIVE_X".into(), "answered".into());
+            .set_answer("MFX_LIVE_X", "answered");
         assert_eq!(shown(Some(&state)), "answered");
         // The on-disk view (no worker state) still sees only the default.
         assert_eq!(shown(None), "from default");
@@ -12221,7 +12247,7 @@ mod node_op_broadcast_tests {
     }
 
     #[tokio::test]
-    async fn an_include_by_variable_follows_a_session_path() {
+    async fn an_include_by_variable_follows_a_remembered_answer() {
         let data = std::env::temp_dir().join(format!(
             "mfx-live-include-{}-{}",
             std::process::id(),
@@ -12239,7 +12265,7 @@ mod node_op_broadcast_tests {
         .unwrap();
         let raw = concat!(
             "# Root\n<!-- meshfox:node id=\"root\" -->\n\n",
-            "<!-- meshfox:var name=\"MFX_LIVE_DIR\" type=\"dir\" session -->\n\n",
+            "<!-- meshfox:var name=\"MFX_LIVE_DIR\" type=\"dir\" -->\n\n",
             "## Child\n<!-- meshfox:node id=\"child\" type=\"include\" -->\n\n",
             "[child]($MFX_LIVE_DIR/child.canvas.md)\n",
         );
@@ -12247,10 +12273,10 @@ mod node_op_broadcast_tests {
         let state = build_state(path.clone(), false, None).await.unwrap();
         assert!(resolved_canvas_live(&state, raw).is_err());
         state
-            .session_paths
+            .vars_cache
             .lock()
             .unwrap()
-            .insert("MFX_LIVE_DIR".into(), data.to_string_lossy().into_owned());
+            .set_answer("MFX_LIVE_DIR", &data.to_string_lossy());
         let resolved = resolved_canvas_live(&state, raw).unwrap();
         assert!(resolved
             .node("child")
@@ -12272,10 +12298,10 @@ mod node_op_broadcast_tests {
         // Let the watcher take its baseline before the answer changes.
         tokio::time::sleep(Duration::from_millis(800)).await;
         state
-            .session_vars
+            .vars_cache
             .lock()
             .unwrap()
-            .insert("MFX_LIVE_X".into(), "answered".into());
+            .set_answer("MFX_LIVE_X", "answered");
         let mut seen = false;
         for _ in 0..40 {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -12301,10 +12327,10 @@ mod node_op_broadcast_tests {
             Some(before.as_str())
         );
         state
-            .session_vars
+            .vars_cache
             .lock()
             .unwrap()
-            .insert("MFX_LIVE_X".into(), "other".into());
+            .set_answer("MFX_LIVE_X", "other");
         assert_ne!(plan.vars_fingerprint(&state).unwrap(), before);
         std::fs::remove_file(path).unwrap();
 
@@ -18228,65 +18254,54 @@ mod session_skip_tests {
     }
 
     #[tokio::test]
-    async fn session_path_selection_is_for_previews_not_subsequent_runs() {
-        let data = outside_dir_with("first.csv", "first-selection");
-        std::fs::write(data.join("second.csv"), "second-selection").unwrap();
-        std::fs::write(data.join("sibling.csv"), "private").unwrap();
-        let path = dir_var_canvas("", &[]);
-        std::fs::write(&path, format!(
-            "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n\n\
-             ## Upload\n<!-- meshfox:node id=\"upload\" -->\n\n\
-             <!-- meshfox:var name=\"IN\" type=\"file\" required -->\n\n\
-             ```sh name=\"use-file\" env=\"IN\"\nprintf selected\n```\n\n\
-             ### Preview\n<!-- meshfox:node id=\"preview\" type=\"file\" -->\n\n[file]($IN)\n\n\
-             ### Sibling\n<!-- meshfox:node id=\"sibling\" type=\"file\" -->\n\n[file]({}/sibling.csv)\n",
-            data.display()
-        )).unwrap();
-        let addr = spawn_test_server(path.clone()).await;
-        let (status, _) = request(addr, "GET", "/api/nodes/preview/file-content", "", "").await;
-        assert_eq!(status, 403);
-        for (file, content) in [
-            ("first.csv", "first-selection"),
-            ("second.csv", "second-selection"),
-        ] {
-            let vars = serde_json::json!({"IN":data.join(file)}).to_string();
-            let mut url = reqwest::Url::parse(&format!("ws://{addr}/api/run")).unwrap();
-            url.query_pairs_mut().extend_pairs([
-                ("path", "upload"),
-                ("block", "use-file"),
-                ("vars", vars.as_str()),
-            ]);
-            let events = ws_messages(url.to_string()).await;
-            assert!(really_ran(&events, "use-file"), "{events:?}");
-            let (status, body) =
-                request(addr, "GET", "/api/nodes/preview/file-content", "", "").await;
-            assert_eq!(status, 200, "{body}");
-            assert!(body.contains(content), "{body}");
-            let (status, _) = request(addr, "GET", "/api/nodes/sibling/file-content", "", "").await;
+    async fn a_file_preview_follows_the_remembered_answer_but_never_an_ephemeral_one() {
+        for (flags, retained) in [("required", true), ("required ephemeral", false)] {
+            let data = outside_dir_with("first.csv", "first-selection");
+            std::fs::write(data.join("second.csv"), "second-selection").unwrap();
+            std::fs::write(data.join("sibling.csv"), "private").unwrap();
+            let path = dir_var_canvas("", &[]);
+            std::fs::write(&path, format!(
+                "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n\n\
+                 <!-- meshfox:var name=\"IN\" type=\"file\" {flags} -->\n\n\
+                 ## Upload\n<!-- meshfox:node id=\"upload\" -->\n\n\
+                 ```sh name=\"use-file\" env=\"IN\"\nprintf selected\n```\n\n\
+                 ### Preview\n<!-- meshfox:node id=\"preview\" type=\"file\" -->\n\n[file]($IN)\n\n\
+                 ### Sibling\n<!-- meshfox:node id=\"sibling\" type=\"file\" -->\n\n[file]({}/sibling.csv)\n",
+                data.display()
+            )).unwrap();
+            let addr = spawn_test_server(path.clone()).await;
+            let preview = "/api/nodes/preview/file-content";
+            let (status, _) = request(addr, "GET", preview, "", "").await;
             assert_eq!(status, 403);
-            let (status, body) =
-                request(addr, "GET", "/api/vars?path=upload&block=use-file", "", "").await;
-            assert_eq!(status, 200, "{body}");
-            let vars: serde_json::Value = serde_json::from_str(&body).unwrap();
-            assert!(
-                vars.as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|v| v["name"] == "IN" && v["resolved"] == false),
-                "{body}"
-            );
+            for (file, content) in [
+                ("first.csv", "first-selection"),
+                ("second.csv", "second-selection"),
+            ] {
+                let answers = serde_json::json!({"IN":data.join(file)}).to_string();
+                let mut url = reqwest::Url::parse(&format!("ws://{addr}/api/run")).unwrap();
+                url.query_pairs_mut().extend_pairs([
+                    ("path", "upload"),
+                    ("block", "use-file"),
+                    ("answers", answers.as_str()),
+                ]);
+                let events = ws_messages(url.to_string()).await;
+                assert!(really_ran(&events, "use-file"), "{events:?}");
+                let (status, body) = request(addr, "GET", preview, "", "").await;
+                assert_eq!(status, if retained { 200 } else { 403 }, "{body}");
+                assert_eq!(body.contains(content), retained, "{body}");
+                let (status, _) =
+                    request(addr, "GET", "/api/nodes/sibling/file-content", "", "").await;
+                assert_eq!(status, 403);
+            }
+            // A root variable's answer outlives the worker and a session reset.
+            assert!(!meshfox_core::varcache::cache_path(&path).exists());
+            let addr = spawn_test_server(path).await;
+            let (status, _) =
+                request(addr, "POST", "/api/session/reset", "application/json", "{}").await;
+            assert_eq!(status, 204);
+            let (status, body) = request(addr, "GET", preview, "", "").await;
+            assert_eq!(status, if retained { 200 } else { 403 }, "{body}");
         }
-        // Worker restart retains the last selection, without a dotenv cache.
-        assert!(!meshfox_core::varcache::cache_path(&path).exists());
-        let addr = spawn_test_server(path).await;
-        let (status, body) = request(addr, "GET", "/api/nodes/preview/file-content", "", "").await;
-        assert_eq!(status, 200, "{body}");
-        assert!(body.contains("second-selection"), "{body}");
-        let (status, _) =
-            request(addr, "POST", "/api/session/reset", "application/json", "{}").await;
-        assert_eq!(status, 204);
-        let (status, _) = request(addr, "GET", "/api/nodes/preview/file-content", "", "").await;
-        assert_eq!(status, 403);
     }
 
     #[tokio::test]
@@ -19504,7 +19519,8 @@ mod var_status_tests {
             secret,
             required,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),
@@ -19882,7 +19898,7 @@ mod vars_endpoint_tests {
     );
 
     #[tokio::test]
-    async fn get_configure_vars_lists_every_non_secret_declaration_regardless_of_env_usage() {
+    async fn get_configure_vars_lists_every_root_declaration_regardless_of_env_usage() {
         // Unlike `/api/vars`, this isn't scoped to any block's own `env=`
         // chain — `INSTALL_PATH` isn't referenced by any block in this
         // canvas at all, and still shows up.
@@ -19897,7 +19913,7 @@ mod vars_endpoint_tests {
             .iter()
             .map(|s| s["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, vec!["GREETING", "INSTALL_PATH"]);
+        assert_eq!(names, vec!["GREETING", "INSTALL_PATH", "API_TOKEN"]);
         assert_eq!(statuses[0]["resolved"], true);
         assert_eq!(statuses[0]["value"], "Hello");
         // required, no default fallback allowed
@@ -20454,17 +20470,35 @@ mod vars_endpoint_tests {
     }
 
     #[tokio::test]
-    async fn configure_vars_refuses_secrets_without_a_keychain_store() {
+    async fn configure_saves_and_clears_values_with_the_plaintext_store() {
         let canvas_path = write_test_canvas(CONFIGURE_CANVAS);
         let addr = spawn_test_server(canvas_path.clone()).await;
+        let stored = |body: String, name: &str| {
+            let statuses: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
+            statuses.iter().find(|s| s["name"] == name).unwrap()["stored"] == true
+        };
         let (status, body) = post_json(
             addr,
             "/api/vars/configure",
-            r#"{"vars":{},"secrets":{"API_TOKEN":"sk"}}"#,
+            r#"{"vars":{"GREETING":"Hi"},"secrets":{"API_TOKEN":"sk"}}"#,
         )
         .await;
-        assert_eq!(status, 422, "{body}");
+        assert_eq!(status, 200, "{body}");
+        for name in ["GREETING", "API_TOKEN"] {
+            assert!(stored(get(addr, "/api/vars/configure").await.1, name));
+        }
+        let (status, body) = post_json(
+            addr,
+            "/api/vars/configure",
+            r#"{"vars":{},"clear":["GREETING","API_TOKEN"]}"#,
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        for name in ["GREETING", "API_TOKEN"] {
+            assert!(!stored(get(addr, "/api/vars/configure").await.1, name));
+        }
         let _ = std::fs::remove_file(&canvas_path);
+        let _ = std::fs::remove_file(meshfox_core::varcache::cache_path(&canvas_path));
     }
 
     const SECRET_ENV_CANVAS: &str = concat!(
@@ -20510,7 +20544,7 @@ mod vars_endpoint_tests {
             addr,
             &[
                 ("block", "use-token"),
-                ("vars", r#"{"API_TOKEN":"sk-secret"}"#),
+                ("answers", r#"{"API_TOKEN":"sk-secret"}"#),
                 ("saveSecrets", r#"["API_TOKEN"]"#),
             ],
         )
@@ -20529,38 +20563,6 @@ mod vars_endpoint_tests {
 
         let _ = std::fs::remove_file(&canvas_path);
         let _ = std::fs::remove_file(meshfox_core::varcache::cache_path(&canvas_path));
-    }
-
-    #[tokio::test]
-    async fn run_block_refuses_to_start_when_a_plain_answer_cannot_be_saved_to_the_cache() {
-        let canvas_path = write_test_canvas(concat!(
-            "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n\n",
-            "<!-- meshfox:var name=\"GREETING\" -->\n\n",
-            "```bash name=\"hi\" env=\"$GREETING\"\necho \"$GREETING\"\n```\n",
-        ));
-        // A read-only cache file: loading it works, writing an answer doesn't.
-        let cache_file = meshfox_core::varcache::cache_path(&canvas_path);
-        std::fs::create_dir_all(cache_file.parent().unwrap()).unwrap();
-        std::fs::write(&cache_file, "").unwrap();
-        let mut perms = std::fs::metadata(&cache_file).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o444);
-        std::fs::set_permissions(&cache_file, perms).unwrap();
-        let addr = spawn_test_server(canvas_path.clone()).await;
-
-        let events = run_ws_events(
-            addr,
-            &[("block", "hi"), ("vars", r#"{"GREETING":"hello"}"#)],
-        )
-        .await;
-        assert_eq!(events.len(), 1, "{events:?}");
-        assert_eq!(events[0]["type"], "error", "{events:?}");
-        let message = events[0]["message"].as_str().unwrap();
-        assert!(
-            message.contains("GREETING") && message.contains("variable cache"),
-            "{message}"
-        );
-        let _ = std::fs::remove_file(&cache_file);
-        let _ = std::fs::remove_file(&canvas_path);
     }
 
     #[tokio::test]
@@ -20594,7 +20596,7 @@ mod vars_endpoint_tests {
         });
 
         let url = format!(
-            "ws://{addr}/api/run?block=use-token&vars=%7B%22API_TOKEN%22%3A%22sk%22%7D&saveSecrets=%5B%22API_TOKEN%22%5D"
+            "ws://{addr}/api/run?block=use-token&answers=%7B%22API_TOKEN%22%3A%22sk%22%7D&saveSecrets=%5B%22API_TOKEN%22%5D"
         );
         // A pre-stream failure arrives as a normal `error` event after the
         // upgrade (see `pump_run_response_into_ws`), and nothing runs.
@@ -20639,7 +20641,7 @@ mod vars_endpoint_tests {
             addr,
             &[
                 ("block", "use-token"),
-                ("vars", r#"{"API_TOKEN":"sk-secret"}"#),
+                ("answers", r#"{"API_TOKEN":"sk-secret"}"#),
                 ("saveSecrets", r#"["API_TOKEN"]"#),
             ],
         )
@@ -21132,6 +21134,68 @@ mod form_endpoint_tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         false
+    }
+
+    const LAYERS_CANVAS: &str = concat!(
+        "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n\n",
+        "<!-- meshfox:var name=\"REGION\" default=\"de\" -->\n",
+        "<!-- meshfox:var name=\"TARGET\" default=\"web\" -->\n\n",
+        "```form name=\"review\"\nfield var=\"TARGET\"\n```\n\n",
+        "```bash name=\"apply\" deps=\"review\" env=\"REGION,TARGET\"\n",
+        "echo got=$REGION/$TARGET\n```\n\n",
+        "```bash name=\"show\" env=\"REGION,TARGET\"\necho got=$REGION/$TARGET\n```\n",
+    );
+
+    fn output_of(events: &[serde_json::Value]) -> String {
+        events.iter().filter_map(|e| e["text"].as_str()).collect()
+    }
+
+    /// A value given for one run stays above the remembered answers through a
+    /// form step; only what the Send changes replaces it, and only that is
+    /// remembered.
+    #[tokio::test]
+    async fn a_form_step_keeps_run_values_and_remembers_only_what_was_sent() {
+        let canvas_path = write_test_canvas(LAYERS_CANVAS);
+        let addr = spawn_test_server(canvas_path.clone()).await;
+        let events = run_ws_events(
+            addr,
+            &[
+                ("block", "show"),
+                ("answers", r#"{"REGION":"eu","TARGET":"db"}"#),
+            ],
+        )
+        .await;
+        assert!(output_of(&events).contains("got=eu/db"), "{events:?}");
+
+        for (send, this_run, next_run) in [
+            // Untouched: the run's own values, nothing remembered.
+            ("{}", "got=us/cli", "got=eu/db"),
+            (r#"{"TARGET":"app"}"#, "got=us/app", "got=eu/app"),
+        ] {
+            let run = tokio::spawn(async move {
+                run_ws_events(
+                    addr,
+                    &[
+                        ("block", "apply"),
+                        ("vars", r#"{"REGION":"us","TARGET":"cli"}"#),
+                    ],
+                )
+                .await
+            });
+            assert!(wait_for_awaiting(addr, "review").await, "run never parked");
+            let (_, body) = get(addr, "/api/form/fields?nodeId=root&block=review").await;
+            let info: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(info["fields"][0]["value"], "cli", "{body}");
+            let request = format!(r#"{{"nodeId":"root","block":"review","values":{send}}}"#);
+            let (status, body) = post_json(addr, "/api/form/submit", &request).await;
+            assert_eq!(status, 200, "{body}");
+            let events = run.await.unwrap();
+            assert!(output_of(&events).contains(this_run), "{events:?}");
+
+            let events = run_ws_events(addr, &[("block", "show"), ("fresh", "true")]).await;
+            assert!(output_of(&events).contains(next_run), "{events:?}");
+        }
+        let _ = std::fs::remove_file(&canvas_path);
     }
 
     #[tokio::test]
@@ -24219,7 +24283,12 @@ mod confirmation_tests {
         let path =
             fixture("```bash name=\"cleanup\" autorun confirm\necho forbidden >> effects\n```\n");
         let state = build_state(path.clone(), false, None).await.unwrap();
-        trigger_autorun(state, meshfox_core::BlockAddr::new("root", "cleanup")).await;
+        trigger_autorun(
+            state,
+            meshfox_core::BlockAddr::new("root", "cleanup"),
+            HashMap::new(),
+        )
+        .await;
         assert!(!path.parent().unwrap().join("effects").exists());
     }
 }

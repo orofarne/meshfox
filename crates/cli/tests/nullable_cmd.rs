@@ -63,15 +63,19 @@ fn a_bare_default_null_leaves_the_variable_unset() {
 
 #[test]
 fn set_takes_null_and_the_escaped_literal() {
-    let out = run("show", &["--set", "WORD=@null"], &[]);
+    let out = run("show", &["--var", "WORD=@null"], &[]);
     assert!(out.contains("word=unset"), "{out}");
-    let out = run("show", &["--set", "WORD=@@null"], &[]);
+    let out = run("show", &["--var", "WORD=@@null"], &[]);
     assert!(out.contains("word=@null"), "{out}");
 }
 
 #[test]
-fn a_null_from_the_environment_is_removed_not_passed_through() {
-    let out = run("show", &[], &[("WORD", "@null"), ("DAY", "2027-03-04")]);
+fn a_null_from_var_from_env_is_removed_not_passed_through() {
+    let out = run(
+        "show",
+        &["--var-from-env", "WORD:NAME", "--var-from-env", "DAY:WHEN"],
+        &[("NAME", "@null"), ("WHEN", "2027-03-04")],
+    );
     assert!(out.contains("day=2027-03-04 word=unset"), "{out}");
 }
 
@@ -93,7 +97,7 @@ fn a_value_that_is_not_a_date_is_still_refused() {
             "--canvas",
             "doc.canvas.md",
             "show",
-            "--set",
+            "--var",
             "DAY=soon",
         ])
         .output()

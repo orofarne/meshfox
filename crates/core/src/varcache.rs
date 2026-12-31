@@ -48,6 +48,11 @@ pub struct VarCache {
     /// resolves against. `None` for `in_memory`.
     canvas_path: Option<PathBuf>,
     entries: HashMap<String, String>,
+    /// Remembered prompt and form answers, a tier above the configured
+    /// values in `entries`. Held here so every resolution sees them; this
+    /// type never writes them to disk — the worker persists the non-secret
+    /// ones in its session store.
+    answers: HashMap<String, String>,
     /// Where a `secret` answer is saved and looked up when
     /// `secret_store = "keychain"` is configured (see `crate::secret_store`);
     /// `None` for the default plaintext behaviour.
@@ -61,6 +66,47 @@ struct SecretBinding {
     /// Where a save is noted (see `crate::secret_index`); `None` for tests
     /// and when there's no `$HOME`.
     index: Option<SecretIndex>,
+}
+
+/// Where `canvas_path`'s session database lives
+/// (`.meshfox/<file>.session.sqlite3`). The canvas path is canonicalized, so
+/// every spelling of one file agrees; a path that can't be is used as given.
+pub fn session_db_path(canvas_path: &Path) -> PathBuf {
+    let canvas_path = canvas_path
+        .canonicalize()
+        .unwrap_or_else(|_| canvas_path.to_path_buf());
+    let dir = match canvas_path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let file_name = canvas_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    dir.join(".meshfox")
+        .join(format!("{file_name}.session.sqlite3"))
+}
+
+/// The remembered answers the canvas's worker has written to its session
+/// database, so that commands without a worker (`check`, `render`, `export`)
+/// see the same values. Nothing is created; a database that is missing or
+/// can't be read gives none.
+fn persisted_answers(canvas_path: &Path) -> HashMap<String, String> {
+    let path = session_db_path(canvas_path);
+    if !path.is_file() {
+        return HashMap::new();
+    }
+    let read = || -> rusqlite::Result<HashMap<String, String>> {
+        let conn = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(2))?;
+        let mut query = conn.prepare("SELECT name, value FROM session_vars")?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    };
+    read().unwrap_or_default()
 }
 
 impl VarCache {
@@ -88,6 +134,7 @@ impl VarCache {
             path: Some(path),
             canvas_path: Some(canvas_path.to_path_buf()),
             entries,
+            answers: persisted_answers(canvas_path),
             secrets,
         })
     }
@@ -112,6 +159,7 @@ impl VarCache {
             path: None,
             canvas_path: None,
             entries: HashMap::new(),
+            answers: HashMap::new(),
             secrets: None,
         }
     }
@@ -211,6 +259,41 @@ impl VarCache {
             index
                 .forget(&secret_store::doc_scope(&binding.canvas_path), name)
                 .map_err(|e| io::Error::other(format!("deleted, but index update failed: {e}")))?;
+        }
+        Ok(existed)
+    }
+
+    /// The remembered answer for `name`, if any.
+    pub fn answer(&self, name: &str) -> Option<&str> {
+        self.answers.get(name).map(String::as_str)
+    }
+
+    /// Remembers an answer (in memory; see `answers`).
+    pub fn set_answer(&mut self, name: &str, value: &str) {
+        self.answers.insert(name.to_string(), value.to_string());
+    }
+
+    /// Forgets one answer; returns whether there was one.
+    pub fn remove_answer(&mut self, name: &str) -> bool {
+        self.answers.remove(name).is_some()
+    }
+
+    /// Every remembered answer.
+    pub fn answers(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.answers.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Forgets every answer `keep` doesn't name.
+    pub fn clear_answers(&mut self, keep: impl Fn(&str) -> bool) {
+        self.answers.retain(|name, _| keep(name));
+    }
+
+    /// Removes a configured value from the cache file; returns whether there
+    /// was one. Saved secrets in a secret store go through `delete_secret`.
+    pub fn remove(&mut self, name: &str) -> io::Result<bool> {
+        let existed = self.entries.remove(name).is_some();
+        if existed {
+            self.save()?;
         }
         Ok(existed)
     }

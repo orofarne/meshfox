@@ -72,7 +72,11 @@ mod tests {
         )
         .unwrap();
         let var = "MESHFOX_TEST_STARLARK_DATA_DIR";
-        std::env::set_var(var, &data_dir);
+        let path = canvas_dir.join("c.canvas.md");
+        crate::VarCache::load(&path)
+            .unwrap()
+            .set(var, &data_dir.to_string_lossy())
+            .unwrap();
 
         let raw = format!(
             concat!(
@@ -88,7 +92,6 @@ mod tests {
             ),
             var = var
         );
-        let path = canvas_dir.join("c.canvas.md");
         std::fs::write(&path, &raw).unwrap();
 
         let canvas = Canvas::from_markdown(&raw).unwrap();
@@ -96,7 +99,6 @@ mod tests {
         let access = crate::FileAccess::for_canvas_path(&resolved, &path);
         let results =
             evaluate_with_access(&resolved, Some(&canvas_dir), &access, &Default::default());
-        std::env::remove_var(var);
 
         assert_eq!(results.len(), 1);
         assert!(results[0].ok, "{:?}", results[0].messages);

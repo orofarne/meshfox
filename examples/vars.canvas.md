@@ -14,9 +14,9 @@ root node's own body:
 <!-- meshfox:var name="RETRY_COUNT" prompt="Retry count?" type="int" default="3" -->
 <!-- meshfox:var name="API_TOKEN" secret -->
 <!-- meshfox:var name="RESOURCE_ID" from="computed/create" -->
-<!-- meshfox:var name="DEPLOY_CONFIG" prompt="Deploy which config?" type="select" choices="staging,canary,prod" required session -->
+<!-- meshfox:var name="DEPLOY_CONFIG" prompt="Deploy which config?" type="select" choices="staging,canary,prod" required ephemeral -->
 <!-- meshfox:var name="REGIONS_LIST" from="dynamic-choices/list-regions" -->
-<!-- meshfox:var name="REGION_DYNAMIC" type="select" choices_var="REGIONS_LIST" required session -->
+<!-- meshfox:var name="REGION_DYNAMIC" type="select" choices_var="REGIONS_LIST" required ephemeral -->
 
 A declaration on its own does nothing — only a block that opts in via its
 own `env=` attribute ever resolves or prompts for one, and only for
@@ -27,9 +27,8 @@ setting in isolation by referencing just its own variable(s).
 <!-- meshfox:node id="plain-default" x=32 y=120 w=440 h=456 -->
 
 `GREETING` has a `default` and no other flags — it's used silently,
-never prompted for, unless something overrides it (`--set`, the process
-environment, or an answer already sitting in the cache from a previous
-run).
+never prompted for, unless something comes before the default (`--var`, an
+earlier answer, a configured value or shared config).
 
 ```bash name="greet" env="$GREETING" cache
 echo "$GREETING, world"
@@ -46,11 +45,11 @@ Hello, world
 <!-- meshfox:node id="required-confirm" x=32 y=636 w=440 h=566 -->
 
 `INSTALL_PATH` also has a `default`, but it's `required` — nothing but
-an explicit override/the environment/an already-cached answer is allowed
+`--var`, an earlier answer, a configured value or shared config is allowed
 to resolve it silently. The very first time this block runs, it's
 prompted for interactively, with `/usr/local/bin` offered as the
 prompt's own pre-filled suggestion (confirm with a bare Enter, or type
-something else). Whatever's answered is then cached, so every later run
+something else). Whatever's answered is then remembered, so every later run
 resolves straight from there — this is a one-time confirmation, not a
 standing "ask every run".
 
@@ -92,7 +91,7 @@ log level: info
 independent axes (`type` is about *how* to ask, `required` is about
 *whether* a `default` gets to skip asking). First run shows a menu with
 `us-east-1` pre-selected as the suggested answer; any confirmed choice
-is cached from then on.
+is remembered from then on.
 
 ```bash name="deploy" env="$REGION" cache
 echo "deploying to $REGION"
@@ -150,18 +149,14 @@ retrying up to 3 time(s)
 ## Secret
 <!-- meshfox:node id="secret-token" x=32 y=3458 w=440 h=588 -->
 
-`API_TOKEN` is `secret` — no `default`, never read from or written to
-the on-disk cache, never pre-filled anywhere. The only way to supply one
-without an interactive prompt is `--set`/the process environment; asked
-for fresh every single time some block's `env=` needs it, masked as it's
-typed. `secret` and `required` are independent flags, but in practice a
-`secret` variable is already "confirmed fresh" on every run regardless —
-it can never be silently reused from a cache the way a plain `required`
-variable's *second* run can.
+`API_TOKEN` is `secret` — no `default`, never pre-filled anywhere, masked
+as it's typed. An answer is kept in memory only, so the next one-shot
+`meshfox run` asks again; `meshfox configure` or the prompt's "save" checkbox
+stores it in the secret store. In CI, pass it from the environment:
+`--var-from-env API_TOKEN:CI_API_TOKEN`.
 
 Deliberately without `cache` here — caching would freeze a secret's
-value into this very file, defeating the point of it never being
-persisted anywhere.
+value into this very file, defeating the point of keeping it out of files.
 
 ```bash name="call-api" env="$API_TOKEN"
 echo "calling the API with a token ${#API_TOKEN} characters long"
@@ -174,7 +169,7 @@ echo "calling the API with a token ${#API_TOKEN} characters long"
 its value comes from actually running the `create` block below and
 reading back what it wrote to `$MESHFOX_VARS_OUT` (a `NAME=value`-per-line
 file meshfox hands every `from=` source block a fresh path to), not from
-any override/environment/cache/prompt. Running `use-it` automatically
+`--var`, a saved value or a prompt. Running `use-it` automatically
 runs `create` first — `from=` is an implicit dependency, the same as an
 explicit `deps=` entry — and fails the whole run if `create` exits
 nonzero or never writes `RESOURCE_ID`.
@@ -194,19 +189,17 @@ using resource-42
 ```
 <!-- /meshfox:output -->
 
-## Session
+## Ephemeral
 <!-- meshfox:node id="session-demo" x=32 y=4686 w=440 h=478 -->
 
-`DEPLOY_CONFIG` is `type="select"` with `required session` — unlike a
-plain `required` variable (whose confirmation is cached and reused
-forever after), `session` means the answer is never written to the
-on-disk cache at all, so every separate `meshfox run` invocation asks
-again. Referenced by more than one block in the *same* invocation, it's
-still only ever prompted for once — `session` only skips the cache, not
-the same once-per-invocation reuse every other variable already gets.
+`DEPLOY_CONFIG` is `type="select"` with `required ephemeral` — unlike a
+plain `required` variable (whose confirmation is remembered and reused
+forever after), `ephemeral` means the answer is never remembered, so every
+separate `meshfox run` invocation asks again. Referenced by more than one
+block in the *same* invocation, it's still only ever prompted for once.
 Deliberately without `cache` here, same reason `secret-token` above has
-none: this needs a fresh interactive answer (or `--set`) every run, so
-there's no single "settled" output to freeze into the file.
+none: this needs a fresh answer (or `--var`) every run, so there's no single
+"settled" output to freeze into the file.
 
 ```bash name="deploy" env="$DEPLOY_CONFIG"
 echo "deploying to $DEPLOY_CONFIG"
@@ -222,7 +215,7 @@ from actually running a script, not a hardcoded list. Running `use-region`
 automatically runs `list-regions` first (the same implicit-dependency
 mechanism `from=` always gets, followed transitively through
 `choices_var`) — `REGION_DYNAMIC` itself still needs an interactive
-answer (or `--set`) once its choices are known, so this is also without
+answer (or `--var`) once its choices are known, so this is also without
 `cache`.
 
 Two things to know when the list comes from a script (a font list from
@@ -264,8 +257,8 @@ nothing waits for it, and running `connect` never runs `list-hosts` (only a
 form that shows the field does).
 
 <!-- meshfox:var name="KNOWN_HOSTS" from="suggestions/list-hosts" -->
-<!-- meshfox:var name="HOST" prompt="Host?" suggest_var="KNOWN_HOSTS" required session -->
-<!-- meshfox:var name="STAGE" prompt="Stage?" suggest="dev,staging,prod" default="dev" required session -->
+<!-- meshfox:var name="HOST" prompt="Host?" suggest_var="KNOWN_HOSTS" required ephemeral -->
+<!-- meshfox:var name="STAGE" prompt="Stage?" suggest="dev,staging,prod" default="dev" required ephemeral -->
 
 ```bash name="list-hosts"
 echo "KNOWN_HOSTS=web-1.example,web-2.example,db-1.example" >> "$MESHFOX_VARS_OUT"
@@ -304,12 +297,12 @@ echo "deploying $BRANCH to $ENV"
 
 A `nullable` variable may hold no value, whatever its `type`. Here the date a
 thing is valid until is optional: the form's "no value" checkbox (`Ctrl-N` in
-the TUI, `@null` typed at a prompt or passed with `--set`) leaves
+the TUI, `@null` typed at a prompt or passed with `--var`) leaves
 `VALID_UNTIL` unset in the block, so `${VALID_UNTIL-...}` sees the difference
 from an empty string. `default=null` makes that the starting value; without it
 the variable is asked for like any other.
 
-<!-- meshfox:var name="VALID_UNTIL" type="date" prompt="Valid until?" nullable default=null session -->
+<!-- meshfox:var name="VALID_UNTIL" type="date" prompt="Valid until?" nullable default=null ephemeral -->
 
 ```bash name="record" env="$VALID_UNTIL"
 echo "valid until: ${VALID_UNTIL-no end date}"
@@ -321,7 +314,7 @@ echo "valid until: ${VALID_UNTIL-no end date}"
 `env=` takes a comma-separated list — a single block can reference
 several declared variables at once, mixing plain, `required`, `select`,
 `bool`, and `int` ones freely. Each is still resolved independently (its
-own override/environment/cache/`default`, `required` skipping that last
+own `--var`/saved value/`default`, `required` skipping that last
 step, `int` validated on the way in, same as anywhere else) — `env=`
 just collects whichever of them this one block actually needs into its
 process environment together.

@@ -75,7 +75,7 @@ export async function fetchConfigureVars(): Promise<VarStatus[]> {
  * on-disk cache — every entry is written, even one left unchanged from
  * its current suggestion, same as `meshfox configure` always confirming
  * whatever's answered. `secrets` (new values for `secret` variables) go to
- * the secret store, and `clear` names `secret` variables whose stored value
+ * the secret store, and `clear` names variables whose saved value
  * is deleted. Doesn't run anything.
  */
 export async function saveConfigureVars(
@@ -1028,7 +1028,7 @@ export async function runBlockStream(
     block,
     persist: String(persist),
     noDeps: String(!withDeps),
-    vars: JSON.stringify(vars ?? {}),
+    answers: JSON.stringify(vars ?? {}),
     saveSecrets: JSON.stringify(saveSecrets ?? []),
   });
   await openEventSocket(wsUrl(`api/run?${params}`), onEvent, onOpen);
@@ -1178,7 +1178,7 @@ export async function forceRun(
     block,
     persist: String(persist),
     noDeps: String(!withDeps),
-    vars: JSON.stringify(vars ?? {}),
+    answers: JSON.stringify(vars ?? {}),
     saveSecrets: JSON.stringify(saveSecrets ?? []),
     forceNodeId: force.nodeId,
     forceBlock: force.block,

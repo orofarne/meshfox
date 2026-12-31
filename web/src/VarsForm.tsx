@@ -121,13 +121,11 @@ function PlainField({ v, value, onChange, autoFocus, configure }: PlainFieldProp
  * Blocking modal shown when `handleRun` finds one or more declared
  * `meshfox:var`s unresolved (see SPEC.md's "Variables") — the browser's
  * counterpart to `meshfox run`/`configure`'s terminal prompt. Answers are
- * submitted alongside the run request; the server persists whatever isn't
- * `secret` to the on-disk cache, so this only has to ask once per variable
- * (until the cache is cleared or a different value is needed) — a `secret`
- * field gets its own "save (plaintext)" checkbox (or "save to keychain", per `secret_store`) instead (TODO.canvas.md:
- * "Галочка \"сохранить\" у secret"), off by default, for opting a specific
- * secret into that same on-disk persistence anyway; there's no encryption
- * yet, so checking it really does write the value out in plain text.
+ * submitted alongside the run request as `answers`, which the server
+ * remembers (except an `ephemeral` one), so this only asks once per variable.
+ * A `secret` answer is kept in memory only; where the variable can be
+ * configured (`canSave`) a "save (plaintext)" checkbox (or "save to
+ * keychain", per `secret_store`), off by default, stores it for good.
  */
 export function VarsForm({
   vars,
@@ -147,7 +145,7 @@ export function VarsForm({
   // mean threading a `secret`-only branch through every place `values` is
   // built/read.
   const [saveSecret, setSaveSecret] = useState<Record<string, boolean>>({});
-  // Configure only: which stored `secret` fields get deleted on submit.
+  // Configure only: which stored fields get deleted on submit.
   const [clearSecret, setClearSecret] = useState<Record<string, boolean>>({});
   // Set by `handleSubmit` when an `int` field fails `isValidValue` — the
   // server would reject it too (`meshfox_core::validate_value`, wired
@@ -269,7 +267,7 @@ export function VarsForm({
 
   const defaultHint = `This canvas needs a few values before it can run — answered once, then remembered${
     vars.some((v) => v.secret)
-      ? " (secret ones aren't saved and are asked for again next time, unless you check \"save\")"
+      ? " (secret ones are only kept while the app runs, unless you check \"save\")"
       : ""
   }.`;
 
@@ -305,7 +303,7 @@ export function VarsForm({
               Couldn't read the saved value from the secret store: {v.secretError}
             </p>
           )}
-          {v.secret && configure && (v.stored || !v.inheritedFrom) && (
+          {configure && (v.stored || (v.secret && !v.inheritedFrom)) && (
             <div className="vars-modal-secret-save">
               {v.stored ? (
                 <label>
@@ -315,7 +313,8 @@ export function VarsForm({
                     onChange={(e) => setClearSecret((prev) => ({ ...prev, [v.name]: e.target.checked }))}
                   />
                   <span title="Deletes the value stored for this variable.">
-                    stored in {v.secretStore === "keychain" ? "keychain" : "secret store"} — clear it
+                    {!v.secret ? "saved" : v.secretStore === "keychain" ? "stored in keychain" : "stored in secret store"} —
+                    clear it
                   </span>
                 </label>
               ) : (
@@ -323,7 +322,7 @@ export function VarsForm({
               )}
             </div>
           )}
-          {v.secret && !configure && (
+          {v.secret && v.canSave && !configure && (
             <label className="vars-modal-secret-save">
               <input
                 type="checkbox"

@@ -601,7 +601,7 @@ Lives inside a node's Markdown text, as fence-info-string attributes:
   edge reaches it, and running it directly ignores the conditions on edges
   that point at it (its own `deps=` conditions still apply). The
   variable is resolved like any other variable the block references (a prompt or
-  `configure` entry, `--set`, its default), and only for chains that reach
+  `configure` entry, `--var`, its default), and only for chains that reach
   the edge. A `from=`-computed variable first runs its source block and then
   decides the edge, like any other value computed during a run; before a value
   is known, static views (and cycle checks) treat the edge as present.
@@ -635,7 +635,7 @@ Lives inside a node's Markdown text, as fence-info-string attributes:
   matching also works when input and output use different variable names.
   An input-bearing chain resolves variables in the entire output-path namespace.
   Other variables of a producer selected dynamically must already have defaults
-  or cached values (use `configure`); unresolved values fail the run.
+  or saved values (use `configure`); unresolved values fail the run.
   This edge orders execution but invalidates by file content, not by the
   producer's execution or code. No producer means an external input. Multiple
   producers of the same normalized output and cycles are errors.
@@ -1054,8 +1054,9 @@ whole session, from outside the document:
   still runs. Rejected together with `--fresh`. Without the flag a block
   requested by name always runs, as before.
 - `meshfox session reset` — forgets everything the session remembers: every
-  block's freshness record and every submitted `form` value, so the next run
-  executes every block and asks for any form-supplied variable again. Finished
+  block's freshness record and the answers for node-scoped variables, so the
+  next run executes every block and asks for those again. Answers for root
+  variables and configured values stay. Finished
   runs stay as history (marked stale); the canvas file and any saved
   `<!-- meshfox:output -->` cache are untouched. The same as the web UI's
   "reset session" button, and the MCP `session_reset` tool.
@@ -1107,7 +1108,7 @@ literal `choices`, and `date`/`datetime` (see "Date and datetime variables").
 Defaults are literal values and must satisfy the type.
 A `nullable` argument also accepts `@null` (see "Nullable variables");
 `default=null` makes it optional.
-Dynamic defaults (`default_var`), `from`, `secret`, and `session` are outside this first
+Dynamic defaults (`default_var`), `from`, `secret`, and `ephemeral` are outside this first
 contract; dynamic choices are `choices_var=`, below. The declaration order controls the manual-run form only.
 
 An argument without a default is mandatory. `required` makes an argument
@@ -1389,18 +1390,17 @@ caption:
   lists the keys — `Esc` stops editing and keeps the selection, and `r`
   says a form is not run.
 - **Nothing happens live as a field is edited.** Clicking Send is the one
-  and only moment values take effect: every field's current value is
-  committed together, into a *session-lifetime* store (the web server's
-  own process memory for `meshfox view`; the TUI's own process memory for
-  `meshfox tui`) — never the on-disk per-document cache, since every
-  variable a form targets is already implicitly `session`-scoped by being
-  node-scoped in the first place (see "Variables" below). This is also
-  exactly the moment `autorun` (above) reacts: submitting triggers every
-  `autorun`-flagged block whose own variable closure the just-changed
-  values reach, automatically, with no separate "run" click — the
-  combination this section opened with. A value committed this way is
-  visible to every block's `env=` for the rest of that session, not just
-  whichever `autorun` block happened to react to this particular Send.
+  and only moment values take effect: the fields the user changed are
+  committed together as remembered answers (an `ephemeral` one only for the
+  runs this Send starts; a `secret` one in the worker's memory only). A field
+  nobody touched keeps whatever value it has — sending a form doesn't turn
+  its prefill into an answer, except that it confirms the shown default of a
+  `required` variable nothing else supplies. Over the API the client sends
+  only the changed fields; `meshfox form submit --set` and the MCP
+  `form_submit` send exactly what they name. This is also the moment
+  `autorun` (above) reacts: submitting triggers every `autorun`-flagged block
+  whose own variable closure the form's fields reach, automatically, with no
+  separate "run" click — the combination this section opened with.
 - **Reset.** A form can put its fields back to their declared defaults
   (`default`, or the resolved `default_var`) — the way to enter a series of
   similar records without clearing every field by hand. Two triggers:
@@ -1414,8 +1414,8 @@ caption:
     while editing (TUI): always available, clears *every* field, `keep` or
     not.
 
-  A reset deletes the form's variables from the session store (and from its
-  on-disk copy, so a restart does not bring the values back); it commits
+  A reset forgets the remembered answers for the form's variables, leaving
+  configured values and shared config alone; it commits
   nothing and **never triggers `autorun`** — only a Send does. Output and
   status of blocks that already ran are left as they are: a reset says
   nothing about what those runs did (use "reset session" to forget them).
@@ -1450,14 +1450,15 @@ is a step of that chain. When the run reaches it, the run **parks** there
 until a person sends or cancels the form:
 
 - The step always parks — it is never skipped as "already fresh this session":
-  the answer is the point. Its fields are prefilled from the session.
+  the answer is the point. Its fields are prefilled with the values the run is
+  using, `--var` included.
 - The run stream emits `awaiting-form` (`nodeId`, `block`, `runId`) and
   `/api/watch` announces `form-awaited` / `form-resolved`. `GET
   /api/form/awaiting` lists the forms runs are parked on; `GET
   /api/form/fields` reports `awaiting`, `cancel` and `text` for one form.
 - **Send** (`POST /api/form/submit`, the web/TUI Send button, `meshfox form
   submit`, the MCP `form_submit` tool) on the form a run is parked on commits
-  the values into the session and releases the run; the 409 rule above does
+  the values and releases the run; the 409 rule above does
   not apply to that form (other forms are still refused while the run is in
   progress). The run then emits `form-answered` — the non-secret answers, so
   transcripts and `meshfox logs` record what was decided — and the form's
@@ -1466,8 +1467,9 @@ until a person sends or cancels the form:
 - **Cancel** (`POST /api/form/cancel`, the web Cancel button, `Ctrl-x` in the
   TUI form) fails the run: an `error` event ("form ... was cancelled"), exit
   code 1, and no later step runs. Killing the run also ends the wait.
-- The answers reach later steps through `env=` like any session variable. A
-  variable that is a field of a form step is **not** required before the run
+- What the Send set replaces the run's value of that variable for the rest of
+  the chain, even one given with `--var`; other variables keep the values the
+  run had. A variable that is a field of a form step is **not** required before the run
   starts (neither at admission nor in the pre-run variable form) — unless a
   step *before* the form already reads it.
 - **Clients.** The CLI asks the fields at the terminal (`[Enter]` sends, `c`
@@ -1640,11 +1642,11 @@ Every `starlark constraint` and `starlark render` fence has a read-only global
   variable is always there.
 - **Scoped.** A node-scoped variable is visible only to fences in its own
   node's subtree, like everywhere else.
-- **Where values come from.** The process environment, the on-disk answer
-  cache, shared config and defaults — the same sources `$VAR` in a `file`/
+- **Where values come from.** Remembered answers, configured values,
+  shared config and defaults — the same sources `$VAR` in a `file`/
   `include` target uses, so `meshfox check` and `meshfox render` see exactly
   that. A running worker (web, TUI, MCP) also sees what it only holds in
-  memory: a form's answer, a `session` variable's answer, a value a `from=`
+  memory: a `secret` answer, a value a `from=`
   source produced this session. The same values decide `$VAR` in `include`
   targets. When one of them changes, the worker tells its clients to refetch
   the document, so a view that reads `vars` is recomputed. Static and PDF
@@ -2472,34 +2474,19 @@ including runnable fences, form fields, and `$NAME` / `${NAME}` references to
 `dir`/`file` variables in file, link and include targets
 (`meshfox validate` catches a reference from outside
 it — see `meshfox_core::validate_var_scope` — though `run`/`view` stay
-lenient about it, same as every other `validate`-only check); it's
-implicitly `session` (see below) whether or not `session` is written on it
-explicitly, so it's never written to the on-disk cache and never shows up
-in the document-wide `configure` list — asking about it up front, or
-remembering an answer past the current session, wouldn't make sense for a
-value this narrowly scoped. `session` only ever changes *whether an answer
-is remembered*, though, never *whether one gets asked for* — a variable
-with a `default` and no `required` still resolves silently from it, every
-time, the same as any other non-`required` declaration; being `session`
-just means there's nothing left afterward to fall back on before that
-default kicks in. For a value meant to be typed fresh each run despite
-having a sensible default (a search term like this one, not a fixed path),
-pair it with `required` too — the combination this section's own `session`
-bullet already calls out as guaranteeing "a real prompt on *every* run":
+lenient about it, same as every other `validate`-only check); where a variable is declared decides its scope
+and how its answers are kept by default: a node-scoped variable can't be
+configured, and its answers are forgotten by `session reset`. It does *not*
+change whether one gets asked for: a variable with a `default` and no
+`required` resolves silently from it. For a value meant to be typed fresh on
+every run despite having a sensible default (a search term, not a fixed path),
+use `required ephemeral`:
 
-    <!-- meshfox:var name="MANUFACTURER_QUERY" prompt="Manufacturer name" default="Sanofi" required -->
+    <!-- meshfox:var name="MANUFACTURER_QUERY" prompt="Manufacturer name" default="Sanofi" required ephemeral -->
 
-For a non-secret session `file` or `dir` variable, the worker also retains
-the last resolved path from an admitted run (one that resolved all its
-variables, planned its chain and acquired its locks; a refused run retains
-nothing) for file previews and other file reads. This display value survives
-worker restarts until `session reset`, and grants only that exact file
-(`file`) or directory tree (`dir`). It is separate from run inputs: it does
-not satisfy `required` on the next run or populate the document's variable
-cache. Node-scope validation still
-applies to targets referencing the variable. Ordinary `file`/`dir` path
-defaults already require confirmation; `required` makes that intent explicit
-and also requires confirmation for a default under `@tmp`.
+A file or link preview, and `include`, read the same values a run would, so a
+`file`/`dir` variable shows the last remembered answer. An `ephemeral` one has
+none to show: `meshfox validate` warns when a target refers to it.
 
 Variable names still share one flat namespace across the whole document
 regardless of where they're declared — a duplicate `name=`, root or not,
@@ -2519,15 +2506,14 @@ Attributes:
   a `date` a calendar, ...) and how a UI renders an input for it. **Every**
   value is validated against it, wherever it comes from, so a block never
   receives an `int` that is not an integer or a `date` that is not a day
-  (it still arrives as a plain string): a new answer (`--set`, an interactive
-  prompt, a submitted form or API request) is rejected before it is saved; a
-  value supplied by the process environment, the variable cache or shared
-  config, and a `from=` block's output, fails the run with an error naming
-  the variable, the bad value and where it came from. Such a value is never
-  silently replaced by the default or asked for again — a stale cache entry
-  is corrected with `--set` or by editing the cache file. A secret's value
-  is never echoed into the message. Only a declaration's own `default` is
-  taken as written.
+  (it still arrives as a plain string): a new value (`--var`, an interactive
+  prompt, a submitted form or API request) is rejected before it is used; a
+  remembered answer, a configured value, shared config, and a `from=` block's
+  output fail the run with an error naming the variable, the bad value and
+  where it came from. Such a value is never silently replaced by the default
+  or asked for again — reset the form or run `meshfox configure`. A secret's
+  value is never echoed into the message. Only a declaration's own `default`
+  is taken as written.
 - `mode` — `type="file"` only: `open` (default) or `save`, see "File
   variables".
 - `ext` — `type="file"` only: a comma-separated list of extensions
@@ -2572,43 +2558,32 @@ Attributes:
   prompt. Mutually exclusive with each other, with `from=` and with
   `content=`; `type` must be `string` (a `meshfox validate` error otherwise).
   See "Suggestions (`suggest=`/`suggest_var=`)" below.
-- `secret` — flag (`secret` or `secret=true`). A secret variable is
-  never read from or written to the on-disk cache (see below) and never
-  pre-filled anywhere — the only way to supply one without an
-  interactive prompt is `--set`/the process environment. It's asked for
-  fresh every single time it's needed.
+- `secret` — flag (`secret` or `secret=true`). Its input is masked, its
+  value is never pre-filled or sent to a client, and an answer to a prompt or
+  form is kept only in the worker's memory: it is lost when the worker exits.
+  It is stored for good only when the user asks for that — `meshfox
+  configure`, or the "save" checkbox of a prompt — in the secret store (see
+  "Secret store"), for a variable that can be configured.
 - `nullable` — flag; the variable may hold "no value". See "Nullable
   variables" below.
 - `required` — flag (`required` or `required=true`). A `required`
-  variable's own `default` is never taken silently, even when nothing
-  else resolves it — it still needs one explicit interactive answer, the
-  same as if it had no `default` at all, with `default` offered as the
-  prompt's own pre-filled suggestion (so confirming it is just pressing
-  Enter). This is only a one-time confirmation, not a standing "ask every
-  run": like any other non-secret answer, whatever's confirmed is written
-  to the cache, so the next run of any block referencing it resolves
-  straight from there without prompting again. Without `required`, a
-  variable with a `default` is simply used, never prompted for, unless it
-  has no `default` at all (in which case it always needs an answer either
-  way).
-- `session` — flag (`session` or `session=true`). Never read from or
-  written to the on-disk cache — unlike `secret`, input isn't masked; this
-  is about *lifetime* (never remembered past the current `meshfox run`
-  invocation), not confidentiality. Always true for a node-scoped
-  declaration (one outside the root node) whether or not it's written
-  explicitly — see above. Combined with `required`, this
-  guarantees a real prompt on *every* run rather than silently falling
-  back to a cached/default answer — e.g. picking which of several
-  configurations to deploy, every time. A plain `session` without
-  `required` still silently resolves from `--set`/the environment/a
-  `default` when one of those supplies it, exactly like any other
-  declaration — it just never *remembers* the answer for next time. A
-  variable referenced by more than one block in a single `meshfox run`
-  invocation is still only ever prompted for once *within that
-  invocation* — `session` only skips the cache, not the same
-  once-per-invocation reuse every other variable already gets (see
-  "Consumption" below). Mutually exclusive with `from=` (a computed value
-  is already never cached, so `session` on it would be a no-op).
+  variable's own `default` is never taken silently: it needs one explicit
+  confirmation, with `default` offered as the prompt's pre-filled suggestion.
+  The confirmed value is remembered like any other answer. A remembered
+  answer, a configured value or shared config satisfies it. Without
+  `required`, a variable with a `default` is simply used.
+- `ephemeral` — flag (`ephemeral` or `ephemeral=true`), allowed in any
+  scope. An answer is never remembered: it serves the current run (or the
+  `autorun` runs one Send starts) and no later one, and the variable can't be
+  configured. With `required` it is asked for on every run, unless `--var` or
+  shared config supplies it. This is about *lifetime*, not confidentiality:
+  the value still shows in a block's output and in the run's record of a
+  form's answers. A variable referenced by several blocks of one invocation
+  is asked for once. A `file`/`dir` variable's path is not kept for previews
+  either, and a form's `keep` has no effect on it (`meshfox validate` warns
+  about both). Mutually exclusive with `from=`.
+- `session` — the deprecated former name of `ephemeral`; it means the same,
+  and `meshfox validate` warns about it.
 - `from` — `from="node-id/block-name"` (or a bare `from="block-name"`,
   meaning a block in the *same node this variable is itself declared in* —
   the same shorthand `deps=`'s same-node form uses; for a root-declared
@@ -2618,7 +2593,7 @@ Attributes:
   the named block and reading back what it wrote to its own
   `MESHFOX_VARS_OUT` file — see "Computed variables (`from=`)" below.
   Mutually exclusive with `default`/`default_var`, `required`, `secret`,
-  `session`, `choices_var`, `suggest` and `suggest_var` (a `meshfox validate`
+  `ephemeral`, `choices_var`, `suggest` and `suggest_var` (a `meshfox validate`
   error to combine any of them with `from`) — none of those mean anything for a value that's
   never cached, defaulted, or prompted for. `type`/`choices` still apply,
   validated against whatever the source block actually produced.
@@ -2646,11 +2621,11 @@ variable is declared in, like `from=` and `deps=`:
 - The value is read from the canvas each time, so editing the fence changes
   the value, and a block whose `env=` references it counts as changed for
   freshness (like any variable whose resolved value changed).
-- Never user-suppliable, like `from=`: `--set`, a submitted form, the
-  environment, the cache and shared config are all ignored, `configure` and
+- Never user-suppliable, like `from=`: `--var`, a prompt or form answer,
+  the configured value and shared config are all ignored, `configure` and
   the pre-run form never offer it, and a `form` field can't target it.
 - Combining `content=` with `from`, `default`, `default_var`, `required`,
-  `secret`, `session`, `choices`, `choices_var`, `suggest`, `suggest_var` or a
+  `secret`, `ephemeral`, `choices`, `choices_var`, `suggest`, `suggest_var` or a
   `type` other than `string` is an error. A `?` condition is not allowed either.
 - A reference to a fence that doesn't exist fails the run, naming the
   variable and the node (`meshfox validate` reports it too).
@@ -2661,7 +2636,7 @@ variable is declared in, like `from=` and `deps=`:
 - `content` — `content="node-id/block-name"`: the value is that fence's
   text, see "Fence text as a value (`content=`)" below. Mutually exclusive
   with every other source of a value (`from`, `default`, `default_var`,
-  `required`, `secret`, `session`, `choices`, `choices_var`, `suggest`,
+  `required`, `secret`, `ephemeral`, `choices`, `choices_var`, `suggest`,
   `suggest_var`, non-`string` `type`).
 
 ### Named environment builtins
@@ -2786,8 +2761,8 @@ remembered in the cache, and it is different from the empty string and from
 
 | Where | How |
 |---|---|
-| command line | `--set NAME=@null` |
-| process environment | `NAME=@null` |
+| command line | `--var NAME=@null` |
+| `--var-from-env` | the variable holds `@null` |
 | cache file, `from=` output | `NAME=@null` |
 | shared config `[[env]]`, secret store | `"@null"` |
 | terminal prompt | type `@null` |
@@ -2818,7 +2793,7 @@ never falls through to the `default`.
   variable is not listed in `MESHFOX_ENV_NAMES`.
 - A null argument is unset and left out of the `--name=value` argument list.
 - A block that calls `meshfox run` itself must pass null on explicitly, since
-  the child cannot see an unset variable: `--set X="${X-@null}"`.
+  the child cannot see an unset variable: `--var X="${X-@null}"`.
 - In Starlark `vars` the name is present, with the value `None`.
 - A spread of a null list (`*$LIST`) expands to no applications, like an empty
   one.
@@ -2853,41 +2828,55 @@ block runs — not the whole document's variables up front. If the same
 variable is referenced by more than one block in a single invocation
 (directly or via `deps=`), it's only ever resolved/prompted for once: the
 first block to need it answers the prompt, which is immediately fed back
-into that invocation's own resolved-answers (the same override slot
-`--set` occupies, not necessarily the on-disk cache — see `session`
-below), so every later block referencing the same variable in that same
+into that invocation's own values, so every later block referencing the same variable in that same
 invocation just reads it from there without asking again.
 
 ### Resolution
 
-Resolving one declared variable (for whichever block's `env=` asked for
-it) tries, in order: an explicit override (`meshfox run --set
-NAME=value`, or a value submitted through the web UI's form) → the
-process environment → the on-disk per-document cache (skipped entirely
-for `session`; a `secret` value *can* be sitting in it if a caller
-explicitly opted it in — see below) → shared/global config (see
-"Shared/global config" below — **not** skipped for `session`) → the
-declaration's own `default` (skipped entirely for `required` — see
-above). Whatever isn't resolved by any of those needs an
-interactive answer — a terminal prompt for the CLI, a form for the web
-UI — which, for a non-secret, non-session variable, is then written to
-the cache so a later run of *any* block referencing the same variable
-doesn't ask again (this is what turns a `required` variable's mandatory
-first confirmation into an
-ordinary cache hit on every run after).
+One declared variable (for whichever block's `env=` asked for it) takes the
+first of:
 
-The cache lives at `<dir>/.meshfox/<filename>.env`, next to the canvas
-file itself (e.g. `examples/hello.canvas.md` ->
+1. a value for this run only: `meshfox run --var NAME=value`,
+   `--var-from-env NAME:ENV_NAME`, the MCP `run` tool's `vars`;
+2. the remembered answer to a prompt or a form (not for `ephemeral`);
+3. the configured value: `meshfox configure`, the web/TUI configure form, or a
+   secret saved with a prompt's checkbox (not for `ephemeral` or a
+   node-scoped variable);
+4. shared/global config (`[[env]]`, below);
+5. the declaration's own `default` (not taken silently when `required`).
+
+**The process environment is not a source.** A variable of the shell that
+starts `meshfox` reaches a `meshfox:var` only through `--var-from-env`, which
+names it; an unset `ENV_NAME` is an error. (Blocks still inherit the
+environment as any process does — see "Runnable code fences".)
+
+Whatever none of these gives needs an interactive answer: a terminal prompt
+for the CLI, a form for the web UI and the TUI. An answer is remembered, so
+later runs of any block don't ask again; `--var` values are not.
+
+| What | Where it is kept | Cleared by |
+| --- | --- | --- |
+| answer, root variable | session database | the form's Reset, `configure` |
+| answer, node-scoped variable | session database | Reset, `session reset` |
+| answer, `secret` | worker memory only | Reset, worker exit |
+| answer, `ephemeral` | nowhere | — |
+| configured value | `.meshfox/<file>.env`, secret store | `configure` clear |
+
+Saving a value in `configure` removes the remembered answer, so the new value
+is the one used. Clearing a variable there (`meshfox configure --clear NAME`,
+the configure form's checkbox, `Ctrl-D` in the TUI) removes both the answer
+and the configured value.
+
+The cache of configured values lives at `<dir>/.meshfox/<filename>.env`, next
+to the canvas file itself (e.g. `examples/hello.canvas.md` ->
 `examples/.meshfox/hello.canvas.md.env`) — a plain `NAME=value`-per-line
 file, meant to be `.gitignore`d, the same way `CMakeCache.txt` usually
-is. It's safe to hand-edit or delete: deleting it just means every
-non-secret, non-session variable gets asked about again next time some
-block's `env=` needs it.
+is. It's safe to hand-edit or delete.
 
 ### Shared/global config (`[[env]]`)
 
 A value many canvases need in common (DB credentials, an API base URL,
-...) can be declared once instead of being re-entered — or re-`--set` —
+...) can be declared once instead of being re-entered — or re-`--var` —
 per document, in either or both of the same two TOML files meshfox's own
 tool settings (unrelated to `meshfox:var`) already come from, under a
 separate top-level `env` key (not merged with the rest of that table):
@@ -2927,23 +2916,16 @@ later section in the file wins.
 **Precedence**: each nearer config file wins over more distant files and
 global, regardless of scoping specificity — this is the escape hatch for overriding an inherited
 value on one canvas tree. Within the resolution chain above, shared/global
-config sits between the per-document cache and each declaration's own
-`default` — an explicit `--set`/submitted-form override, the process
-environment, and an already-cached per-document answer all still win over
-it, same "override" story the cache itself already offers. Unlike the
-per-document cache, this tier is **not** skipped for a `session`
-declaration — `session` only means "never remembered past this one run",
-not "never read from anything but overrides/env/default", and shared
-config is a live external input the same way the process environment
-already is for a `session` variable.
+config sits between the per-document configured value and each declaration's
+own `default`: a value for the run, a remembered answer and a configured value
+all win over it. It applies to every declaration, `ephemeral` ones included.
 
 Both the web UI and the TUI show, per field, when its currently-resolved
 value was inherited this way (a small "project"/"global" badge next to the
-prompt) — typing a new value overrides it normally, persisted to the
-per-document cache exactly like any other answer, so it's remembered for
-that one canvas from then on. A `required` variable satisfied only by
+prompt) — typing a new value overrides it normally, remembered for that one
+canvas like any other answer. A `required` variable satisfied only by
 shared config resolves silently, with no confirmation prompt — the same
-behavior a cached answer already has today.
+behavior a remembered answer has.
 
 A section can also list names in `secrets = [...]` next to `vars` — see
 "Secret store" below. Values written in `vars` are plain TOML, same caveat
@@ -3138,8 +3120,8 @@ and reading back what that block produced:
   already have fresh cached output, a legitimate reason to skip rerunning
   it, but a `from=`-declared variable has no value at all until its
   source runs, so skipping that edge is never a meaningful choice.
-- **Never user-suppliable.** `--set`/a submitted web form/the process
-  environment/the on-disk cache can never resolve a `from`-declared
+- **Never user-suppliable.** `--var`/a submitted web form/a remembered or
+  configured value can never resolve a `from`-declared
   variable, even if they name it — only an actual run of its `from=`
   block can, so a stale or hand-typed value can never impersonate a
   computed one. Consequently `meshfox configure` and the web UI's pre-run
@@ -3392,9 +3374,9 @@ one rule for the last step: a `dir` variable's `default` is taken silently
 only when it is `@tmp` or `@tmp/...`. Any other `default` — absolute, `~`,
 `../x`, or a relative path inside the canvas — behaves as `required`: the
 first time it is needed it asks for one explicit confirmation, with the
-default as the pre-filled suggestion; the confirmed answer is cached like
-any other and trusted from then on. A value from `--set`, the environment,
-shared config, the cache or a `from=` block is trusted as is (a person or a
+default as the pre-filled suggestion; the confirmed answer is remembered like
+any other and trusted from then on. A value from `--var`, a configured
+value, shared config or a `from=` block is trusted as is (a person or a
 block they ran produced it). Until a variable is confirmed a target naming
 it fails with "`$NAME` is a directory variable that hasn't been confirmed
 yet" rather than "not found". Values are written the way a person writes
@@ -3435,14 +3417,14 @@ A `type="file"` variable holds the path of one file:
 - `mode="open"` (default) is an input: the file must exist and be a file.
   `mode="save"` is an output: only its parent directory has to exist, and
   the value must not be an existing directory. These are checked when a
-  *new* answer is accepted (`--set`, a form, a prompt) and only for what is
+  *new* answer is accepted (`--var`, a form, a prompt) and only for what is
   decidable without the canvas — an absolute or `~` path; a relative path or
   `@tmp/...` is taken as written.
 - `ext="mp4,mkv"` is a filter hint for the path picker. Nothing is
   validated against it.
 - Values are written the way a person writes them (`@tmp/...`, `~/...`,
   relative to the canvas directory) and expanded to an absolute path when
-  used; the cache keeps the literal text. For `@tmp/dir/x.mp4` the worker
+  used; the saved value keeps the literal text. For `@tmp/dir/x.mp4` the worker
   creates `dir/` — never `x.mp4` itself.
 
 **Trusted root.** Like a `dir`, a resolved `file` value is a trusted root
@@ -3456,7 +3438,7 @@ exist yet is a root once a block has created it.
 
 The rules for *where the value comes from* are the `dir` ones: a `default`
 that is not `@tmp[/...]` behaves as `required` (one confirmation, then
-cached); a value from `--set`, the environment, shared config, the cache or
+remembered); a value from `--var`, a configured value, shared config or
 a `from=` block is trusted as is. A `default` with a `..` component under
 `@tmp` is not an `@tmp` path (for `dir` variables too) and needs
 confirmation the same way.
@@ -3476,8 +3458,8 @@ A `date` holds one calendar day, a `datetime` one instant:
   or `...Z`, a `T` between the parts, fractional seconds allowed. A
   datetime without an offset is not a valid value, so an instant is never
   ambiguous between machines.
-- Validation is the same strict check everywhere (`--set`, prompts, forms,
-  API requests, block arguments, the environment, the cache, shared config,
+- Validation is the same strict check everywhere (`--var`, prompts, forms,
+  API requests, block arguments, saved values, shared config,
   `from=` output, and a `default` on a `meshfox:arg`). There is no `min`/`max`, `format=`, or relative
   default such as `today`/`now`.
 - Interactive text fields are lenient and normalize what was typed into
@@ -3486,7 +3468,7 @@ A `date` holds one calendar day, a `datetime` one instant:
   `+03`; when no offset is typed, the **local offset of the machine the
   field is edited on** at that wall time is attached (`2026-10-25 14:30`
   → `2026-10-25T14:30:00+03:00`). This applies to the CLI prompt and the TUI
-  variable form and `form` fences; `--set` and the API do not guess.
+  variable form and `form` fences; `--var` and the API do not guess.
 - Starlark has no datetime type; a block's value is the canonical string.
 
 ### List variables (`type="list"`)
@@ -3515,8 +3497,8 @@ literal. The producer decides how it *writes* the list, each consumer how it
   file), or a JSON array on one line: `PAGES=["3","Acme, Inc."]`. Lines apply in
   order, a later plain `PAGES=` replaces earlier elements, and `PAGES[]=` after
   a JSON line keeps appending. `default=` takes the JSON array form
-  (`default='["amd64","arm64"]'`). On the command line `--set 'PAGES[]=3' --set
-  'PAGES[]=1'` builds a list element by element and `--set 'PAGES=["3","1"]'`
+  (`default='["amd64","arm64"]'`). On the command line `--var 'PAGES[]=3' --var
+  'PAGES[]=1'` builds a list element by element and `--var 'PAGES=["3","1"]'`
   sets it outright.
 - **Reading a list.** In `env=` a format after `|` chooses the rendering for
   that block, per entry, so two blocks can read one list differently:
@@ -3659,9 +3641,10 @@ open in the same browser cannot read a listing.
   the answers are written back with `POST /api/vars/configure` — into the
   worker's own cache, which later runs read. There is no offline mode.
   Requires a terminal; refuses to run (rather than
-  silently do nothing or apply bare defaults) if stdin isn't one. Secret
-  variables are never shown here — asking for one that's never cached
-  and immediately discarded again wouldn't do anything useful.
+  silently do nothing or apply bare defaults) if stdin isn't one. A secret's
+  value is never shown: Enter keeps what is stored, a new value replaces it.
+  `meshfox configure --clear NAME` removes a variable's saved value and
+  remembered answer without asking anything.
 - `meshfox run` only ever resolves/prompts for a variable that some block
   in the requested chain actually references (no separate configure step
   required, and no prompt at all for a block whose `env=` is empty or
@@ -3675,14 +3658,11 @@ open in the same browser cannot read a listing.
   A `from=`-computed variable is the one exception: nothing has run yet at
   preflight time, so it can't be resolved that early — it's still checked
   right before the block that needs it runs, once its source block has
-  actually had the chance to produce it. `--set NAME=value` (repeatable)
-  supplies overrides on the command line, the non-interactive equivalent
-  of answering a prompt — the same flag CI would use in place of a TTY,
-  which `run` otherwise requires whenever some referenced variable is
-  still missing after `--set`/env/cache/default. A `--set` value is saved
-  to the cache regardless of whether anything in the current invocation
-  actually references it, same as `cmake -D` always updating
-  `CMakeCache.txt`.
+  actually had the chance to produce it. `--var NAME=value` (repeatable) and
+  `--var-from-env NAME:ENV_NAME` supply values for this run, the
+  non-interactive equivalent of answering a prompt — what CI uses in place of
+  a TTY, which `run` otherwise requires whenever some referenced variable has
+  no value. Neither is saved.
 
 ## Options
 
@@ -4439,7 +4419,7 @@ solely because its YAML is unchanged.
 
 Child input, configuration errors and confirmation requirements are checked
 before parent execution begins. Form names are scoped as
-`@canvas[NODE:APPLICATION]/VARIABLE`; CLI `--set` can supply the same names.
+`@canvas[NODE:APPLICATION]/VARIABLE`; CLI `--var` can supply the same names.
 Confirmation is per invocation and flows from the parent's explicit approval;
 there is no automatic approval option in YAML. Recursive calls are checked
 for cycles and limited to 32 nesting levels. Child `tty` applications are

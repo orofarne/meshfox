@@ -607,9 +607,6 @@ pub struct App {
     pub display_canvas: Canvas,
     pub(super) search: super::search::Search,
     pub decls: Vec<VarDecl>,
-    /// Whether the worker stores `secret` answers in the OS keychain
-    /// (`GET /api/info`) — decides if `c` has anything to offer for them.
-    pub secret_keychain: bool,
     pub expanded: HashSet<String>,
     pub rows: Vec<TreeRow>,
     pub selected: usize,
@@ -1067,9 +1064,10 @@ pub struct InlineFormState {
     /// session) or else the same cache/shared/default fallback
     /// `initial_field_input` already gives `var_form`.
     pub inputs: Vec<String>,
-    /// `secret` fields nobody has typed into, by index, with what they were
-    /// filled with. The value itself never reaches this form, so sending such
-    /// a field would replace the real one with an empty string.
+    /// Fields nobody has changed, by index, with what they were filled with.
+    /// A Send carries only the others: an untouched field keeps whatever
+    /// value the run already has (and a `secret` one never reaches this form
+    /// at all).
     pub untouched: HashMap<usize, String>,
     /// `secret` fields the worker already has a (non-null) value for.
     pub secrets_set: HashSet<usize>,
@@ -1361,7 +1359,7 @@ fn normalize_date_inputs(decls: &[VarDecl], inputs: &mut [String]) {
 /// A worker-reported `VarStatus` reshaped into the `VarDecl` shape
 /// `VarFormState`/`render_var_form`/`validate_value` already work with —
 /// see `var_form_from_statuses`. Fields the wire status doesn't carry
-/// (`required`/`from`/`session`/`default_var`/`choices_var`) get harmless
+/// (`required`/`from`/`ephemeral`/`default_var`/`choices_var`) get harmless
 /// defaults: the worker has already decided this needs asking (that's why
 /// it came back `resolved: false`), and none of those fields change how a
 /// single already-missing value is prompted for or validated.
@@ -1379,7 +1377,9 @@ fn var_decl_from_status(status: &crate::worker_client::VarStatus) -> VarDecl {
         nullable: status.nullable,
         required: false,
         from: None,
-        session: false,
+        ephemeral: false,
+        // Only tells the form not to offer to save this secret.
+        scoped: status.secret && !status.can_save,
         default_var: None,
         choices_var: None,
         suggest: status.suggest.clone(),
@@ -1652,7 +1652,6 @@ impl App {
             display_canvas,
             search: super::search::Search::default(),
             decls,
-            secret_keychain: info.secret_keychain,
             expanded,
             rows,
             selected: 0,
@@ -2676,17 +2675,17 @@ impl App {
             KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 if let Some(vf) = &mut self.var_form {
                     let i = vf.selected;
-                    if vf.decls[i].secret {
+                    if vf.decls[i].secret && !vf.decls[i].scoped {
                         vf.save[i] = !vf.save[i];
                     }
                 }
             }
             // Ctrl-D (configure only): delete the stored value of the
-            // focused `secret` field on submit.
+            // focused field on submit.
             KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 if let Some(vf) = &mut self.var_form {
                     let i = vf.selected;
-                    if vf.configuring && vf.decls[i].secret && vf.stored[i] == Some(true) {
+                    if vf.configuring && vf.stored[i] == Some(true) {
                         vf.clear[i] = !vf.clear[i];
                     }
                 }
@@ -2823,7 +2822,6 @@ impl App {
             .iter()
             .zip(&inputs)
             .enumerate()
-            .filter(|(_, (d, _))| d.secret)
             .map(|(i, (_, input))| (i, input.clone()))
             .collect();
         Some(InlineFormState {
@@ -2922,7 +2920,7 @@ impl App {
         };
         let before = focused(self);
         self.inline_form_key(key).await;
-        // Typing over a `secret` field makes it an answer, even one that ends
+        // Typing over a field makes it an answer, even one that ends
         // up as it began. `Ctrl-N` there and back does not, nor does `Ctrl-R`.
         let toggles = key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('n' | 'r'));
@@ -3161,8 +3159,9 @@ impl App {
         };
         let mut changed = HashSet::new();
         let mut values = HashMap::new();
+        let mut sent = Vec::new();
         for (i, (field, value)) in form.fields.iter().zip(form.inputs.iter()).enumerate() {
-            // An untouched secret is not sent, but the Send still reaches
+            // An untouched field is not sent, but the Send still reaches
             // the blocks that use it.
             changed.insert(field.var.clone());
             if form.untouched.get(&i) == Some(value) {
@@ -3170,6 +3169,7 @@ impl App {
             }
             self.session_vars.insert(field.var.clone(), value.clone());
             values.insert(field.var.clone(), value.clone());
+            sent.push(i);
         }
         let (form_node_id, form_block_name) = {
             let form = self.active_inline_form.as_ref().unwrap();
@@ -3177,6 +3177,9 @@ impl App {
         };
         if let Some(form) = &mut self.active_inline_form {
             form.editing = false;
+            // What was sent is the user's own from now on: going back to what
+            // the field started with is a change too.
+            form.untouched.retain(|i, _| !sent.contains(i));
         }
         self.render_current_document();
 
@@ -6895,9 +6898,8 @@ impl App {
                             .zip(form.inputs.iter_mut())
                             .enumerate()
                         {
-                            // Only fields still showing the untouched default.
-                            let untouched = !self.session_vars.contains_key(&decl.name)
-                                && *input == coerce_field_input(decl, decl.default.as_deref());
+                            // Only fields nobody has typed into.
+                            let untouched = form.untouched.get(&i) == Some(input);
                             let resolved = statuses.iter().find(|s| s.var.name == decl.name);
                             if let Some(status) = resolved {
                                 decl.choices = status.var.choices.clone();
@@ -6920,6 +6922,7 @@ impl App {
                             if let (true, false, Some(status)) = (untouched, decl.secret, resolved)
                             {
                                 *input = coerce_field_input(decl, status.var.value.as_deref());
+                                form.untouched.insert(i, input.clone());
                             }
                             if let (true, Some(status)) = (decl.secret, resolved) {
                                 let state = status.var.secret_state.as_deref();
@@ -6929,9 +6932,7 @@ impl App {
                                     form.secrets_set.remove(&i);
                                 }
                                 // Only "no value" can be shown as it is.
-                                if !self.session_vars.contains_key(&decl.name)
-                                    && form.untouched.get(&i) == Some(input)
-                                {
+                                if form.untouched.get(&i) == Some(input) {
                                     *input = if decl.nullable && state == Some("null") {
                                         meshfox_core::nullable::NULL.to_string()
                                     } else {
@@ -7253,8 +7254,11 @@ impl App {
             &path,
             &block_name,
             !with_deps,
-            vars,
-            save_secrets,
+            crate::worker_client::RunInputs {
+                vars: HashMap::new(),
+                answers: vars,
+                save_secrets,
+            },
             force,
             approved,
         )
@@ -9721,7 +9725,7 @@ impl App {
             .iter()
             .zip(vf.inputs.iter())
             .partition(|(d, _)| d.secret);
-        let vars: HashMap<String, String> = plain_pairs
+        let mut vars: HashMap<String, String> = plain_pairs
             .into_iter()
             // A `select` without choices has nothing to save; leave it be.
             .filter(|(d, _)| meshfox_core::pending_choices_source(d).is_none())
@@ -9736,9 +9740,10 @@ impl App {
             .decls
             .iter()
             .zip(vf.clear.iter())
-            .filter(|(d, c)| **c && d.secret && !secrets.contains_key(&d.name))
+            .filter(|(d, c)| **c && !secrets.contains_key(&d.name))
             .map(|(d, _)| d.name.clone())
             .collect();
+        vars.retain(|name, _| !clear.contains(name));
         match crate::worker_client::post_configure_vars(port, vars, secrets, clear).await {
             Ok(saved) => {
                 self.status_meta.notice(
@@ -9768,8 +9773,11 @@ impl App {
     ) {
         match result {
             Ok(statuses) if statuses.is_empty() => {
-                self.status_meta.notice("configure", &mut self.status, "meshfox: this canvas declares no configurable (non-session, non-from=) variable(s)"
-                        .into());
+                self.status_meta.notice(
+                    "configure",
+                    &mut self.status,
+                    "meshfox: this canvas declares no configurable variable(s)".into(),
+                );
             }
             Ok(statuses) => {
                 self.status.clear();
@@ -9811,10 +9819,9 @@ impl App {
     /// `c` could usefully do, same as the CLI's own `configure` skipping
     /// them).
     pub fn has_configurable_vars(&self) -> bool {
-        let keychain = self.secret_keychain;
-        self.decls.iter().any(|d| {
-            (keychain || !d.secret) && !d.session && d.from.is_none() && d.content.is_none()
-        })
+        self.decls
+            .iter()
+            .any(|d| !d.ephemeral && !d.scoped && d.from.is_none() && d.content.is_none())
     }
 
     fn cancel_var_form(&mut self) {
@@ -13420,7 +13427,7 @@ mod tests {
         serde_json::from_value(serde_json::json!([
             {"name": "USER", "type": "string", "prompt": "USER", "secret": false, "resolved": false},
             {"name": "TOKEN", "type": "string", "prompt": "TOKEN", "secret": true, "resolved": false,
-             "secretStore": "keychain", "secretError": "keychain: locked"}
+             "secretStore": "keychain", "canSave": true, "secretError": "keychain: locked"}
         ]))
         .unwrap()
     }
@@ -13447,9 +13454,9 @@ mod tests {
         let mut app = App::new(path, tx, None, None).await.unwrap();
         let statuses: Vec<crate::worker_client::VarStatus> = serde_json::from_value(serde_json::json!([
             {"name": "TOKEN", "type": "string", "prompt": "TOKEN", "secret": true, "resolved": true,
-             "secretStore": "keychain", "stored": true},
+             "secretStore": "keychain", "canSave": true, "stored": true},
             {"name": "OTHER", "type": "string", "prompt": "OTHER", "secret": true, "resolved": false,
-             "secretStore": "keychain", "stored": false}
+             "secretStore": "keychain", "canSave": true, "stored": false}
         ]))
         .unwrap();
         let mut form = var_form_from_statuses(statuses);
@@ -14177,7 +14184,8 @@ mod tests {
             secret: false,
             required: false,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),
@@ -14222,7 +14230,8 @@ mod tests {
             secret: false,
             required: false,
             from: None,
-            session: false,
+            ephemeral: false,
+            scoped: false,
             default_var: None,
             choices_var: None,
             suggest: Vec::new(),

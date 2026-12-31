@@ -68,7 +68,7 @@ fn native_missing_inputs_are_found_before_parent_dependencies_run() {
     assert!(!out.status.success());
     assert!(!dir.join("side-effect").exists());
     let out = command(&dir, &parent)
-        .args(["--set", "@canvas[root:invoke]/TOKEN=provided"])
+        .args(["--var", "@canvas[root:invoke]/TOKEN=provided"])
         .output()
         .unwrap();
     assert!(

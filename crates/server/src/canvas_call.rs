@@ -316,15 +316,8 @@ pub(super) async fn prepare(
         }
         validate_var_overrides(&declarations, &req.values)?;
         let path: Vec<_> = result.path.iter().map(String::as_str).collect();
-        let chain = prepare_run_plan(
-            &state,
-            &mut canvas,
-            &path,
-            block,
-            !req.no_deps,
-            &effective_overrides(&state, &req.values),
-        )?
-        .chain;
+        let chain =
+            prepare_run_plan(&state, &mut canvas, &path, block, !req.no_deps, &req.values)?.chain;
         let leased = meshfox_core::deps::lease_targets(&canvas, &chain).map_err(error)?;
         result.services = chain.iter().any(|addr| {
             !leased.contains(addr)
@@ -431,11 +424,18 @@ pub(super) fn attach(
     call: PreparedCall,
     confirm: bool,
     persist: bool,
+    answers: &HashMap<String, String>,
     save_secrets: &std::collections::HashSet<String>,
     row: Option<(run_ledger::RunLedger, i64)>,
     scope: Option<Arc<lifecycle::LeaseScope>>,
 ) {
     let namespace = prefix(&BlockAddr::new(&handle.node_id, &handle.block_name));
+    // The caller's prompt answers for this call's own inputs: the child
+    // remembers those, and takes the rest as values for the run only.
+    let answers: HashMap<String, String> = answers
+        .iter()
+        .filter_map(|(k, v)| Some((k.strip_prefix(&namespace)?.to_string(), v.clone())))
+        .collect();
     let save_secrets = save_secrets
         .iter()
         .filter_map(|name| name.strip_prefix(&namespace).map(str::to_string))
@@ -467,8 +467,10 @@ pub(super) fn attach(
             vars: call
                 .values
                 .iter()
+                .filter(|(k, _)| !answers.contains_key(*k))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
+            answers,
             save_secrets,
         };
         if !call.local {
