@@ -364,6 +364,12 @@ The table examples need DuckDB and the generated data files. If the Parquet file
 
 The deployment script downloads a released Linux binary. Check its version when a local build supports a feature missing from the published site.
 
+To check the site before publishing it, run the block below. It exports the working tree in a temporary copy and reports broken local links and anchors, missing files, and sitemap URLs that repeat or disagree with the pages' canonical URLs. It needs DuckDB, publishes nothing and is not part of CI yet: it fails while known defects are open. Set `MESHFOX_SITE_BIN` to check a release binary.
+
+```sh name="site-check" norun
+cargo test -p meshfox-cli --test site_check -- --ignored --nocapture
+```
+
 ## Build a Docker image
 <!-- meshfox:node id="docker-build" -->
 
