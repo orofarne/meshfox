@@ -180,8 +180,8 @@ export interface CanvasDoc {
 // `default` here, purely as VarsForm's pre-filled suggestion.
 /** One `service` block this server process has spawned and still knows
  * about (running, crashed, or explicitly stopped) — mirrors
- * `crates/server/src/lib.rs`'s `ServiceDto`. **Experimental**, see SPEC.md's
- * "Service blocks (experimental)". Fetched via `GET /api/services`,
+ * `crates/server/src/lib.rs`'s `ServiceDto`. See SPEC.md's
+ * "Service blocks". Fetched via `GET /api/services`,
  * independently of `CanvasDoc`/`fetchCanvas` — a service's lifetime spans
  * many requests/page-loads, unlike anything else `CanvasNode` carries. */
 export interface ServiceStatusDto {

@@ -1,5 +1,5 @@
 //! Real-pty coverage for `service` blocks in the TUI (`crates/app/src/tui/`)
-//! — **experimental**, see SPEC.md's "Service blocks (experimental)". Same
+//! — see SPEC.md's "Service blocks". Same
 //! harness every other suite here uses (`harness::TuiSession`); see
 //! `main.rs`'s own module doc comment for why every test here is
 //! `#[ignore]`d.

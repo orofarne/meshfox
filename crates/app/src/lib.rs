@@ -695,12 +695,10 @@ enum Command {
     /// subcommand, not just a subset: `show`/`find` (find as structured
     /// JSON, CSS-selector matching, same as `node find`) and the mutating
     /// `add`/`meta`/`body`/`block`/`rm`/`mv`/`rename`/`set_id`/`edges`/
-    /// `move`/`reorder`. Deliberately does *not* attempt batch/
-    /// transactional multi-edit or optimistic-concurrency write conflicts
-    /// (see TODO.canvas.md's own "MCP-редактирование файла"/"Оптимистичная
-    /// конкурентность" — still open design questions, not implemented
-    /// here) — every write here is the same immediate read-modify-write
-    /// `node <op>` already does.
+    /// `move`/`reorder`. Replacing a node's body is
+    /// checked: `node_body` needs the `base_rev` read with it, and writes
+    /// nothing if the body has changed since (or merges, with `merge`). That
+    /// check covers one body per call; several changes are not atomic.
     Mcp,
     /// A Language Server Protocol server on stdio for editing canvases:
     /// diagnostics (the same checks as `validate`, minus `include` targets),
@@ -907,7 +905,7 @@ enum Command {
         #[arg(long)]
         pretty_urls: bool,
     },
-    /// Experimental: export a canvas as a PDF, via a real (headless)
+    /// Export a canvas as a PDF, via a real (headless)
     /// Chrome/Chromium — a system install is used if one can be found
     /// (`CHROME` env var, common binary names on `PATH`, well-known
     /// install locations); otherwise a pinned Chromium build is downloaded
@@ -1265,7 +1263,7 @@ enum NodeCommand {
         autoclose: bool,
         #[arg(long = "no-autoclose")]
         no_autoclose: bool,
-        /// **Experimental** — see SPEC.md's "Service blocks (experimental)".
+        /// See SPEC.md's "Service blocks".
         #[arg(long)]
         service: bool,
         #[arg(long = "no-service")]

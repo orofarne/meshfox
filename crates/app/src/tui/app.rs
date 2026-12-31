@@ -478,7 +478,7 @@ pub struct StepOutput {
 /// by another live-or-stale process — parked here (mirrors
 /// `reset_session_confirm`'s "one thing at a time" precedence, see
 /// `on_key`) until the user answers via `on_service_conflict_key`.
-/// **Experimental**, see SPEC.md's "Service blocks (experimental)": per
+/// See SPEC.md's "Service blocks": per
 /// the product decision, this always prompts, live owner or stale.
 pub struct ServiceConflictState {
     pub block_name: String,
@@ -513,7 +513,7 @@ pub struct HttpRunRetry {
 
 /// The `s` services list view — see `App::services_view`,
 /// `App::on_services_view_key`, `ui::render_services_view`.
-/// **Experimental**, see SPEC.md's "Service blocks (experimental)".
+/// See SPEC.md's "Service blocks".
 #[derive(Default)]
 pub struct ServicesViewState {
     pub selected: usize,
@@ -2332,9 +2332,9 @@ impl App {
             KeyCode::Char('R') => self.trigger_run(false).await,
             KeyCode::Char('K') => self.kill_running().await,
 
-            // Opens the services list view — **experimental**, see
+            // Opens the services list view — see
             // `open_services_view`'s own doc comment and SPEC.md's
-            // "Service blocks (experimental)".
+            // "Service blocks".
             KeyCode::Char('s') => self.open_services_view().await,
             KeyCode::Char('v') => self.begin_text_selection(),
             // Opens the live-terminals view — every `tty` session the
@@ -8628,8 +8628,7 @@ impl App {
 
     /// `j`/`k`/arrows navigate, `K` stops the selected service, `r`
     /// restarts it (or starts a stopped/crashed one), `q`/Esc closes the
-    /// view. On a live service both ask first — `on_service_confirm_key`. **Experimental**,
-    /// see SPEC.md's "Service blocks (experimental)".
+    /// view. On a live service both ask first — `on_service_confirm_key`. See SPEC.md's "Service blocks".
     async fn on_services_view_key(&mut self, key: KeyEvent) {
         if let Some(view) = &self.services_view {
             let step = match key.code {

@@ -240,7 +240,7 @@ export interface LiveBlockState {
    * it just stops sending events for a chain it gave up on partway
    * through. */
   /** `"started"` — a `service` block's own `"service-started"` event (see
-   * `./api.ts`'s `RunEvent`, SPEC.md's "Service blocks (experimental)"):
+   * `./api.ts`'s `RunEvent`, SPEC.md's "Service blocks"):
    * the process was spawned and the chain moved on immediately, so there's
    * no eventual `step-end`/exit code to reach `"done"`/`"killed"` from —
    * this is the terminal state for a service step's own live display, a
@@ -465,8 +465,7 @@ export interface MeshNodeData {
   /** Every `service` block belonging to this node (matched by `nodeId`,
    * folded in client-side from a separately-polled `GET /api/services` —
    * see `App.tsx`'s own service-polling effect), for the title-bar
-   * `ServiceBadge` below and the global service panel. **Experimental**,
-   * see SPEC.md's "Service blocks (experimental)". Absent or empty means
+   * `ServiceBadge` below and the global service panel. See SPEC.md's "Service blocks". Absent or empty means
    * this node has no known service blocks. */
   services?: ServiceStatusDto[];
   /** file-node display mode — `"code"` shows a read-only, syntax-highlighted
@@ -545,7 +544,7 @@ export interface MeshNodeData {
   onRecheckConstraint: () => void;
   /** Opens the global service panel (see App.tsx's `ServicePanel`), scrolled
    * to this node's own services — the title-bar `ServiceBadge`'s click
-   * target. **Experimental**, see SPEC.md's "Service blocks (experimental)". */
+   * target. See SPEC.md's "Service blocks". */
   onOpenServicePanel: () => void;
   /** Creates a new child node under this one — the "+" button (inline in
    * the title bar for a group, floating at the right edge otherwise). */
@@ -979,7 +978,7 @@ function ConstraintBadge({ status }: { status: ConstraintStatusDto | undefined }
 }
 
 /** Small title-bar pill for a node's own `service` blocks (see SPEC.md's
- * "Service blocks (experimental)") — reuses only `ConstraintBadge`'s visual
+ * "Service blocks") — reuses only `ConstraintBadge`'s visual
  * language (green ok / red fail pill), not any of its logic: a service's
  * pass/fail is "is anything crashed", not a constraint check, and clicking
  * it opens the global service panel rather than expanding inline detail.
@@ -1712,7 +1711,7 @@ function RunnableCodeBlock({ seg, data, nodeId }: { seg: CodeSegment; data: Mesh
                 ? "Service running — click ⚙ services for status/log/stop"
                 : serviceStatus === "crashed"
                   ? "Service crashed — click ⚙ services for its exit code/log"
-                  : "Service not running. Starts a long-lived background process instead of running to completion — 'done' means spawned, not exited. Experimental, see SPEC.md's 'Service blocks (experimental)'."
+                  : "Service not running. Starts a long-lived background process instead of running to completion — 'done' means spawned, not exited. See SPEC.md's 'Service blocks'."
             }
           >
             service

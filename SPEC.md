@@ -1843,7 +1843,7 @@ back the moment its process exits, `autoclose` or not.
   auto-detects color support (`cargo`, `git`, ...) sees a real terminal
   and colors its output without needing `--color=always`.
 
-<a id="service-blocks-experimental"></a>
+<a id="service-blocks"></a>
 
 ## Service blocks
 

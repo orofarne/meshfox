@@ -251,7 +251,7 @@ Prefer Neovim to the built-in editor? Edit canvases in it directly: the plugin g
 All built-in themes side by side, rendered in the browser from the same palettes the terminal viewer uses.
 
 ## MCP server
-<!-- meshfox:node id="mcp-server-experimental" -->
+<!-- meshfox:node id="mcp-server" -->
 
 `meshfox mcp` starts an MCP ([Model Context Protocol](https://modelcontextprotocol.io)) stdio server — a fourth front door onto the same files as `run`/`view`/`tui`, this one for an AI agent talking to `meshfox` through structured tool calls instead of shelling out to the binary or hand-editing the file. Takes no arguments; a host launches it the same way as any other stdio MCP server, and whichever directory it's started in becomes its root:
 
@@ -309,7 +309,7 @@ mcp-inspector meshfox mcp
 [AGENT_HELP.md](./AGENT_HELP.md)
 
 ## VS Code extension
-<!-- meshfox:node id="vs-code-extension-experimental" -->
+<!-- meshfox:node id="vs-code-extension" -->
 
 [`editors/vscode/`](./editors/vscode/) — opens `.canvas.md` files (and any other `.md` whose first line is the `<!-- meshfox:canvas -->` marker — this document included) as the same interactive node canvas the browser UI shows, embedded directly in an editor tab instead of a browser one. The extension acts as its own private coordinator (mirroring `crates/app/src/watcher.rs`'s own role, reimplemented in TypeScript over the same `meshfox_server::watcher_protocol` wire protocol the macOS daemon above also speaks): it spawns a `meshfox view --watcher-socket` worker per open canvas and points that tab's webview at its local port. Read-only from VS Code's own perspective, same as the browser UI itself — click "Edit" inside the canvas to unlock dragging/resizing/saving layout.
 

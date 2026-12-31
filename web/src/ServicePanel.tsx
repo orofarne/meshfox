@@ -35,8 +35,8 @@ function formatUptime(ms: number): string {
 /**
  * Global (not per-node) panel listing every `service` block this server
  * process knows about — status, pid, uptime, CPU/mem, log, and Stop/Restart
- * — opened via any node's title-bar `ServiceBadge`. **Experimental**, see
- * SPEC.md's "Service blocks (experimental)". The first genuinely global
+ * — opened via any node's title-bar `ServiceBadge`. See
+ * SPEC.md's "Service blocks". The first genuinely global
  * panel in this webui: constraints (the closest existing precedent) have no
  * such surface, only per-node inline badges — see that feature's own design
  * notes for why this needed something new rather than reusing anything of

@@ -1831,7 +1831,7 @@ struct TabGuard {
 /// consulted by `TabGuard`'s auto-exit re-check so closing the last open
 /// tab doesn't kill a service the whole point of the service panel is to
 /// keep tracking across page reloads/tab closures. A service is tied to
-/// its owning process (see SPEC.md's "Service blocks (experimental)"), and
+/// its owning process (see SPEC.md's "Service blocks"), and
 /// this *is* that process, so exiting anyway would kill it too.
 fn has_running_services(state: &AppState) -> bool {
     state.services.lock().unwrap().values().any(|s| s.is_live())
@@ -4327,7 +4327,7 @@ enum RunEvent {
     /// `meshfox_core::CodeBlock::service`) right after it's spawned,
     /// instead of `Output`*/`StepEnd`: a service's "done" is defined as
     /// "spawned", not "exited", so nothing here ever waits for an exit
-    /// code. See SPEC.md's "Service blocks (experimental)".
+    /// code. See SPEC.md's "Service blocks".
     ServiceStarted {
         reused: bool,
         node_id: String,
@@ -7935,8 +7935,7 @@ async fn run_block_impl_sized(
 
             // `service` blocks branch out here, before the normal
             // spawn-and-wait-for-exit path below: "done" for a service is
-            // "spawned", not "exited" — see SPEC.md's "Service blocks
-            // (experimental)" and `crate::services`'s own module doc
+            // "spawned", not "exited" — see SPEC.md's "Service blocks" and `crate::services`'s own module doc
             // comment for the persistent registry this populates.
             if resolved_block.service {
                 let key = (addr.node_id.clone(), addr.block_name.clone());
@@ -11851,7 +11850,7 @@ pub async fn serve_as_worker(
 /// external termination too: `SIGTERM` (what a VS Code webview tab closing
 /// sends this worker, `editors/vscode/src/coordinator.ts`'s
 /// `killWorker`/`dispose` — deliberately *not* changed to check for
-/// running services first, see SPEC.md's "Service blocks (experimental)"),
+/// running services first, see SPEC.md's "Service blocks"),
 /// `SIGINT` (Ctrl-C), `SIGHUP` (the owning terminal closing). Covers all
 /// three registries this process tracks a live child process under —
 /// `services` (a `service` block, `ServiceHandle::stop`'s whole-process-

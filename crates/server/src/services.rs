@@ -1,5 +1,5 @@
 //! Registry of live `service` blocks (see `meshfox_core::CodeBlock::service`
-//! and SPEC.md's "Service blocks (experimental)") — the persistent state a
+//! and SPEC.md's "Service blocks") — the persistent state a
 //! `run_block` step branches into instead of waiting for exit (see lib.rs),
 //! and what the `/api/services*` endpoints (and, through them, the TUI and
 //! CLI's own service views) read/act on. Unlike `AppState::runs` (a per-

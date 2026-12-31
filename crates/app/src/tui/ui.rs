@@ -80,8 +80,8 @@ fn spinner_frame(tick: u32) -> char {
 /// aggregated across every service belonging to it (same row-level, not
 /// per-block, granularity `TreeRow::has_service` already uses). Computed
 /// once per `render_tree` call (not per row) from `App.service_list` — see
-/// that function's own comment. **Experimental**, see SPEC.md's "Service
-/// blocks (experimental)".
+/// that function's own comment. See SPEC.md's "Service
+/// blocks".
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ServiceRowState {
     Running,
@@ -1573,7 +1573,7 @@ fn render_tree(f: &mut Frame, area: Rect, app: &mut App) {
     // `tree_row_words` — a node's live status, aggregated across every
     // service belonging to it (crashed wins over running, same "worst
     // status shown" convention `ServiceBadge` uses in the webui).
-    // **Experimental**, see SPEC.md's "Service blocks (experimental)".
+    // See SPEC.md's "Service blocks".
     let mut service_by_node: HashMap<String, ServiceRowState> = HashMap::new();
     for dto in &app.service_list {
         let state = match dto.status.as_str() {
@@ -3629,8 +3629,8 @@ fn render_quit_prompt(f: &mut Frame, area: Rect, qp: &super::app::QuitPrompt) {
 
 /// A `service` step's lock-conflict confirm — see `App::service_conflict`
 /// and `App::on_service_conflict_key`. Same fixed-size shape as
-/// `render_reset_session_confirm`. **Experimental**, see SPEC.md's
-/// "Service blocks (experimental)".
+/// `render_reset_session_confirm`. See SPEC.md's
+/// "Service blocks".
 fn render_service_conflict(f: &mut Frame, area: Rect, conflict: &ServiceConflictState) {
     let rect = centered_rect(60, 8, area);
     f.render_widget(Clear, rect);
@@ -3665,8 +3665,8 @@ fn render_service_conflict(f: &mut Frame, area: Rect, conflict: &ServiceConflict
 /// The `s` services list view (`App::services_view`) — every `service`
 /// this process knows about at once, sorted the same stable
 /// `(node_id, block_name)` order `App::sorted_service_keys` uses so the
-/// selected row stays put between frames. **Experimental**, see SPEC.md's
-/// "Service blocks (experimental)".
+/// selected row stays put between frames. See SPEC.md's
+/// "Service blocks".
 /// One row's worth of pre-rendered display for `render_services_view` —
 /// built once, up front, from `app.service_list` (the worker-routed poll,
 /// see that field's own doc comment).
@@ -3776,7 +3776,7 @@ fn render_services_view(f: &mut Frame, area: Rect, app: &App, sv: &ServicesViewS
     // place in a synchronous render function). Always the *tail* (whatever
     // fits `log_area`'s own height), auto-following as more arrives — no
     // manual scrollback yet, same "good enough for now" scope as everything
-    // else marked **experimental** here.
+    // else here.
     if let Some(row) = rows.get(selected) {
         // Clamp the vertical scroll first: the title below shows it.
         let vmax = app
@@ -4232,7 +4232,7 @@ fn render_help(f: &mut Frame, area: Rect, app: &App) {
     }
     if app.service_stats.is_some() {
         items.push("s               open the services list (K stop · r restart) —");
-        items.push("                experimental, see SPEC.md's \"Service blocks (experimental)\"");
+        items.push("                see SPEC.md's \"Service blocks\"");
     }
     if app.worker_port.is_some() {
         items.push("t               live terminals — every tty session the shared worker");

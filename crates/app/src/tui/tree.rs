@@ -18,8 +18,7 @@ pub struct TreeRow {
     pub has_cache: bool,
     pub has_tty: bool,
     /// Whether any of this node's own blocks is a `service` (see
-    /// `meshfox_core::CodeBlock::service`, SPEC.md's "Service blocks
-    /// (experimental)") — same "declared in the source" flag `has_tty`
+    /// `meshfox_core::CodeBlock::service`, SPEC.md's "Service blocks") — same "declared in the source" flag `has_tty`
     /// already is, not a live status (that's `App.services`, cross-
     /// referenced by node id at render time in `ui::tree_row_words` since
     /// it changes independently of the document — see that function's own

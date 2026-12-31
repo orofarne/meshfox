@@ -465,7 +465,7 @@ export default function App() {
   // Every `service` block this server process has ever spawned, polled
   // independently of `canvas`/`fetchCanvas` (a service's lifetime spans
   // many requests/page-loads — see `MeshNodeData.services`'s own doc
-  // comment). **Experimental**, see SPEC.md's "Service blocks (experimental)".
+  // comment). See SPEC.md's "Service blocks".
   const [services, setServices] = useState<ServiceStatusDto[]>([]);
   // Whether the global service panel (`ServicePanel.tsx`) is open — opened
   // by a title-bar `ServiceBadge` click (scoped to that node, see
@@ -1006,7 +1006,7 @@ export default function App() {
   // current across a page reload and while nothing's actively streaming a
   // run — plain interval, not SSE/WS, same "no live transport beyond
   // /api/run's own NDJSON" posture the rest of this app already has.
-  // **Experimental**, see SPEC.md's "Service blocks (experimental)".
+  // See SPEC.md's "Service blocks".
   useEffect(() => {
     let cancelled = false;
     const poll = () => {

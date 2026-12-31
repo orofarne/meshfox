@@ -582,7 +582,7 @@ struct NodeBlockParams {
     tty: Option<bool>,
     #[serde(default)]
     autoclose: Option<bool>,
-    /// **Experimental** — see SPEC.md's "Service blocks (experimental)".
+    /// See SPEC.md's "Service blocks".
     #[serde(default)]
     service: Option<bool>,
     /// Comma-separated `deps=` list, replacing the whole thing (same

@@ -376,3 +376,19 @@ fn an_included_variable_does_not_clash_with_the_hosts_own() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The help states what is true now: which features are still experimental,
+/// and that `mcp` checks the revision of a body it replaces.
+#[test]
+fn help_labels_and_the_mcp_revision_check() {
+    let help = |args: &[&str]| {
+        let out = meshfox().args(args).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let pdf = help(&["pdf", "-h"]);
+    assert!(pdf.contains("PDF") && !pdf.contains("xperimental"), "{pdf}");
+    assert!(help(&["static", "-h"]).contains("Experimental"));
+    let mcp = help(&["mcp", "-h"]);
+    assert!(mcp.contains("base_rev"), "{mcp}");
+    assert!(!mcp.contains("not implemented"), "{mcp}");
+}

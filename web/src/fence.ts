@@ -290,8 +290,8 @@ export interface CodeSegment {
   /** `extends=` entries as written (`defs`, `node/defs`): blocks whose code
    * runs in front of this one's. Drives the `extends` row in block details. */
   extends: string[];
-  /** Mirrors `core::fence::CodeBlock.service` — **experimental**, see
-   * SPEC.md's "Service blocks (experimental)". This block starts a
+  /** Mirrors `core::fence::CodeBlock.service` — see
+   * SPEC.md's "Service blocks". This block starts a
    * long-lived background process instead of one that runs to completion;
    * mutually exclusive with `tty`/`cache`. Drives `MeshNode.tsx`'s
    * `mesh-service-badge` tag and its "manage services" button in place of

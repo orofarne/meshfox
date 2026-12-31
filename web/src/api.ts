@@ -975,8 +975,7 @@ export type RunEvent =
   | { type: "done"; exitCode: number }
   /** Terminal for this one step (chain keeps going), a `service` block's
    * equivalent of `step-end` — "done" for a service is "spawned", not
-   * "exited", so there's no `exitCode`/`durationMs` here. **Experimental**,
-   * see SPEC.md's "Service blocks (experimental)". */
+   * "exited", so there's no `exitCode`/`durationMs` here. See SPEC.md's "Service blocks". */
   | { type: "service-started"; nodeId: string; block: string; pid: number }
   /** Terminal for the whole run (no `done` follows — same as `killed`) —
    * `nodeId`/`block`'s own address (any kind of block, not just
@@ -1363,8 +1362,8 @@ export async function killRun(target: string | { nodeId: string; block: string }
 /**
  * Every `service` block this server process has ever spawned and still
  * knows about — what a freshly-loaded/refreshed tab polls to repopulate
- * the service panel and every node's own badge from. **Experimental**, see
- * SPEC.md's "Service blocks (experimental)".
+ * the service panel and every node's own badge from. See
+ * SPEC.md's "Service blocks".
  */
 export async function fetchServices(): Promise<ServiceStatusDto[]> {
   const res = await fetch("api/services");

@@ -39,8 +39,8 @@ pub const SIMPLE_RUNNABLE: &str = concat!(
     "```bash name=\"leaf\" cache\necho tui-e2e-marker-output\n```\n",
 );
 
-/// Root's own sole block is a `service` — **experimental**, see SPEC.md's
-/// "Service blocks (experimental)". `echo` first so the process is
+/// Root's own sole block is a `service` — see SPEC.md's
+/// "Service blocks". `echo` first so the process is
 /// confirmed up (its own line reaches stdout) before the long `sleep`,
 /// same shape `crates/cli/tests/service_run_cmd.rs` already uses. Used by
 /// `services.rs`.

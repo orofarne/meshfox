@@ -6,14 +6,14 @@ Choose a format based on what the reader needs to do.
 
 | Reader’s goal | Command | Result |
 | --- | --- | --- |
-| Print the document or inspect its layout | [pdf](#node-pdf-export-experimental) | A canvas overview, paginated text, or both |
+| Print the document or inspect its layout | [pdf](#node-pdf-export) | A canvas overview, paginated text, or both |
 | Publish pages for a browser | [static](#node-usage-static) | An HTML site built from a template (experimental) |
 | Open the source and its local files in Meshfox | [pack](#node-portable-archives) | A single `.canvas.tar.xz` archive |
 
 The examples use [Hello Project](./examples/hello.canvas.md). Run the commands from the repository root. Choose new output paths to keep earlier exports.
 
 ## PDF export
-<!-- meshfox:node id="pdf-export-experimental" -->
+<!-- meshfox:node id="pdf-export" -->
 
 By default, Meshfox prints the canvas overview first, followed by the document on A4 pages. To get both in one file, omit `--mode`.
 
@@ -167,16 +167,16 @@ Meshfox checks the archive before writing files and prints the path to the entry
 ## Command help
 <!-- meshfox:node id="export-help" -->
 
-These snapshots come from earlier builds. PDF export is supported even though the saved help labels it experimental. Static HTML export remains experimental. Use `meshfox pack --help` and `meshfox unpack --help` for archive options.
+These snapshots come from earlier builds. Static HTML export remains experimental. Use `meshfox pack --help` and `meshfox unpack --help` for archive options.
 
 ```bash name="pdf-help" cache
 meshfox pdf -h
 ```
-<!-- meshfox:output name="pdf-help" -->
+<!-- meshfox:output name="pdf-help" hash="b193c48c" -->
 ```text
-exit code: 0
+exit code: 0 · 17ms
 
-Experimental: export a canvas as a PDF, via a real (headless) Chrome/Chromium — a system install is used if one can be found (`CHROME` env var, common binary names on `PATH`, well-known install locations); otherwise a pinned Chromium build is downloaded once and cached for next time. Two kinds of pages, both by default: a canvas page — every node at its own box, full body always shown (never folded, regardless of the document's own fold settings); a real authored `x`/`y`/`width` is kept exactly, everything else auto-laid-out the same way the live web UI would place it, but height always auto-sizes to the node's own real content, authored or not, so nothing is ever clipped — printed at true 1:1 CSS-px scale on its own custom-sized page rather than scaled to fit a fixed paper size, with connectors for both structural parent/child and `meshfox:edge` cross-references; then the full node tree in flow/document order (headings by depth, tags, body, target, standard A4 pagination)
+Export a canvas as a PDF, via a real (headless) Chrome/Chromium — a system install is used if one can be found (`CHROME` env var, common binary names on `PATH`, well-known install locations); otherwise a pinned Chromium build is downloaded once and cached for next time. Two kinds of pages, both by default: a canvas page — every node at its own box, full body always shown (never folded, regardless of the document's own fold settings); a real authored `x`/`y`/`width` is kept exactly, everything else auto-laid-out the same way the live web UI would place it, but height always auto-sizes to the node's own real content, authored or not, so nothing is ever clipped — printed at true 1:1 CSS-px scale on its own custom-sized page rather than scaled to fit a fixed paper size, with connectors for both structural parent/child and `meshfox:edge` cross-references; then the full node tree in flow/document order (headings by depth, tags, body, target, standard A4 pagination)
 
 Usage: meshfox pdf [OPTIONS] [CANVAS]
 
@@ -186,7 +186,9 @@ Arguments:
 Options:
       --canvas <CANVAS>  Same as the positional argument above, spelled as a flag — for parity with `run`/`node <op>`, which only accept this form
   -o, --out <OUT>        Output PDF path. Defaults to the canvas filename with its extension replaced by `.pdf`, in the same directory
+      --read-only        Serve canvases read-only: nothing is written, whether or not the files are writable. Blocks still run. Cores started this way are private to this process, so any number of them can serve one canvas side by side. Same as `MESHFOX_READ_ONLY=1`
       --force            Overwrite an existing `--out` file
+      --no-exec          Serve canvases without running anything: no blocks, services, interactive sessions or debug shells. Viewing and editing still work. Same as `MESHFOX_NO_EXEC=1`
       --mode <MODE>      Render only the canvas page or only the document page(s) instead of both (the default: canvas page first, then the document page(s)). A node with no real, authored `x`/`y`/`width`/`height` is auto-laid-out on the canvas page the same way the live web UI would place it, so this always has something to render [possible values: canvas, document]
   -h, --help             Print help (see more with '--help')
 ```
@@ -208,7 +210,9 @@ Arguments:
 
 Options:
       --canvas <CANVAS>      Same as the positional argument above, spelled as a flag — for parity with `run`/`node <op>`, which only accept this form
+      --read-only            Serve canvases read-only: nothing is written, whether or not the files are writable. Blocks still run. Cores started this way are private to this process, so any number of them can serve one canvas side by side. Same as `MESHFOX_READ_ONLY=1`
   -t, --template <TEMPLATE>  Template directory
+      --no-exec              Serve canvases without running anything: no blocks, services, interactive sessions or debug shells. Viewing and editing still work. Same as `MESHFOX_NO_EXEC=1`
   -o, --out <OUT>            Output directory. Refused if it already exists and is non-empty, unless `--force` [default: site]
       --force                Overwrite an existing, non-empty `--out` directory
       --copy-files           Copy a `file`-node's own target alongside the site (same treatment a Markdown image already gets), rewriting the link to point at the copy, for every `file` node whose rendered body still carries a plain link to its target (not `display="code"` — that's inlined already, nothing left to copy). Off by default: unresolved, as-authored links are today's behavior, unchanged unless this is passed. A target that resolves to a `.canvas.md` file is refused instead of copied, unless `--recursive` is also passed — copying an inert canvas source file into `--out` wouldn't give a reader following the link a rendered page
@@ -219,3 +223,4 @@ Options:
   -h, --help                 Print help
 ```
 <!-- /meshfox:output -->
+

@@ -35,7 +35,7 @@ pub struct CodeBlock {
     /// keypress. See SPEC.md's "Interactive (`tty`) blocks".
     pub autoclose: bool,
     /// Explicit `service` flag (`service` or `service="true"`) —
-    /// **experimental**, see SPEC.md's "Service blocks (experimental)".
+    /// see SPEC.md's "Service blocks".
     /// This block starts a long-lived background process instead of one
     /// that runs to completion: a `deps=` chain treats *spawning* it (not
     /// its eventual exit) as "done" and continues immediately, and the

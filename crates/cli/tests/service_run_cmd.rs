@@ -1,5 +1,5 @@
 //! End-to-end proof of `meshfox run`'s own `service`-block behavior (see
-//! SPEC.md's "Service blocks (experimental)"): unlike an ordinary chain,
+//! SPEC.md's "Service blocks"): unlike an ordinary chain,
 //! the process stays attached once a `service` block has been spawned —
 //! streaming its output to the console — until Ctrl-C, rather than exiting
 //! the instant the chain finishes.

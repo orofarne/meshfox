@@ -331,8 +331,7 @@ a {
 /* Toolbar's global services pill (App.tsx) — same pill shape/spot as
  * `.constraint-stats` right next to it, but a real `<button>` (constraints
  * has no global panel to open, this does — see `ServicePanel.tsx`), so it
- * needs its own reset on top of the shared pill look. **Experimental**,
- * see SPEC.md's "Service blocks (experimental)". */
+ * needs its own reset on top of the shared pill look. See SPEC.md's "Service blocks". */
 .service-stats {
   font: inherit;
   font-size: 0.75rem;
@@ -992,7 +991,7 @@ a {
 }
 
 /* A node's own `service` block(s) pill (see MeshNode.tsx's `ServiceBadge`)
- * — **experimental**, see SPEC.md's "Service blocks (experimental)". Same
+ * — see SPEC.md's "Service blocks". Same
  * spot/sizing as `.mesh-node-constraint-badge` (right after it in the title
  * bar), but a rounded-square shape and distinct glyph (●/⚠, not ✓/✗) so the
  * two are visually distinguishable when a node has both a failing
@@ -2352,8 +2351,8 @@ button > .mesh-node-running-spinner {
  * when not running, a smoothly pulsing green while it is, red (static) if
  * it crashed — the same live-or-not question `ServiceBadge`/the toolbar
  * pill answer at the node/document level, just visible right on the block
- * itself without having to open anything. **Experimental**, see SPEC.md's
- * "Service blocks (experimental)". */
+ * itself without having to open anything. See SPEC.md's
+ * "Service blocks". */
 .mesh-service-tag {
   display: inline-flex;
   align-items: center;
@@ -2696,8 +2695,7 @@ button > .mesh-node-running-spinner {
  * plain solid dot, not `[data-exit="running"]`'s pulsing one: nothing is
  * "in progress" here that a blinking indicator should keep drawing the eye
  * to, the process is just up and its own status/log now live in the
- * service panel instead. **Experimental**, see SPEC.md's "Service blocks
- * (experimental)". */
+ * service panel instead. See SPEC.md's "Service blocks". */
 .mesh-code-output[data-exit="started"] .mesh-code-output-head {
   color: var(--accent);
   opacity: 1;
@@ -3414,8 +3412,7 @@ button > .mesh-node-running-spinner {
 }
 
 /* ServicePanel.tsx — the global `service`-block list opened from any node's
- * title-bar `ServiceBadge`. **Experimental**, see SPEC.md's "Service blocks
- * (experimental)". Reuses `.vars-modal-backdrop` for its own backdrop (same
+ * title-bar `ServiceBadge`. See SPEC.md's "Service blocks". Reuses `.vars-modal-backdrop` for its own backdrop (same
  * z-index/dim-and-center shape every other modal here already uses), but
  * its own `.service-panel` card instead of `.vars-modal` — wider/taller,
  * since it has to fit a list *and* a log, not just a couple of form
