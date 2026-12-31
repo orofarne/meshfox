@@ -56,12 +56,35 @@ fn meshfox(binary: &str, dir: &Path, home: &Path) -> Command {
     command
 }
 
-/// The export `scripts/build-site.sh` runs, without `--sitemap-git-dates`
-/// for fixtures, which are not repositories.
-fn export(binary: &str, source: &Path, home: &Path, out: &Path, git_dates: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum Entry {
+    /// A fixture's `README.md`; it isn't a repository, so no git dates.
+    Fixture,
+    /// What `scripts/build-site.sh` publishes today.
+    Readme,
+    /// The new home page.
+    Site,
+}
+
+const SITE_ROUTES: &str = "[routes]\n\
+    \"PROJECT.canvas.md\" = \"project\"\n\
+    \"docs/interfaces/vscode.canvas.md\" = \"docs/interfaces/vscode\"\n\
+    \"editors/vscode/README.md\" = \"docs/interfaces/vscode/extension\"\n\
+    \"editors/vscode/README.canvas.md\" = \"project/vscode\"\n";
+
+/// The export `scripts/build-site.sh` runs, from the given entry point.
+fn export(binary: &str, source: &Path, home: &Path, out: &Path, entry: Entry) {
     let mut command = meshfox(binary, source, home);
     command
-        .args(["static", "README.md", "--template"])
+        .args([
+            "static",
+            if entry == Entry::Site {
+                "SITE.canvas.md"
+            } else {
+                "README.md"
+            },
+            "--template",
+        ])
         .arg(repository().join("site-template-paper"))
         .arg("--out")
         .arg(out)
@@ -72,8 +95,14 @@ fn export(binary: &str, source: &Path, home: &Path, out: &Path, git_dates: bool)
             "--sitemap",
             "--pretty-urls",
         ]);
-    if git_dates {
+    if entry != Entry::Fixture {
         command.arg("--sitemap-git-dates");
+    }
+    if entry == Entry::Site {
+        // The two README files of the VS Code extension clash without it.
+        let routes = home.join("routes.toml");
+        write(&routes, SITE_ROUTES);
+        command.arg("--routes").arg(routes);
     }
     println!("{command:?}");
     run(&mut command);
@@ -91,7 +120,7 @@ fn fixture(files: &[(&str, &str)]) -> PathBuf {
         &dir.join("src"),
         &dir.join("home"),
         &out,
-        false,
+        Entry::Fixture,
     );
     out
 }
@@ -330,6 +359,11 @@ fn a_route_cannot_leave_the_site_move_the_root_or_take_anothers_place() {
         ("\"docs/vscode.canvas.md\" = \".\"", "not a directory below"),
         ("\"README.md\" = \"home\"", "stays at the root"),
         ("\"missing.md\" = \"x\"", "missing.md"),
+        // One directory or two, depending on the file system.
+        (
+            "\"docs/vscode.canvas.md\" = \"Project/other\"",
+            "differ only in case",
+        ),
         // A page where the template's own stylesheet goes.
         (
             "\"docs/vscode.canvas.md\" = \"style.css\"",
@@ -432,9 +466,8 @@ fn clean_copy(into: &Path) {
     }
 }
 
-#[test]
-#[ignore = "needs duckdb, and fails while ENG-03 and broken links are open"]
-fn this_repositorys_site() {
+/// Exports a clean copy of this repository from `entry` and checks it.
+fn check_repository(entry: Entry) -> (PathBuf, Vec<String>) {
     let binary = std::env::var("MESHFOX_SITE_BIN")
         .unwrap_or_else(|_| env!("CARGO_BIN_EXE_meshfox").to_string());
     let dir = scratch("repo");
@@ -450,8 +483,12 @@ fn this_repositorys_site() {
         "events-parquet-source",
         "to-parquet",
     ]));
-    export(&binary, &source, &home, &out, true);
+    export(&binary, &source, &home, &out, entry);
     let problems = checker::check(&out, BASE_URL);
+    (out, problems)
+}
+
+fn assert_no_problems(out: &Path, problems: &[String]) {
     assert!(
         problems.is_empty(),
         "{} problem(s) in {}:\n{}",
@@ -459,5 +496,25 @@ fn this_repositorys_site() {
         out.display(),
         problems.join("\n")
     );
-    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs duckdb, and fails while the README clash and broken links are open"]
+fn this_repositorys_site() {
+    let (out, problems) = check_repository(Entry::Readme);
+    assert_no_problems(&out, &problems);
+}
+
+#[test]
+#[ignore = "needs duckdb, and fails while links in some examples are broken"]
+fn the_new_entry_site() {
+    let (out, problems) = check_repository(Entry::Site);
+    for entry in std::fs::read_dir(repository().join("examples")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        if let Some(stem) = name.strip_suffix(".canvas.md") {
+            let page = out.join("examples").join(stem).join("index.html");
+            assert!(page.is_file(), "no page for examples/{name}");
+        }
+    }
+    assert_no_problems(&out, &problems);
 }

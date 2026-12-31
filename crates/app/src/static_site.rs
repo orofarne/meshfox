@@ -236,6 +236,24 @@ fn conflicts(files: &[PlannedFile]) -> Vec<String> {
             }
         }
     }
+    // Where the file system ignores case these are one path, and where it
+    // doesn't they are two addresses a reader can't tell apart.
+    let mut spelled: HashMap<String, (&str, &str)> = HashMap::new();
+    for file in files {
+        let ends = file.dest.match_indices('/').map(|(at, _)| at);
+        for end in ends.chain([file.dest.len()]) {
+            let path = &file.dest[..end];
+            let (first, owner) = *spelled
+                .entry(path.to_lowercase())
+                .or_insert((path, &file.owner));
+            if first != path && reported.insert((owner.to_string(), file.owner.clone())) {
+                problems.push(format!(
+                    "{owner} writes {first} and {} writes {path}, which differ only in case",
+                    file.owner
+                ));
+            }
+        }
+    }
     for file in files {
         for (at, _) in file.dest.match_indices('/') {
             if let Some(parent) = taken.get(&file.dest[..at]) {
