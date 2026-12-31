@@ -157,7 +157,7 @@ pub async fn get_or_spawn(canvas_path: &Path) -> io::Result<u16> {
             }
             Resolved::Us(guard) => {
                 let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-                tokio::spawn(meshfox_server::serve_as_worker(
+                let worker = tokio::spawn(meshfox_server::serve_as_worker(
                     canvas_path.to_path_buf(),
                     0,
                     false,
@@ -166,13 +166,28 @@ pub async fn get_or_spawn(canvas_path: &Path) -> io::Result<u16> {
                     guard,
                     Some(ready_tx),
                 ));
-                return ready_rx
-                    .await
-                    .map_err(|_| io::Error::other("failed to start the worker"));
+                return ready_port(worker, ready_rx).await;
             }
         }
     }
     unreachable!("the last attempt returns")
+}
+
+/// The port an embedded worker reports once it serves. A worker that stops
+/// before that fails with its own reason, such as a canvas that doesn't parse.
+pub async fn ready_port(
+    worker: tokio::task::JoinHandle<io::Result<()>>,
+    ready: tokio::sync::oneshot::Receiver<u16>,
+) -> io::Result<u16> {
+    if let Ok(port) = ready.await {
+        return Ok(port);
+    }
+    let failed = |why: String| io::Error::other(format!("failed to start the worker{why}"));
+    Err(match worker.await {
+        Ok(Err(e)) => e,
+        Ok(Ok(())) => failed(String::new()),
+        Err(e) => failed(format!(": {e}")),
+    })
 }
 
 /// Detached execution requires a configured external coordinator to own the core.

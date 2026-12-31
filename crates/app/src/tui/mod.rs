@@ -113,7 +113,7 @@ pub async fn run(canvas_path: PathBuf, initial_node: Option<String>) -> io::Resu
             // this whole TUI session, not just the embedded worker.
             // `quiet: true` — a stray write to the shared stdout this
             // process's own alt-screen rendering owns would corrupt it.
-            tokio::spawn(meshfox_server::serve_as_worker(
+            let worker = tokio::spawn(meshfox_server::serve_as_worker(
                 canvas_path.clone(),
                 0,
                 false,
@@ -122,16 +122,16 @@ pub async fn run(canvas_path: PathBuf, initial_node: Option<String>) -> io::Resu
                 guard,
                 Some(ready_tx),
             ));
-            match ready_rx.await {
+            match crate::coordinator::ready_port(worker, ready_rx).await {
                 Ok(port) => Some(port),
-                Err(_) => {
+                Err(e) => {
                     disable_raw_mode()?;
                     execute!(
                         terminal.backend_mut(),
                         LeaveAlternateScreen,
                         DisableMouseCapture
                     )?;
-                    return Err(io::Error::other("failed to start the worker"));
+                    return Err(e);
                 }
             }
         }

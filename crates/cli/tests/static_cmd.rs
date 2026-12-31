@@ -1113,3 +1113,38 @@ fn pretty_urls_changes_links_between_pages_but_not_the_files_written() {
     let _ = std::fs::remove_dir_all(&template_dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The canvas's own problem, not only that its worker didn't start.
+#[test]
+fn a_linked_canvas_that_does_not_parse_says_why() {
+    let template_dir = unique_dir("template");
+    write_file(&template_dir.join("index.html.tera"), "{{ site.title }}");
+    let dir = unique_dir("canvas");
+    write_file(
+        &dir.join("doc.canvas.md"),
+        "<!-- meshfox:canvas -->\n# Root\n<!-- meshfox:node id=\"root\" -->\n\n\
+         ## Other\n<!-- meshfox:node id=\"other\" type=\"file\" -->\n\n[other](./other.canvas.md)\n",
+    );
+    write_file(
+        &dir.join("other.canvas.md"),
+        "<!-- meshfox:canvas -->\n# Other\n<!-- meshfox:node id=\"root\" -->\n\n\
+         ## Bad\n<!-- meshfox:node id=\"bad\" type=\"link\" -->\n\nno link here\n",
+    );
+
+    let output = meshfox()
+        .args(["static"])
+        .arg(dir.join("doc.canvas.md"))
+        .arg("--template")
+        .arg(&template_dir)
+        .arg("--out")
+        .arg(unique_dir("out"))
+        .args(["--copy-files", "--recursive"])
+        .env("MESHFOX_SERVER_SOCKET", "")
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("other.canvas.md"), "{stderr}");
+    assert!(stderr.contains("link node \"bad\""), "{stderr}");
+}
