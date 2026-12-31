@@ -1461,3 +1461,79 @@ test("the document option ticked in the page is written to the document and appl
   await expect(page.locator(".mesh-canvas-document")).toBeVisible();
   await expect(page.locator(".react-flow")).toHaveCount(0);
 });
+
+const EXAMPLES = JSON.parse(fs.readFileSync(path.join(REPO, "web/wasm-editor/examples.json"), "utf8")) as string[];
+
+const title = (id: string) => /^# (.+)$/m.exec(fs.readFileSync(path.join(REPO, "examples", id), "utf8"))![1];
+
+test.describe("built-in examples", () => {
+  for (const id of EXAMPLES) {
+    test(`${id} opens as a local copy, with nothing loaded from elsewhere`, async ({ page, baseURL }) => {
+      const elsewhere: string[] = [];
+      page.on("request", (r) => {
+        const url = r.url();
+        if (!url.startsWith(baseURL!) && !url.startsWith("data:") && !url.startsWith("blob:")) elsewhere.push(url);
+      });
+      await page.goto(`/?example=${id}`);
+      await expect(page.locator(".react-flow__node, .mesh-document").first()).toBeVisible();
+      await expect(page.locator("#wasm-pill")).toContainText("in your browser");
+      await expect(page.locator("#wasm-pill")).not.toContainText("missing");
+      await expect(page.getByRole("button", { name: /^Run( |$)/ })).toHaveCount(0);
+      expect((await canvasJson(page)).nodes.length).toBeGreaterThan(0);
+      expect(elsewhere).toEqual([]);
+    });
+  }
+
+  test("the launcher lists them, and Back returns to it", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#examples button")).toHaveText(EXAMPLES.map(title));
+    await page.getByRole("button", { name: title("forms.canvas.md") }).click();
+    await expect(page.locator("#wasm-pill")).toBeVisible();
+    await expect(page).toHaveURL(/\?example=forms\.canvas\.md$/);
+    await page.goBack();
+    await expect(page.locator("#launcher")).toBeVisible();
+    await expect(page).not.toHaveURL(/example=/);
+  });
+
+  for (const id of ["no-such.canvas.md", "https://example.com/x.canvas.md", "../README.md", "__proto__"]) {
+    test(`?example=${id} says there is no such example`, async ({ page }) => {
+      const requested: string[] = [];
+      page.on("request", (r) => requested.push(r.url()));
+      await page.goto(`/?example=${encodeURIComponent(id)}`);
+      await expect(page.locator("#status")).toContainText(`There is no example called “${id}”`);
+      await expect(page.locator("#examples")).toBeVisible();
+      expect(requested.filter((u) => u.includes("example.com/x") && !u.includes("?example="))).toEqual([]);
+    });
+  }
+
+  test("edits stay in a copy, and leaving with them asks first", async ({ page }) => {
+    const id = "single-node.canvas.md";
+    const original = fs.readFileSync(path.join(REPO, "examples", id), "utf8");
+    await page.goto(`/?example=${id}`);
+    await expect(page.locator("#wasm-pill")).toBeVisible();
+    const edited = `${original}\nAn edit of mine.\n`;
+    const status = await page.evaluate(async (body) => {
+      const current = await fetch("api/canvas/raw");
+      const response = await fetch("api/canvas/raw", {
+        method: "PUT",
+        headers: { "if-match": current.headers.get("etag")! },
+        body,
+      });
+      return response.status;
+    }, edited);
+    expect(status).toBeLessThan(300);
+    await expect(page.locator("#wasm-pill")).toContainText("unsaved changes");
+
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.type());
+      void dialog.dismiss();
+    });
+    // Firefox and WebKit only ask about a page the user has touched.
+    await page.locator("#wasm-pill > span").click();
+    await page.evaluate(() => void (location.href = "?example=forms.canvas.md"));
+    await expect.poll(() => asked).toEqual(["beforeunload"]);
+    await expect(page.locator("#wasm-pill")).toContainText("unsaved changes");
+    expect(fs.readFileSync(path.join(REPO, "examples", id), "utf8")).toBe(original);
+  });
+});

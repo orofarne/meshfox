@@ -64,10 +64,24 @@ where the browser lets a page write to a file: Chromium) writes into a file you
 choose once, then again without asking. Only the canvas text is kept — it is the
 only file the editor changes.
 
-Browser history: opening a document pushes a history entry (the URL is left
+Browser history: opening a document pushes a history entry (the path is left
 alone, since the app's relative `api/...` requests depend on it), so Back
 returns to the launcher. A document lives only in memory, so a reload, or
-Forward onto a document that is gone, lands on the launcher with a note.
+Forward onto a document that is gone, lands on the launcher with a note; an
+example, named by the address, opens again.
+
+## Built-in examples
+
+`examples.json` names the files of `examples/` built into the editor. The id of
+an example is its file name (`forms.canvas.md`); renaming the file changes it,
+and there are no aliases. The build (`examplesPlugin.ts`) fails on a name that
+is listed twice or has no file. Add only a file that opens alone (no `file` or
+`include` nodes; an ordinary link to a neighbour is fine), shows nothing from
+another site, and is worth reading without running anything.
+
+The launcher lists them, and `?example=<id>` opens one directly. It opens a
+copy, with a draft of its own like any document; an unknown id gets a message,
+and is never treated as a path or an address.
 
 ## How it works
 

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import fs from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
+import { examplesPlugin } from "./wasm-editor/examplesPlugin.ts";
 import { headersFile, SECURITY_HEADERS } from "./wasm-editor/securityHeaders.ts";
 
 // The in-browser build: the same app as `vite.config.ts`, but its entry is
@@ -36,7 +37,7 @@ const writeHeaders: Plugin = {
 
 export default defineConfig({
   base: "./",
-  plugins: [react(), pageAsIndex, writeHeaders],
+  plugins: [react(), examplesPlugin(), pageAsIndex, writeHeaders],
   build: {
     outDir: "dist-wasm",
     emptyOutDir: true,

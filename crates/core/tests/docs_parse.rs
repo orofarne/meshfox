@@ -278,3 +278,36 @@ fn the_guides_index_lists_the_guides_and_they_keep_every_topic() {
         assert_eq!(holders, 1, "topic {topic:?} is in {holders} guides");
     }
 }
+
+/// What the online editor offers as examples: each opens alone, with nothing
+/// beside it and nothing fetched from anywhere.
+#[test]
+fn the_editors_examples_stand_alone() {
+    let list = repo_root().join("web/wasm-editor/examples.json");
+    let list = std::fs::read_to_string(list).expect("examples.json");
+    // A list of plain file names, so no JSON parser is needed here.
+    let ids: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert!(!ids.is_empty(), "{list}");
+    let mut seen = std::collections::HashSet::new();
+    for id in ids {
+        assert!(seen.insert(id), "{id} is listed twice");
+        let name = format!("examples/{id}");
+        for node in load(&name).nodes {
+            assert!(
+                !matches!(node.node_type, NodeType::File | NodeType::Include),
+                "{name}: {:?} needs a neighbouring file",
+                node.id
+            );
+            for external in ["](http", "src=\"http"] {
+                let images = node.text.split("![").skip(1);
+                assert!(
+                    !images
+                        .filter_map(|rest| rest.split_once(')'))
+                        .any(|(image, _)| image.contains(external)),
+                    "{name}: {:?} shows a picture from another site",
+                    node.id
+                );
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@
 // launcher), and Forward to a document that is gone lands on the launcher with
 // a note instead of a blank page.
 import init, * as wasmApi from "../../crates/wasm/pkg/meshfox_wasm.js";
+import examples from "virtual:meshfox-examples";
 import { addPicked } from "./add";
 import { describeProgress, fetchWithProgress, fraction, type EngineProgress } from "./engine";
 import { createRenderer, installBackend, unsupportedBrowser, type Backend, type Document, type IncludeWarning } from "./backend";
@@ -456,9 +457,11 @@ async function start(doc: Document) {
   }
   const backend = installBackend(wasmApi, doc, render);
   document.getElementById("launcher")?.remove();
-  // The URL stays as it is: the app's own relative `api/...` requests (and the
-  // fetch interception) depend on it.
-  history.pushState({ meshfox: "document", path: doc.path } satisfies HistoryState, "");
+  // The path stays as it is: the app's own relative `api/...` requests (and the
+  // fetch interception) depend on it. An example's query names it, so the
+  // address can be shared and reloaded.
+  const example = doc.key?.startsWith("example:") ? `?example=${encodeURIComponent(doc.path)}` : "";
+  history.pushState({ meshfox: "document", path: doc.path } satisfies HistoryState, "", example || undefined);
   documentOpen = true;
   shown = { doc, backend };
   backend.navigate = (path, fragment) => switchTo(doc, backend, () => backend.open(path), { push: true, fragment });
@@ -512,6 +515,39 @@ async function chooseAndStart(picked: Picked) {
     ),
   );
   status([`${picked.files.size} files read`, skippedNote(picked.skipped)].filter(Boolean).join("; ") + ".");
+}
+
+/** Opens a copy of a built-in example, by its file name. The id only picks
+ * from the built-in list: it is never a path or an address to load. */
+async function openExample(id: string) {
+  const example = examples.find((e) => e.id === id);
+  if (!example) {
+    status(`There is no example called “${id.slice(0, 80)}”. Pick one from the list above.`, true);
+    return;
+  }
+  status(engine.done ? "Reading…" : "Waiting for the engine…");
+  const files = new VirtualFiles();
+  files.set(id, example.text);
+  await start({ path: id, files, key: `example:${id}` });
+}
+
+function exampleList(): HTMLElement {
+  return el(
+    "div",
+    { id: "examples" },
+    el("h2", { textContent: "Or look at an example" }),
+    el(
+      "div",
+      { className: "list" },
+      ...examples.map(({ id, text }) =>
+        el("button", {
+          textContent: /^# (.+)$/m.exec(text)?.[1] ?? id,
+          title: id,
+          onclick: () => void openExample(id).catch((e) => status(String(e), true)),
+        }),
+      ),
+    ),
+  );
 }
 
 /** What the page does with a file, in plain words: the answer to "is this safe
@@ -631,6 +667,7 @@ function launcher(note?: string) {
         drop,
         fresh,
         el("div", { id: "drafts" }),
+        exampleList(),
         filePicker,
         folderPicker,
         el("div", { id: "choices" }),
@@ -693,7 +730,12 @@ document.head.append(el("style", { textContent: STYLE }));
 // "document" entry is recognised).
 const arrivedOnDocument = (history.state as HistoryState)?.meshfox === "document";
 history.replaceState({ meshfox: "launcher" } satisfies HistoryState, "");
-launcher(arrivedOnDocument ? "That document was only in memory. Open it again to continue." : undefined);
+// `?example=<id>` opens that example at once (what a link from the site does).
+// A reload of an open example comes back to it, with any unsaved draft offered.
+const wanted = new URLSearchParams(location.search).get("example");
+if (wanted !== null) history.replaceState({ meshfox: "launcher" } satisfies HistoryState, "", location.pathname);
+launcher(arrivedOnDocument && wanted === null ? "That document was only in memory. Open it again to continue." : undefined);
+if (wanted !== null) void openExample(wanted).catch((e) => status(String(e), true));
 
 window.addEventListener("beforeunload", (event) => {
   if (documentOpen && !discarding && unsaved()) {
