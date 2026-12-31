@@ -131,7 +131,7 @@ image_protocol = "halfblocks"
 image_colors = 256
 ```
 
-Press `e` and then `Ctrl+O` to open the file in Neovim at the current line. With this clipboard setting, you can copy text manually even if your terminal blocks OSC 52.
+Press `e` to open the selected node’s source in Neovim. From the built-in editor, Ctrl+O opens the configured external editor. With this clipboard setting, you can copy text manually even if your terminal blocks OSC 52.
 
 ## File opening rules
 <!-- meshfox:node id="file-opening-rules" -->

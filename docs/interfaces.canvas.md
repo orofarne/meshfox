@@ -22,7 +22,7 @@ For scripts and CI, see the [command-line reference](../CLI.canvas.md). The page
 ## Web UI
 <!-- meshfox:node id="web-ui" type="file" -->
 
-[Open a local canvas, run a chain, or serve a directory](./interfaces/web.canvas.md)
+[Run a chain locally or configure the HTTP gateway and reverse proxy](./interfaces/web.canvas.md)
 
 ## Online editor
 <!-- meshfox:node id="online-editor" type="file" -->
@@ -32,12 +32,12 @@ For scripts and CI, see the [command-line reference](../CLI.canvas.md). The page
 ## Terminal UI
 <!-- meshfox:node id="terminal-ui" type="file" -->
 
-[Navigate, run blocks, and edit source from the keyboard](./interfaces/tui.canvas.md)
+[Navigate, inspect runs, resolve edits, and configure terminal themes](./interfaces/tui.canvas.md)
 
 ## MCP server
 <!-- meshfox:node id="mcp-server" type="file" -->
 
-[Connect an agent and check a decision in project memory](./interfaces/mcp.canvas.md)
+[Connect an agent, inspect MCP tools, and follow a run](./interfaces/mcp.canvas.md)
 
 ## VS Code
 <!-- meshfox:node id="vs-code" type="file" -->
