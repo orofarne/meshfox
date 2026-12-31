@@ -55,6 +55,7 @@ interface BlockInfo {
 export function buildBlockGraph(canvas: CanvasDoc): Map<string, BlockInfo> {
   const graph = new Map<string, BlockInfo>();
   for (const node of canvas.nodes) {
+    if (node.plainMarkdownInclude) continue;
     for (const seg of parseBody(node.text, node.id)) {
       if (seg.type !== "code") continue;
       const addr = { nodeId: node.id, blockName: seg.name };

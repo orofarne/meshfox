@@ -41,7 +41,7 @@ fn meshfox() -> Command {
 }
 
 #[test]
-fn run_finds_and_reports_the_cwd_of_a_block_inside_an_included_node_without_caching() {
+fn an_included_file_gives_the_host_nothing_to_run_or_declare() {
     let dir = unique_dir();
     std::fs::write(
         dir.join("child.canvas.md"),
@@ -62,10 +62,7 @@ fn run_finds_and_reports_the_cwd_of_a_block_inside_an_included_node_without_cach
     )
     .unwrap();
 
-    // `child.canvas.md`'s own content (headings and all) is dumped
-    // verbatim into the `child` node's own body — no separate `child/root`/
-    // `child/leaf` nodes exist, so `report` is addressed directly under
-    // `child`, the include node's own id.
+    // The included blocks are not the host's to run.
     let output = meshfox()
         .arg("run")
         .arg("--canvas")
@@ -74,27 +71,9 @@ fn run_finds_and_reports_the_cwd_of_a_block_inside_an_included_node_without_cach
         .arg("report")
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    // Ran with the *included* file's own directory as `PWD` — same
-    // directory `child.canvas.md` itself lives in.
-    let want_cwd = dir.canonicalize().unwrap();
-    assert!(
-        stdout.contains(&want_cwd.to_string_lossy().into_owned()),
-        "stdout: {stdout}"
-    );
-
-    // Never cached, even with `cache` set on the fence: the include node's
-    // real on-disk body is just the bare link — there's nowhere to write a
-    // `meshfox:output` comment without clobbering it, so this run streams
-    // its output live and leaves the file untouched, same as it would for
-    // any other body edit attempted on this node (see
-    // `update_node_on_a_plain_markdown_include_rejects_a_text_edit_with_a_clear_reason`
-    // in `crates/server/src/lib.rs`).
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("report"), "stderr: {stderr}");
     let base_after = std::fs::read_to_string(&base_path).unwrap();
     assert!(!base_after.contains("meshfox:output"));
 
@@ -351,4 +330,49 @@ fn terminal_status_never_writes_control_sequences_to_redirected_output() {
         assert!(!output.stdout.windows(2).any(|w| w == b"\x1b]"));
         assert!(!output.stderr.windows(2).any(|w| w == b"\x1b]"));
     }
+}
+
+/// The same holds for ordinary Markdown, and a name declared in both files is
+/// not a clash: the included declaration doesn't exist for the host.
+#[test]
+fn an_included_variable_does_not_clash_with_the_hosts_own() {
+    let dir = unique_dir();
+    std::fs::write(
+        dir.join("lib.md"),
+        concat!(
+            "# Lib\n\n<!-- meshfox:var name=\"TARGET\" default=\"from-lib\" -->\n",
+            "<!-- meshfox:var name=\"LIB_ONLY\" required -->\n\n",
+            "```bash name=\"lib\" env=\"$LIB_ONLY\"\necho lib-ran\n```\n",
+        ),
+    )
+    .unwrap();
+    let base_path = dir.join("host.canvas.md");
+    std::fs::write(
+        &base_path,
+        concat!(
+            "<!-- meshfox:canvas -->\n# Host\n<!-- meshfox:node id=\"root\" -->\n\n",
+            "<!-- meshfox:var name=\"TARGET\" default=\"from-host\" -->\n\n",
+            "```bash name=\"host\" env=\"$TARGET\"\necho \"host=$TARGET\"\n```\n\n",
+            "## Inc\n<!-- meshfox:node id=\"inc\" type=\"include\" -->\n\n[lib](lib.md)\n",
+        ),
+    )
+    .unwrap();
+    let run = |args: &[&str]| meshfox().arg(&base_path).args(args).output().unwrap();
+
+    let validated = meshfox().arg("validate").arg(&base_path).status().unwrap();
+    assert!(validated.success());
+    let host = run(&["run", "host"]);
+    let stdout = String::from_utf8_lossy(&host.stdout);
+    assert!(
+        host.status.success() && stdout.contains("host=from-host"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&host.stderr)
+    );
+    let included = run(&["run", "inc", "lib"]);
+    assert!(!included.status.success());
+    assert!(!String::from_utf8_lossy(&included.stdout).contains("lib-ran"));
+    let listed = run(&["list"]);
+    assert!(!String::from_utf8_lossy(&listed.stdout).contains("lib"));
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

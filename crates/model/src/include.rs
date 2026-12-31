@@ -12,9 +12,12 @@
 //! top-level `include` node expanded in memory. `check` never calls this —
 //! it works on a single file's raw text directly, and sees a bare
 //! `[label](target)` link, same as `file`/`link`. Consumers that want the
-//! resolved view — the server (before serving `GET /api/canvas`),
-//! `run`/the TUI (to run a block living in an include node's own dumped
-//! body) — call it directly.
+//! resolved view — the server (before serving `GET /api/canvas`), the TUI,
+//! static export — call it directly.
+//!
+//! The pulled-in text is for reading only: every scanner of blocks,
+//! variables and other declarations goes through `Node::own_text`, which is
+//! empty for it.
 
 use crate::canvas::{Canvas, NodeType};
 use crate::mdcanvas;

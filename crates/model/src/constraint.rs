@@ -195,7 +195,7 @@ pub fn evaluate_with_access(
     let globals = globals();
     let mut results = Vec::new();
     for node in &canvas.nodes {
-        let blocks = crate::fence::scan_constraint_blocks(&node.text);
+        let blocks = crate::fence::scan_constraint_blocks(node.own_text());
         let total = blocks.len();
         for (i, block) in blocks.into_iter().enumerate() {
             let prelude = format!("{prelude}{}", vars.prelude_for(canvas, &node.id));

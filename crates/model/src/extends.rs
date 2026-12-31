@@ -37,7 +37,7 @@ pub(crate) fn find_parent(node: &Node, name: &str, owner: &str) -> Result<CodeBl
             node.id
         ));
     }
-    crate::fence::scan_runnable_blocks(&node.id, &node.text)
+    crate::fence::scan_runnable_blocks(&node.id, node.own_text())
         .into_iter()
         .find(|b| b.name.as_deref() == Some(name))
         .ok_or_else(|| {

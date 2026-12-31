@@ -948,7 +948,7 @@ fn scan_all_var_decls(canvas: &Canvas) -> Result<Vec<ScannedVar>, VarsError> {
     let mut out = Vec::new();
     for node in &canvas.nodes {
         let is_root = node.parent.is_none();
-        for mut decl in scan_var_decls(&node.text)? {
+        for mut decl in scan_var_decls(node.own_text())? {
             decl.scoped = !is_root;
             // A bare `from="block-name"` (no `node-id/`) means a block in
             // the *same node this var is declared in* — same convention
@@ -978,7 +978,9 @@ fn scan_all_var_decls(canvas: &Canvas) -> Result<Vec<ScannedVar>, VarsError> {
                 .node_id
                 .as_deref()
                 .and_then(|id| canvas.node(id))
-                .and_then(|n| crate::fence::named_fence_text(&n.text, &content.block.block_name));
+                .and_then(|n| {
+                    crate::fence::named_fence_text(n.own_text(), &content.block.block_name)
+                });
         }
     }
     Ok(out)

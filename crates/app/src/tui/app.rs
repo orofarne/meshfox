@@ -4005,7 +4005,7 @@ impl App {
             .filter_map(|b| b.name.map(|name| (b.span.start, name)))
             .collect();
         positions.extend(
-            meshfox_core::fence::scan_render_blocks(&node.text)
+            meshfox_core::fence::scan_render_blocks(node.own_text())
                 .into_iter()
                 .take(node.render_results.len())
                 .enumerate()

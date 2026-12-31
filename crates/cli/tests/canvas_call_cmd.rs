@@ -130,13 +130,12 @@ fn native_yaml_options_and_bound_arguments_are_applied() {
 }
 
 #[test]
-fn native_included_block_resolves_canvas_relative_to_its_document() {
+fn a_call_inside_an_included_file_is_not_the_hosts_to_run() {
     let (dir, parent) = fixture("```bash name=work\necho correct-child\n```", "", "");
     let include = dir.join("included");
     std::fs::create_dir_all(&include).unwrap();
     std::fs::write(include.join("calls.md"), "<!-- meshfox:canvas -->\n# Calls\n<!-- meshfox:node id=\"calls\" -->\n```meshfox name=invoke\ncanvas: ../child.md\nrun: work\n```\n").unwrap();
     std::fs::write(&parent, "<!-- meshfox:canvas -->\n# Parent\n<!-- meshfox:node id=\"root\" -->\n## Included\n<!-- meshfox:node id=\"included\" type=\"include\" -->\n[calls](included/calls.md)\n").unwrap();
-    // The include node owns its source's root body.
     let binary = env!("CARGO_BIN_EXE_meshfox");
     let out = Command::new(binary)
         .env("HOME", &dir)
@@ -145,12 +144,8 @@ fn native_included_block_resolves_canvas_relative_to_its_document() {
         .args(["run", "included", "invoke"])
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(String::from_utf8_lossy(&out.stdout).contains("correct-child"));
+    assert!(!out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("correct-child"));
 }
 
 #[test]

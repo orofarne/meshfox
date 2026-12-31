@@ -124,7 +124,7 @@ pub fn unknown_option_attr(markdown: &str) -> Option<crate::attrs::UnknownAttrEr
 pub fn declared_options(canvas: &Canvas) -> Result<Vec<String>, OptionsError> {
     let mut root_names = Vec::new();
     for node in &canvas.nodes {
-        let names = scan_option_decls(&node.text)?;
+        let names = scan_option_decls(node.own_text())?;
         if node.parent.is_none() {
             root_names = names;
         } else if let Some(first) = names.into_iter().next() {

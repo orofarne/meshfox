@@ -40,7 +40,7 @@ fn meshfox() -> Command {
 }
 
 #[test]
-fn check_catches_a_failing_constraint_inside_an_included_canvas() {
+fn check_does_not_run_an_included_canvas_constraints() {
     let dir = unique_dir("fail");
     write_file(
         &dir.join("child.canvas.md"),
@@ -60,22 +60,12 @@ fn check_catches_a_failing_constraint_inside_an_included_canvas() {
 
     let output = meshfox().arg("check").arg(&base).output().unwrap();
     assert!(
-        !output.status.success(),
-        "expected a non-zero exit for a failing constraint"
+        output.status.success(),
+        "an included file's constraint is not the host's: {}",
+        String::from_utf8_lossy(&output.stderr)
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    // The constraint fence lives in the include target's own dumped-in
-    // text, addressed under the include node's own id ("child") — proof
-    // `check` actually reached inside the include rather than only
-    // looking at `base.canvas.md`'s own (constraint-free) content.
-    assert!(
-        stderr.contains("child"),
-        "expected the include node's own label in stderr, got: {stderr}"
-    );
-    assert!(
-        stderr.contains("always fails"),
-        "expected the fail() message in stderr, got: {stderr}"
-    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

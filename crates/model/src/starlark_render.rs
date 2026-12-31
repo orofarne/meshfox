@@ -38,7 +38,7 @@ pub fn annotate(
     if !canvas
         .nodes
         .iter()
-        .any(|n| !crate::fence::scan_render_blocks(&n.text).is_empty())
+        .any(|n| !crate::fence::scan_render_blocks(n.own_text()).is_empty())
     {
         for node in &mut canvas.nodes {
             node.render_results.clear();
@@ -61,7 +61,7 @@ pub fn annotate(
         .map(|n| vars.prelude_for(canvas, &n.id))
         .collect();
     for (node, vars_prelude) in canvas.nodes.iter_mut().zip(var_preludes) {
-        node.render_results = crate::fence::scan_render_blocks(&node.text)
+        node.render_results = crate::fence::scan_render_blocks(node.own_text())
             .into_iter()
             .enumerate()
             .map(|(i, block)| {

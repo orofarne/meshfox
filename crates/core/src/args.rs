@@ -121,7 +121,7 @@ pub fn scan_signatures(node_id: &str, markdown: &str) -> Result<Vec<Signature>, 
 /// [`scan_signatures`] for a whole node, so a runnable `file` node's
 /// implicit block (its link line) can carry a signature like a fence.
 pub fn scan_node_signatures(node: &crate::canvas::Node) -> Result<Vec<Signature>, ArgsError> {
-    scan_signatures_for(&node.id, &node.text, node.runnable_blocks())
+    scan_signatures_for(&node.id, node.own_text(), node.runnable_blocks())
 }
 
 fn scan_signatures_for(

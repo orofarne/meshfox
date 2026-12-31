@@ -15,7 +15,7 @@ pub fn warnings(canvas: &Canvas) -> Result<Vec<Warning>, VarsError> {
     let by_name: HashMap<&str, &VarDecl> = decls.iter().map(|d| (d.name.as_str(), d)).collect();
     let mut out = Vec::new();
     for node in &canvas.nodes {
-        for name in crate::vars::deprecated_session_vars(&node.text) {
+        for name in crate::vars::deprecated_session_vars(node.own_text()) {
             out.push(Warning {
                 code: "deprecated-session",
                 node_id: node.id.clone(),

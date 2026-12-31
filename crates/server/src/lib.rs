@@ -490,7 +490,7 @@ impl AppState {
         let event = if resolved_canvas_in(Some(self), raw, &self.canvas_path).is_ok_and(|c| {
             c.nodes
                 .iter()
-                .any(|n| !meshfox_core::fence::scan_render_blocks(&n.text).is_empty())
+                .any(|n| !meshfox_core::fence::scan_render_blocks(n.own_text()).is_empty())
         }) {
             ServerEvent::Changed
         } else {
@@ -2394,8 +2394,8 @@ impl WatchPlan {
             .filter(|c| {
                 c.nodes.iter().any(|n| {
                     n.node_type == NodeType::Include
-                        || !meshfox_core::fence::scan_constraint_blocks(&n.text).is_empty()
-                        || !meshfox_core::fence::scan_render_blocks(&n.text).is_empty()
+                        || !meshfox_core::fence::scan_constraint_blocks(n.own_text()).is_empty()
+                        || !meshfox_core::fence::scan_render_blocks(n.own_text()).is_empty()
                 })
             })
             .or_else(|| {
@@ -18016,16 +18016,10 @@ mod run_block_ws_tests {
         let _ = std::fs::remove_file(&canvas_path);
     }
 
-    /// Regression test: a runnable, `cache`-flagged fence living inside an
-    /// `include` node's own dumped-in body used to have its cache write-back
-    /// naively patch the *include node's own body* in the primary file —
-    /// clobbering its real content (a bare `[label](target)` link) with the
-    /// dumped text plus a `meshfox:output` comment, corrupting the include
-    /// outright (a real bug, caught by running `meshfox run` against exactly
-    /// this shape by hand). The block still runs, with the target file's own
-    /// directory as `PWD` — only the cache write-back is skipped.
+    /// A block in an included file is not the host's: asking for it fails and
+    /// leaves the host file alone.
     #[tokio::test]
-    async fn a_cacheable_block_inside_an_include_runs_but_is_never_cached() {
+    async fn a_block_inside_an_include_cannot_be_run() {
         let dir = std::env::temp_dir().join(format!(
             "meshfox-run-include-nocache-test-{}",
             uuid::Uuid::new_v4()
@@ -18053,23 +18047,11 @@ mod run_block_ws_tests {
         let addr = spawn_test_server(base_path.clone()).await;
         let events = run_ws_events(addr, "path=child&block=report&persist=true").await;
 
-        let step_end = events
-            .iter()
-            .find(|e| e["type"] == "step-end")
-            .unwrap_or_else(|| panic!("expected a step-end event, got: {events:?}"));
-        assert_eq!(step_end["exitCode"], 0, "events: {events:?}");
-        let output_event = events
-            .iter()
-            .find(|e| e["type"] == "output")
-            .unwrap_or_else(|| panic!("expected an output event, got: {events:?}"));
-        assert_eq!(
-            output_event["text"],
-            dir.canonicalize().unwrap().to_string_lossy().as_ref(),
-            "events: {events:?}"
+        assert!(
+            !events.iter().any(|e| e["type"] == "step-end"),
+            "nothing may run: {events:?}"
         );
 
-        // Untouched — the include node's own body is still just the link,
-        // not clobbered with the dumped content plus a cache comment.
         let base_after = std::fs::read_to_string(&base_path).unwrap();
         assert_eq!(base_after, base_before, "base.canvas.md was mutated");
 

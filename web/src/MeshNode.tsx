@@ -2738,7 +2738,8 @@ function LinkPreviewCard({ target }: { target: string }) {
  * draft — possibly invalid, definitely unsaved — text, not something safe
  * to offer execution controls for.
  */
-export function NodeBodyPreview({ text }: { text: string }) {
+export function NodeBodyPreview({ text, assetBase }: { text: string; assetBase?: string }) {
+  const components = useMemo(() => makeMarkdownComponents(assetBase), [assetBase]);
   const segments = parseBody(text, "preview");
   const wheelRef = useStopWheelIfScrollable<HTMLDivElement>();
   return (
@@ -2750,7 +2751,7 @@ export function NodeBodyPreview({ text }: { text: string }) {
               key={`markdown-${i}`}
               remarkPlugins={[remarkGfm, mathRemarkPlugin, remarkImageAttrs, remarkColorSpans, remarkSubSup, remarkGfmAlerts]}
         rehypePlugins={mathRehypePlugins}
-              components={markdownComponents}
+              components={components}
               urlTransform={allowDataImageUrls}
             >
               {seg.content}
@@ -2883,6 +2884,11 @@ function MeshNodeBody({ data, nodeId }: { data: MeshNodeData; nodeId: string }) 
   let markdownIdx = 0;
   let constraintIdx = 0;
   let renderIdx = 0;
+  // What an `include` pulls in is there to be read: its fences have nothing to
+  // run or fill in.
+  if (data.plainMarkdownInclude) {
+    return <NodeBodyPreview text={data.text} assetBase={data.assetBase} />;
+  }
   return (
     <div className={`mesh-node-body ${TEXT_NOPAN}`} ref={wheelRef}>
       {segments.map((seg) => {
@@ -3351,7 +3357,7 @@ export function MeshNode({ id, data, selected }: NodeProps & { data: MeshNodeDat
   // `CodeSegment.tty`), so `quickRunIsTty` only checks `quickRunBlock`.
   // `null` when neither applies (nothing to quick-run) — the button just
   // isn't shown.
-  const quickRunBlock = isTextNode ? defaultBlock(data.text, id) : null;
+  const quickRunBlock = isTextNode && !data.plainMarkdownInclude ? defaultBlock(data.text, id) : null;
   const fileRunName = data.nodeType === "file" && data.interpreter && data.target ? id : null;
   const quickRunBlockName = data.noExec ? null : (quickRunBlock?.name ?? fileRunName);
   // A `tty` block needs `onRunTty` (opens a real terminal over its own

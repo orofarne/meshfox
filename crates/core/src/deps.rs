@@ -1207,7 +1207,7 @@ pub fn validate(canvas: &Canvas) -> Result<(), DepsError> {
         }
     }
     for node in &canvas.nodes {
-        for block in crate::fence::scan_render_blocks(&node.text) {
+        for block in crate::fence::scan_render_blocks(node.own_text()) {
             if let Some(error) = block.error {
                 return Err(DepsError::StarlarkRender(node.id.clone(), error));
             }

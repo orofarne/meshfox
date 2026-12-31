@@ -81,7 +81,7 @@ pub fn scan_tag_color_decls(markdown: &str) -> Result<Vec<(String, String)>, Tag
 pub fn declared_tag_colors(canvas: &Canvas) -> Result<HashMap<String, String>, TagColorError> {
     let mut root_decls = Vec::new();
     for node in &canvas.nodes {
-        let decls = scan_tag_color_decls(&node.text)?;
+        let decls = scan_tag_color_decls(node.own_text())?;
         if node.parent.is_none() {
             root_decls = decls;
         } else if let Some((tag, _)) = decls.into_iter().next() {

@@ -1142,6 +1142,7 @@ export default function App() {
   const ttyBlockKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const node of canvas?.nodes ?? []) {
+      if (node.plainMarkdownInclude) continue;
       for (const segment of parseBody(node.text, node.id)) {
         if (segment.type === "code" && segment.tty) keys.add(`${node.id}::${segment.name}`);
       }

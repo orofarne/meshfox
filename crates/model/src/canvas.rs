@@ -476,6 +476,17 @@ impl Node {
                 .is_some_and(|i| !i.trim().is_empty())
     }
 
+    /// The body to read blocks, variables and other declarations from. Empty
+    /// for an `include`: what it pulls in is there to be read by a person,
+    /// and gives the including document nothing to run or declare.
+    pub fn own_text(&self) -> &str {
+        if self.plain_markdown_include {
+            ""
+        } else {
+            &self.text
+        }
+    }
+
     /// The node's runnable blocks: what `scan_runnable_blocks` finds in its
     /// body, or — for a runnable `file` node — its one implicit block
     /// (`crate::fence::target_block`), named after the node and reading its
@@ -486,7 +497,7 @@ impl Node {
         if self.is_runnable_file() {
             vec![crate::fence::target_block(self)]
         } else {
-            let mut blocks = crate::fence::scan_runnable_blocks(&self.id, &self.text);
+            let mut blocks = crate::fence::scan_runnable_blocks(&self.id, self.own_text());
             for block in &mut blocks {
                 let Some(ext) = block.name.as_deref().and_then(|n| self.extended.get(n)) else {
                     continue;
@@ -588,7 +599,7 @@ impl Canvas {
             if node.is_runnable_file() {
                 continue;
             }
-            for block in crate::fence::scan_runnable_blocks(&node.id, &node.text) {
+            for block in crate::fence::scan_runnable_blocks(&node.id, node.own_text()) {
                 if block.extends.is_empty() {
                     continue;
                 }

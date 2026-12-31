@@ -638,7 +638,7 @@ fn build_node_view(
         let first_link_override = (node.node_type == NodeType::File && ctx.copy_files)
             .then_some(target.as_deref())
             .flatten();
-        let blocks = meshfox_core::fence::scan_render_blocks(&node.text);
+        let blocks = meshfox_core::fence::scan_render_blocks(node.own_text());
         let mut html_body = String::new();
         let mut cursor = 0;
         for (block, result) in blocks.iter().zip(&node.render_results) {

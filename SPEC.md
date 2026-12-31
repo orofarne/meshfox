@@ -297,9 +297,15 @@ Opening a canvas, or a plain file without a configured command from the WebUI, r
 `type="include"` dynamically dumps another file's raw content into this
 node's own body, resolved fresh every time a consumer asks for it (e.g.
 the server, before serving `GET /api/canvas` to `meshfox view`) — nothing
-is ever written into the including file. `run`/`validate` operate on a
-single file's raw text and never resolve includes; only `validate` reaches
-far enough in to catch a missing target.
+is ever written into the including file. `validate` reaches far enough in to
+catch a missing target.
+
+**An included file is there to be read.** Whether it is another canvas or
+ordinary Markdown, it gives the including document nothing to run or declare:
+its fences are shown as code, with no blocks, forms, computed tables or
+constraints, and its `meshfox:var` and other declarations do not exist for the
+host. To run something from another canvas, call it with a `canvas` fence or
+open that file.
 
 The target's own content is always taken verbatim — headings shifted down
 (clamped to H6, CommonMark's ceiling) by the include node's own level, so
@@ -4389,8 +4395,8 @@ fresh: true
 
 The body is YAML with a strict schema. Specify exactly one nonempty `run` or
 `stop` address. Omit `canvas` to use the current canvas; when present it must be
-a nonempty string and resolves relative to the document containing the block,
-including inside an `include`. The target must be a canvas. `run` is one CLI
+a nonempty string and resolves relative to the document containing the block.
+The target must be a canvas. `run` is one CLI
 application address (optional node path followed by an application), with shell-style
 quoting for address tokens, but no shell execution. Bind application arguments
 in this address, e.g. `run: 'build install[DEST=local]'`. Required arguments must
