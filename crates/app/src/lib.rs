@@ -7359,7 +7359,7 @@ fn template_asset_files(root: &Path) -> Result<Vec<(PathBuf, String)>, String> {
                 dirs.push(path);
                 continue;
             }
-            if path.extension().and_then(|e| e.to_str()) == Some("tera")
+            if path.extension().and_then(std::ffi::OsStr::to_str) == Some("tera")
                 || path == root.join(TEMPLATE_CONFIG_FILE)
             {
                 continue;

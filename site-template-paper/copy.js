@@ -43,6 +43,7 @@
     const within = pre.parentElement.classList;
     const result = within.contains('mesh-result') && !within.contains('mesh-result-rich') ? pre.parentElement : null;
     const what = result || pre.classList.contains('mesh-stderr') ? 'output' : 'code';
+    const copiedLabel = what === 'code' ? 'Code copied' : 'Output copied';
     const toolbar = document.createElement('div');
     toolbar.className = 'code-toolbar';
     // So does a Markdown result's stderr with its name.
@@ -74,7 +75,7 @@
       button.disabled = false;
       button.innerHTML = copied ? checkIcon : copyIcon;
       feedback.textContent = copied ? 'Copied' : 'Copy failed';
-      button.setAttribute('aria-label', copied ? (what === 'code' ? 'Code copied' : 'Output copied') : `Try copying ${what} again`);
+      button.setAttribute('aria-label', copied ? copiedLabel : `Try copying ${what} again`);
       timer = setTimeout(() => {
         button.innerHTML = copyIcon;
         button.setAttribute('aria-label', `Copy ${what}`);

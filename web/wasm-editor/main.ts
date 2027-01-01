@@ -735,7 +735,6 @@ history.replaceState({ meshfox: "launcher" } satisfies HistoryState, "");
 const wanted = new URLSearchParams(location.search).get("example");
 if (wanted !== null) history.replaceState({ meshfox: "launcher" } satisfies HistoryState, "", location.pathname);
 launcher(arrivedOnDocument && wanted === null ? "That document was only in memory. Open it again to continue." : undefined);
-if (wanted !== null) void openExample(wanted).catch((e) => status(String(e), true));
 
 window.addEventListener("beforeunload", (event) => {
   if (documentOpen && !discarding && unsaved()) {
@@ -768,3 +767,6 @@ window.addEventListener("popstate", (event) => {
     status("That document was only in memory. Open it again to continue.");
   }
 });
+
+// Last, so that the listeners above are in place while the example loads.
+if (wanted !== null) await openExample(wanted).catch((e) => status(String(e), true));

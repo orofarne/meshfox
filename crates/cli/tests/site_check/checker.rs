@@ -165,6 +165,43 @@ fn resolve(from: &str, address: &str) -> Option<(String, Option<String>)> {
     Some((parts.join("/"), fragment))
 }
 
+/// What is wrong with the link to `address` on `from`, in a site of the files
+/// `present`, served at `base`.
+fn link_problem(
+    from: &str,
+    address: &str,
+    base: &str,
+    present: &BTreeSet<String>,
+    pages: &BTreeMap<String, Page>,
+) -> Option<String> {
+    let local = match address.strip_prefix(base) {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '#', '?']) => {
+            format!("/{}", rest.trim_start_matches('/'))
+        }
+        _ if is_external(address) => return None,
+        _ => address.to_string(),
+    };
+    let Some((mut target, fragment)) = resolve(from, &local) else {
+        return Some(format!("{from}: {address} leaves the site"));
+    };
+    if !present.contains(&target) {
+        let index = if target.is_empty() {
+            "index.html".to_string()
+        } else {
+            format!("{target}/index.html")
+        };
+        if !present.contains(&index) {
+            return Some(format!("{from}: missing {address}"));
+        }
+        target = index;
+    }
+    let fragment = fragment.filter(|f| !f.is_empty())?;
+    pages
+        .get(&target)
+        .is_some_and(|p| !p.ids.contains(&fragment))
+        .then(|| format!("{from}: no anchor for {address}"))
+}
+
 /// Every problem in the site at `root`, served at `base_url`. Links to other
 /// hosts are left alone; links to `base_url` itself are checked like relative
 /// ones.
@@ -190,38 +227,7 @@ pub fn check(root: &Path, base_url: &str) -> Vec<String> {
 
     let mut problems = Vec::new();
     let mut check_link = |from: &str, address: &str| {
-        let local = match address.strip_prefix(base) {
-            Some(rest) if rest.is_empty() || rest.starts_with(['/', '#', '?']) => {
-                format!("/{}", rest.trim_start_matches('/'))
-            }
-            _ if is_external(address) => return,
-            _ => address.to_string(),
-        };
-        let Some((mut target, fragment)) = resolve(from, &local) else {
-            problems.push(format!("{from}: {address} leaves the site"));
-            return;
-        };
-        if !present.contains(&target) {
-            let index = if target.is_empty() {
-                "index.html".to_string()
-            } else {
-                format!("{target}/index.html")
-            };
-            if !present.contains(&index) {
-                problems.push(format!("{from}: missing {address}"));
-                return;
-            }
-            target = index;
-        }
-        let Some(fragment) = fragment.filter(|f| !f.is_empty()) else {
-            return;
-        };
-        if pages
-            .get(&target)
-            .is_some_and(|p| !p.ids.contains(&fragment))
-        {
-            problems.push(format!("{from}: no anchor for {address}"));
-        }
+        problems.extend(link_problem(from, address, base, &present, &pages));
     };
     for (name, page) in &pages {
         for (_, address) in &page.links {

@@ -48,6 +48,12 @@ interface VarsFormProps {
 // "3.14", "1e5", ...).
 const INT_PATTERN = /^[+-]?\d+$/;
 
+/** How the "clear it" checkbox names a variable's stored value. */
+function storedWhere(v: { secret?: boolean; secretStore?: "plaintext" | "keychain" }): string {
+  if (!v.secret) return "saved";
+  return v.secretStore === "keychain" ? "stored in keychain" : "stored in secret store";
+}
+
 function isValidValue(v: VarStatus, value: string, configure = false): boolean {
   if (configure && v.secret && value === "") return true;
   if (v.nullable && value === NULL_VALUE) return true;
@@ -313,7 +319,7 @@ export function VarsForm({
                     onChange={(e) => setClearSecret((prev) => ({ ...prev, [v.name]: e.target.checked }))}
                   />
                   <span title="Deletes the value stored for this variable.">
-                    {!v.secret ? "saved" : v.secretStore === "keychain" ? "stored in keychain" : "stored in secret store"} —
+                    {storedWhere(v)} —
                     clear it
                   </span>
                 </label>

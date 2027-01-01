@@ -102,91 +102,89 @@ fn ask_inner(
         }
         let input = read_line(cancel)?;
 
-        if input.is_empty() {
-            match current {
-                Some(c) => return Ok(Answer::kept(c)),
-                // A `String` declaration accepts an empty value same as any
-                // other (`validate_value` puts no constraint on it at all) —
-                // an empty answer here is a deliberate "leave it blank", not
-                // "didn't type anything yet". Every other type still needs a
-                // real answer (`Int`/`Bool` can't parse "", `Select` has no
-                // empty choice).
-                None if decl.var_type == VarType::String => return Ok(Answer::entered("")),
-                None => {
-                    println!("A value is required.");
-                    continue;
-                }
-            }
-        }
-
-        if decl.nullable && meshfox_core::nullable::is_null(&input) {
-            return Ok(Answer::entered(input));
-        }
-
-        match decl.var_type {
-            VarType::Select => match select_step(&decl.choices, &shown, &input) {
-                SelectStep::Chosen(choice) => return Ok(Answer::entered(choice)),
-                SelectStep::Narrowed(next) => {
-                    shown = next;
-                    continue;
-                }
-                SelectStep::NoMatch => {
-                    println!("Nothing matches {input:?}; type part of a name, or a number.");
-                    shown = (0..decl.choices.len()).collect();
-                    continue;
-                }
-            },
-            VarType::Bool => match input.to_ascii_lowercase().as_str() {
-                "y" | "yes" | "true" => return Ok(Answer::entered("true")),
-                "n" | "no" | "false" => return Ok(Answer::entered("false")),
-                _ => {
-                    println!("Please answer y or n.");
-                    continue;
-                }
-            },
-            VarType::Int => match meshfox_core::validate_value(decl, &input) {
-                Ok(()) => return Ok(Answer::entered(input)),
-                Err(e) => {
-                    println!("{e}");
-                    continue;
-                }
-            },
-            VarType::List => match list_from_prompt(decl, &input) {
-                Ok(stored) => return Ok(Answer::entered(stored)),
-                Err(e) => {
-                    println!("{e}");
-                    continue;
-                }
-            },
-            VarType::String => return Ok(Answer::entered(input)),
-            VarType::Date | VarType::DateTime => {
-                let normalized = if decl.var_type == VarType::Date {
-                    meshfox_core::datevars::normalize_date_input(&input)
-                } else {
-                    meshfox_core::datevars::normalize_datetime_input(&input)
-                };
-                match normalized {
-                    Ok(v) => {
-                        if v != input {
-                            println!("→ {v}");
-                        }
-                        return Ok(Answer::entered(v));
-                    }
-                    Err(e) => {
-                        println!("{e}");
-                        continue;
-                    }
-                }
-            }
-            VarType::Dir | VarType::File => match meshfox_core::validate_value(decl, &input) {
-                Ok(()) => return Ok(Answer::entered(input)),
-                Err(e) => {
-                    println!("{e}");
-                    continue;
-                }
-            },
+        let answer = if input.is_empty() {
+            empty_answer(decl, current)
+        } else {
+            typed_answer(decl, input, &mut shown)
+        };
+        if let Some(answer) = answer {
+            return Ok(answer);
         }
     }
+}
+
+/// What just pressing Enter answers; `None` to ask again.
+fn empty_answer(decl: &VarDecl, current: Option<&str>) -> Option<Answer> {
+    match current {
+        Some(c) => Some(Answer::kept(c)),
+        // A `String` declaration accepts an empty value same as any other
+        // (`validate_value` puts no constraint on it at all) — an empty
+        // answer here is a deliberate "leave it blank", not "didn't type
+        // anything yet". Every other type still needs a real answer
+        // (`Int`/`Bool` can't parse "", `Select` has no empty choice).
+        None if decl.var_type == VarType::String => Some(Answer::entered("")),
+        None => {
+            println!("A value is required.");
+            None
+        }
+    }
+}
+
+/// What typing `input` answers; `None` to ask again, having said why or
+/// narrowed the choices `shown`.
+fn typed_answer(decl: &VarDecl, input: String, shown: &mut Vec<usize>) -> Option<Answer> {
+    if decl.nullable && meshfox_core::nullable::is_null(&input) {
+        return Some(Answer::entered(input));
+    }
+    let checked = match decl.var_type {
+        VarType::Select => return selected(decl, &input, shown),
+        VarType::Bool => match input.to_ascii_lowercase().as_str() {
+            "y" | "yes" | "true" => Ok("true".to_string()),
+            "n" | "no" | "false" => Ok("false".to_string()),
+            _ => Err("Please answer y or n.".to_string()),
+        },
+        VarType::Int | VarType::Dir | VarType::File => meshfox_core::validate_value(decl, &input)
+            .map(|()| input)
+            .map_err(|e| e.to_string()),
+        VarType::List => list_from_prompt(decl, &input).map_err(|e| e.to_string()),
+        VarType::String => Ok(input),
+        VarType::Date => normalized(meshfox_core::datevars::normalize_date_input(&input), &input),
+        VarType::DateTime => normalized(
+            meshfox_core::datevars::normalize_datetime_input(&input),
+            &input,
+        ),
+    };
+    match checked {
+        Ok(value) => Some(Answer::entered(value)),
+        Err(e) => {
+            println!("{e}");
+            None
+        }
+    }
+}
+
+fn selected(decl: &VarDecl, input: &str, shown: &mut Vec<usize>) -> Option<Answer> {
+    match select_step(&decl.choices, shown, input) {
+        SelectStep::Chosen(choice) => return Some(Answer::entered(choice)),
+        SelectStep::Narrowed(next) => *shown = next,
+        SelectStep::NoMatch => {
+            println!("Nothing matches {input:?}; type part of a name, or a number.");
+            *shown = (0..decl.choices.len()).collect();
+        }
+    }
+    None
+}
+
+/// A date as stored, echoed when that differs from what was typed.
+fn normalized<E: std::fmt::Display>(
+    result: Result<String, E>,
+    input: &str,
+) -> Result<String, String> {
+    let value = result.map_err(|e| e.to_string())?;
+    if value != input {
+        println!("→ {value}");
+    }
+    Ok(value)
 }
 
 /// How many choices a select lists in full; past that it asks for a filter.

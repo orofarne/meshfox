@@ -324,7 +324,7 @@ pub async fn plan(request: &Request<'_>) -> Site {
         .filter(|name| {
             !Path::new(name)
                 .file_name()
-                .and_then(|f| f.to_str())
+                .and_then(std::ffi::OsStr::to_str)
                 .is_some_and(|b| b.starts_with('_'))
         })
         .map(str::to_string)
@@ -437,7 +437,8 @@ impl Site {
         for file in &self.files {
             let bytes = match &file.contents {
                 Contents::Rendered(bytes) => Ok(bytes.clone()),
-                Contents::Template(path) => std::fs::read(path)
+                Contents::Template(path) => tokio::fs::read(path)
+                    .await
                     .map_err(|e| format!("failed to read {}: {e}", path.display())),
                 // Worker-routed where there is a worker: nothing here reads a
                 // canvas's directory on its own.

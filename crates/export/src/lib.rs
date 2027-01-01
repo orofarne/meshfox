@@ -760,9 +760,7 @@ fn build_node_view(
         let first_link_override = (node.node_type == NodeType::File && ctx.copy_files)
             .then_some(target.as_deref())
             .flatten();
-        if canvas.children(&node.id).is_empty() {
-            link_row = build_link_row(node, &base_dir, ctx, first_link_override);
-        }
+        link_row = build_link_row(canvas, node, &base_dir, ctx, first_link_override);
         let blocks = meshfox_core::fence::scan_render_blocks(node.own_text());
         let mut html_body = String::new();
         let mut cursor = 0;
@@ -1910,9 +1908,10 @@ fn link_href(
         .unwrap_or_else(|| resolve_link_url(url, base_dir, ctx))
 }
 
-/// [`NodeView::link_row`] of a childless node: a `file`/`link` node whose body
-/// is one paragraph holding one link to something that is there.
+/// [`NodeView::link_row`]: for a childless `file`/`link` node whose body is
+/// one paragraph holding one link to something that is there.
 fn build_link_row(
+    canvas: &Canvas,
     node: &Node,
     base_dir: &Path,
     ctx: &RenderCtx,
@@ -1923,6 +1922,7 @@ fn build_link_row(
         || node.display.is_some_and(|d| !d.is_link())
         || node.is_runnable_file()
         || !node.render_results.is_empty()
+        || !canvas.children(&node.id).is_empty()
     {
         return None;
     }
