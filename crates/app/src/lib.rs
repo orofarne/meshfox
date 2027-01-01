@@ -133,12 +133,14 @@ impl CanvasOpt {
 
 #[derive(Subcommand)]
 enum SessionOp {
-    /// Forget every block's "already ran, still fresh" record and every
-    /// submitted `form` value, so the next `run` executes every block of its
-    /// chain for real (and asks for any `form`-supplied variable again).
-    /// Finished runs are kept as history, only marked stale; the canvas
-    /// file and any saved `<!-- meshfox:output -->` cache are never
-    /// touched. The same as the web UI's "reset session" button.
+    /// Forget every block's "already ran, still fresh" record, so the next
+    /// `run` executes every block of its chain for real. Also forgets the
+    /// answers for node-scoped and `ephemeral` variables and deletes `@tmp`,
+    /// the canvas's scratch directory, with the files in it. Answers for
+    /// other root variables and configured values stay. Finished runs are
+    /// kept as history, only marked stale; the canvas file and any saved
+    /// `<!-- meshfox:output -->` cache are never touched. The same as the web
+    /// UI's "reset session" button.
     Reset {
         #[command(flatten)]
         canvas: CanvasOpt,
@@ -151,10 +153,12 @@ enum FormOp {
     /// are committed into the session, and every `autorun` block they
     /// reach is started in the worker. Waits for those blocks, prints their
     /// output and exits non-zero if one fails (`--no-wait` returns at once;
-    /// a `tty` block is never waited for). Only the variables named with `--set` are sent; the
-    /// form's other fields keep their session value (or their default).
+    /// a `tty` block is never waited for). Only the variables named with
+    /// `--set` are sent; the form's other fields keep their current value
+    /// (an earlier answer, a configured or shared value, or the default).
     /// Refused while a foreground run is in progress. Unlike `run --var`,
-    /// this changes what the form shows and what later runs see.
+    /// what is sent changes what the form shows and what later runs see,
+    /// except for `ephemeral` fields: their values serve this Send only.
     Submit {
         /// The form's owning node (its id, as shown by `meshfox list`).
         node: String,
@@ -176,10 +180,11 @@ enum FormOp {
         #[arg(long, value_name = "SECS", default_value_t = 600)]
         timeout: u64,
     },
-    /// Put a `form` fence's fields back to their defaults (forget their
-    /// session values). Starts nothing, not even `autorun` blocks; output
-    /// of blocks that already ran is left alone. Refused while a
-    /// foreground run is in progress.
+    /// Forget the answers for a `form` fence's fields, so each shows its
+    /// configured value, shared setting or default again. Configured values
+    /// stay. Starts nothing, not even `autorun` blocks; output of blocks
+    /// that already ran is left alone. Refused while a foreground run is in
+    /// progress.
     Reset {
         /// The form's owning node (its id).
         node: String,
@@ -433,11 +438,12 @@ enum Command {
     },
     /// Manage a canvas's *session*: what the core remembers between runs —
     /// which blocks already ran and still look unchanged (so a later `run`
-    /// skips them as already-fresh dependencies), and the values a `form`
-    /// fence submitted. It survives restarts, so a build step whose result
+    /// skips them as already-fresh dependencies), and the answers given to
+    /// prompts and forms. It survives restarts, so a build step whose result
     /// depends on files rather than on its own text can look "fresh"
     /// forever; `meshfox run --fresh` forces one run, `session reset` forgets
-    /// everything. See SPEC.md's "Session".
+    /// what already ran, node-scoped and `ephemeral` answers, and `@tmp`.
+    /// See SPEC.md's "Session".
     Session {
         #[command(subcommand)]
         op: SessionOp,
@@ -5097,7 +5103,7 @@ fn form_cmd(op: FormOp) {
             let port = worker_port_or_exit(&runtime, &canvas_path);
             match runtime.block_on(worker_client::reset_form(port, &node, &block, respect_keep)) {
                 Ok(cleared) => println!(
-                    "meshfox form reset: {node}/{block} back to its defaults ({cleared} stored value(s) dropped)"
+                    "meshfox form reset: {node}/{block}: {cleared} answer(s) forgotten; fields show configured, shared or default values"
                 ),
                 Err(e) => {
                     eprintln!("meshfox form reset: {e} (worker on port {port})");
@@ -5116,7 +5122,7 @@ fn session_reset(canvas_path: &Path) {
     let port = worker_port_or_exit(&runtime, canvas_path);
     match runtime.block_on(worker_client::reset_session(port)) {
         Ok(()) => println!(
-            "meshfox session reset: forgot what already ran in {} (worker on port {port})",
+            "meshfox session reset: forgot what already ran, node-scoped and ephemeral answers and @tmp in {} (worker on port {port})",
             canvas_path.display()
         ),
         Err(e) => {

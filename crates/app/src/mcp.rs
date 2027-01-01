@@ -643,9 +643,10 @@ struct RunParams {
     /// doesn't apply to a detached run.
     #[serde(default)]
     detach: bool,
-    /// Values for declared `meshfox:var`s that aren't already resolvable
-    /// (from the on-disk cache, the environment or a default). Never for a
-    /// `secret` variable — secrets are not passed through this tool.
+    /// Values for declared `meshfox:var`s, for this run only: they take
+    /// precedence over answers, configured values and defaults, and are
+    /// never stored. The environment is not read. Never for a `secret`
+    /// variable — secrets are not passed through this tool.
     #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
     #[schemars(with = "HashMap<String, Option<String>>")]
     vars: HashMap<String, String>,
@@ -670,7 +671,8 @@ struct FormSubmitParams {
     /// The form fence's `name=`.
     block: String,
     /// Field values by variable name. Only the variables named here are
-    /// sent; the form's other fields keep their session value or default.
+    /// sent; the form's other fields keep their current value (an earlier
+    /// answer, a configured or shared value, or the default).
     /// Never for a `secret` variable — secrets are not passed through this
     /// tool.
     #[serde(default, deserialize_with = "meshfox_core::nullable::deserialize_map")]
@@ -699,7 +701,7 @@ struct FormResetParams {
     /// The form fence's `name=`.
     block: String,
     /// Leave the fields marked `keep` alone, as the automatic reset after a
-    /// Send does. Default false: every field goes back to its default.
+    /// Send does. Default false: the answers of every field are forgotten.
     #[serde(default)]
     respect_keep: bool,
 }
@@ -1392,7 +1394,8 @@ impl CanvasCtx {
                 Some(_) if status.secret => {
                     return Err(invalid_params(format!(
                         "{} is a secret variable — secrets are not passed through this tool; \
-                         set it in the environment or the secret store",
+                         save it with `meshfox configure` or `meshfox secret set`, \
+                         or provide it through the config's `[[env]]`",
                         status.name
                     )))
                 }
@@ -1568,7 +1571,7 @@ impl CanvasCtx {
         ))
     }
 
-    /// Forgets what this canvas's session remembers — every block's "already ran this session" record and every submitted form value — so the next run executes every block for real. Finished runs stay as history; the canvas file and saved output are untouched. For a single run use run's fresh: true instead.
+    /// Forgets every block's "already ran this session" record, so the next run executes every block for real. Also forgets the answers for node-scoped and `ephemeral` variables and deletes `@tmp`, the canvas's scratch directory, with the files in it. Answers for other root variables and configured values stay. Finished runs stay as history; the canvas file and saved output are untouched. For a single run use run's fresh: true instead.
     async fn session_reset(
         &self,
         _params: SessionResetParams,
@@ -1580,7 +1583,7 @@ impl CanvasCtx {
         Ok(CallToolResult::structured(json!({ "reset": true })))
     }
 
-    /// Sends a `form` fence the way its Send button does: commits the given values into the session and starts every `autorun` block they reach (in the worker). Waits for those blocks (unless `wait: false`) and returns each one's exit code and output tail, with an overall `success` flag. Unlike `run` with `vars`, this changes what the form shows and what later runs see. Also the way to answer a form a `run` is parked on (`run` then reports `status: awaiting_form`): the parked run continues in the worker. Otherwise refused while a foreground run is in progress. Not for `secret` fields.
+    /// Sends a `form` fence the way its Send button does: commits the given values into the session and starts every `autorun` block they reach (in the worker). Waits for those blocks (unless `wait: false`) and returns each one's exit code and output tail, with an overall `success` flag. Fields you do not send keep their current value. Unlike `run` with `vars`, what is sent changes what the form shows and what later runs see, except for `ephemeral` fields: their values serve this Send only. Also the way to answer a form a `run` is parked on (`run` then reports `status: awaiting_form`): the parked run continues in the worker. Otherwise refused while a foreground run is in progress. Not for `secret` fields.
     async fn form_submit(&self, params: FormSubmitParams) -> Result<CallToolResult, ErrorData> {
         let port = self.worker_port().await?;
         let values: std::collections::HashMap<String, String> = params.values.into_iter().collect();
@@ -1627,7 +1630,7 @@ impl CanvasCtx {
         })))
     }
 
-    /// Puts a `form` fence's fields back to their defaults (forgets their session values). Starts nothing, not even `autorun` blocks; output of blocks that already ran is left alone. Refused while a foreground run is in progress.
+    /// Forgets the answers for a `form` fence's fields, so each shows its configured value, shared setting or default again. Configured values stay. Starts nothing, not even `autorun` blocks; output of blocks that already ran is left alone. Refused while a foreground run is in progress.
     async fn form_reset(&self, params: FormResetParams) -> Result<CallToolResult, ErrorData> {
         let port = self.worker_port().await?;
         let cleared = crate::worker_client::reset_form(
@@ -2852,7 +2855,7 @@ impl MeshfoxMcpRoot {
     }
 
     #[tool(
-        description = "Same as session_reset, scoped to canvas_id (see canvas_open) — forgets what that canvas's session remembers."
+        description = "Same as session_reset, scoped to canvas_id (see canvas_open) — forgets what already ran, node-scoped and `ephemeral` answers and `@tmp` with its files; other root answers and configured values stay."
     )]
     async fn session_reset(
         &self,
@@ -2868,7 +2871,7 @@ impl MeshfoxMcpRoot {
     }
 
     #[tool(
-        description = "Same as form_submit, scoped to canvas_id (see canvas_open) — sends a `form` fence of that canvas like its Send button: commits values into the session, starts the autorun blocks they reach and waits for them (wait: false returns at once)."
+        description = "Same as form_submit, scoped to canvas_id (see canvas_open) — sends a `form` fence of that canvas like its Send button: commits values into the session (`ephemeral` ones serve this Send only), starts the autorun blocks they reach and waits for them (wait: false returns at once). Fields not sent keep their current value."
     )]
     async fn form_submit(
         &self,
@@ -2892,7 +2895,7 @@ impl MeshfoxMcpRoot {
     }
 
     #[tool(
-        description = "Same as form_reset, scoped to canvas_id (see canvas_open) — puts a `form` fence of that canvas back to its defaults without starting anything."
+        description = "Same as form_reset, scoped to canvas_id (see canvas_open) — forgets the answers for a `form` fence of that canvas, so configured, shared or default values show again; starts nothing."
     )]
     async fn form_reset(
         &self,

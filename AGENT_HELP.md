@@ -153,8 +153,9 @@ specific cases:
   tail as JSON. A dependency that already ran this session and looks
   unchanged is skipped — for a build/test step that depends on files rather
   than on the block's own text, pass `fresh: true` (the whole chain runs for
-  real this once; nothing is forgotten), or call `session_reset` to forget
-  everything. The CLI equivalents are `meshfox run --fresh` and `meshfox
+  real this once; nothing is forgotten), or call `session_reset`, which makes
+  every block run again and also forgets node-scoped and `ephemeral` answers
+  and deletes `@tmp` (other root answers stay). The CLI equivalents are `meshfox run --fresh` and `meshfox
   session reset`. Blocks marked `confirm` require explicit user approval for
   each invocation, including when reached as dependencies. If `run` reports
   confirmation required, ask the user before retrying with `confirm: true`;
@@ -164,8 +165,8 @@ specific cases:
   `autorun` blocks they reach and waits for them (exit codes and output come
   back; `wait: false` / `--no-wait` to skip that), which `run` with `vars`
   does not; `form_reset`
-  (`meshfox form reset NODE FORM`) puts the fields back to their defaults and
-  starts nothing.
+  (`meshfox form reset NODE FORM`) forgets the fields' answers, so configured,
+  shared or default values show again, and starts nothing.
   A long chain can outlive a tool call (and its result can be too big to
   read): pass `detach: true` to get the `chain_id` back at once, then read
   the run with `logs` (`id` = that chain_id; pass the previous `next_seq` as

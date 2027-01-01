@@ -3525,7 +3525,7 @@ fn render_block_picker(f: &mut Frame, area: Rect, bp: &super::app::BlockPickerSt
 /// .blocks.len()`/`vf.decls.len()`) since this has no list to size around,
 /// just the one static message.
 fn render_reset_session_confirm(f: &mut Frame, area: Rect) {
-    let rect = centered_rect(60, 8, area);
+    let rect = centered_rect(60, 11, area);
     f.render_widget(Clear, rect);
     let block = Block::default()
         .borders(Borders::ALL)
@@ -3541,8 +3541,9 @@ fn render_reset_session_confirm(f: &mut Frame, area: Rect) {
 
     let message = Paragraph::new(
         "Forgets which blocks already ran successfully this session, so the next chain run \
-         re-runs every dependency instead of skipping unchanged ones. Doesn't touch the canvas \
-         file or any saved output.",
+         re-runs every dependency instead of skipping unchanged ones. Also deletes @tmp with its \
+         files and forgets node-scoped and ephemeral answers; other root answers stay. Doesn't \
+         touch the canvas file or any saved output.",
     )
     .wrap(Wrap { trim: true });
     f.render_widget(message, rows[0]);
@@ -4199,7 +4200,8 @@ fn render_help(f: &mut Frame, area: Rect, app: &App) {
         "                Home/End, PgUp/PgDn move; y copy; Esc exit",
         "mouse drag      select text; double-click selects a word",
         "ctrl-p copy     copy via terminal/system, or show plain text",
-        "ctrl-p reset    reset session — forget which blocks already ran",
+        "ctrl-p reset    reset session — forget which blocks already ran and",
+        "                node-scoped/ephemeral answers; delete @tmp",
         "e               edit this node's own file, full-screen (Ctrl-s save,",
         "                Ctrl-f switch file, Ctrl-n heading->node, Ctrl-Space",
         "                suggest attributes/tags, Ctrl-g Unicode, esc close)",

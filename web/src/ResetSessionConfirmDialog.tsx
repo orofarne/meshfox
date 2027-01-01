@@ -26,6 +26,10 @@ export function ResetSessionConfirmDialog({ onConfirm, onCancel }: ResetSessionC
           result. The runs stay in each block's history (marked stale). Doesn't touch the canvas file or any
           output saved in it.
         </p>
+        <p className="vars-modal-hint">
+          It also deletes <code>@tmp</code> with its files and forgets the answers for node-scoped and ephemeral
+          variables. Other root answers and configured values stay.
+        </p>
         <div className="vars-modal-actions">
           <button type="button" onClick={onCancel}>
             cancel

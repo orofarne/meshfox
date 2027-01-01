@@ -4265,7 +4265,7 @@ export default function App() {
           <button
             className="deps-toggle"
             onClick={() => setResetSessionConfirmOpen(true)}
-            title="Forget which blocks already ran successfully this session, so the next ⛓ run chain re-runs every dependency instead of skipping unchanged ones"
+            title="Forget which blocks already ran, so the next ⛓ run chain re-runs every dependency; also deletes @tmp and forgets node-scoped and ephemeral answers"
           >
             ↺ reset session
           </button>

@@ -2292,7 +2292,7 @@ function FormBlock({ seg, data, nodeId }: { seg: CodeSegment; data: MeshNodeData
         title={
           runInProgress
             ? "A run is in progress — wait for it to finish (or stop it) before resetting"
-            : "Put every field back to its default"
+            : "Forget the answers for these fields; configured, shared or default values show again"
         }
         onClick={handleReset}
       >
