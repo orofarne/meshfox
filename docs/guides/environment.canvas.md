@@ -2,16 +2,31 @@
 # Runtimes and files
 <!-- meshfox:node id="root" -->
 
-Choose an interpreter, install dependencies, resolve local imports, and pass files between steps.
+Meshfox can set up **Python** and **Node.js** dependencies separately for each document. You provide the runtime. The canvas lists the packages it needs.
+
+Run either example from the Meshfox repository root. The first run may download packages.
 
 ## Set up a Python environment
 <!-- meshfox:node id="a-canvas-s-own-python-environment" -->
 
-Open [Python environment](../../examples/python-venv.canvas.md) and inspect the requirements in the `@python_venv` block. Start with a local Python 3 installation that supports virtual environments. The first run may download packages.
+Use Python 3 with virtual environment support. In the [Python example](../../examples/python-venv.canvas.md), the `venv-setup` block uses `@python_venv` to install `tabulate` in a virtual environment for this canvas.
 
-Run a block that uses `interpreter="$PYTHON -u"`. Meshfox first resolves `PYTHON` through the setup block named in its `from=` declaration. Check that the interpreter points inside the canvas environment. If installation fails, check the Python version and package compatibility before retrying.
+```sh norun
+meshfox examples/python-venv.canvas.md run demo
+```
 
-For JavaScript, follow [Node environment](../../examples/node-env.canvas.md) and look for the corresponding `NODE` variable.
+The `demo` block uses `interpreter="$PYTHON -u"`. Meshfox gets `PYTHON` from `venv-setup` before running the block. Look for a two-row table with the headings `a` and `b`.
+
+## Set up a Node.js environment
+<!-- meshfox:node id="set-up-a-nodejs-environment" -->
+
+Use Node.js 20.6 or later with npm. In the [Node.js example](../../examples/node-env.canvas.md), the `node-setup` block uses `@node_env` to install `pele` in a separate `node_modules` directory for this canvas.
+
+```sh norun
+meshfox examples/node-env.canvas.md run render-node render
+```
+
+The JavaScript block uses `interpreter="$NODE"`. Meshfox gets `NODE` from `node-setup` and runs the script with the installed package available. Open the canvas in the local web interface to see the resulting SVG diagram.
 
 ## Choose how a command runs
 <!-- meshfox:node id="running-a-block-under-a-different-language-tool" -->

@@ -144,7 +144,7 @@ In **Summarize JSON**, compare the average time per route in Bash and Nushell. W
 
 Run **Demo** to print a two-row table with `tabulate`. Setup uses Python 3 with virtual environment support and downloads packages on first use. Keep `venv_demo_helper.py` for the local import.
 
-### Render a diagram with a local npm package
+### Render a diagram with Node.js and a local npm package
 <!-- meshfox:node id="render-a-diagram-with-a-local-npm-package" type="file" -->
 
 [node-env.canvas.md](./node-env.canvas.md)
