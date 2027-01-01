@@ -1,8 +1,7 @@
 //! The repo's documentation is a set of valid meshfox canvases, with two
-//! entry points: `README.md`, the page GitHub shows, linking the reference
-//! canvases under "Documentation", and `SITE.canvas.md`, the new site's home,
-//! from which `file` nodes reach everything it publishes. This keeps both
-//! honest as the docs evolve. Links and anchors in the exported pages are
+//! entry points: `README.md`, the page GitHub shows, and `SITE.canvas.md`, the
+//! site's home, from which `file` nodes reach everything it publishes. This
+//! keeps both honest as the docs evolve. Links and anchors in the exported pages are
 //! checked by `meshfox-cli`'s `site_check`.
 
 use std::path::{Path, PathBuf};
@@ -10,8 +9,6 @@ use std::path::{Path, PathBuf};
 use meshfox_core::{Canvas, NodeType};
 
 /// Every documentation canvas in the repo root, with its root node's title.
-/// `README.md` is the entry point; the rest must be linked from it, except
-/// [`ON_ITS_WAY_OUT`].
 const DOCS: &[(&str, &str)] = &[
     ("README.md", "meshfox"),
     ("REFERENCE.canvas.md", "Reference"),
@@ -24,8 +21,9 @@ const DOCS: &[(&str, &str)] = &[
     ("LICENSE.canvas.md", ""),
 ];
 
-/// Replaced by the guides, so the README no longer has to link it.
-const ON_ITS_WAY_OUT: &str = "HOWTO.canvas.md";
+/// Canvases of [`DOCS`] the site replaces with pages under `docs/` (or, for
+/// the README, doesn't publish).
+const NOT_ON_THE_SITE: &[&str] = &["README.md", "INTERFACES.canvas.md", "HOWTO.canvas.md"];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -56,7 +54,7 @@ fn every_doc_canvas_parses_with_one_root() {
 }
 
 #[test]
-fn readme_has_its_sections_and_links_every_doc_canvas() {
+fn readme_keeps_its_sections_and_its_links_resolve() {
     let readme = load("README.md");
     let titles = titles(&readme);
     for expected in ["Install", "Documentation", "License"] {
@@ -65,40 +63,8 @@ fn readme_has_its_sections_and_links_every_doc_canvas() {
             "README.md: missing section {expected:?}, found {titles:?}"
         );
     }
-
-    // Every other doc canvas (LICENSE.canvas.md has its own node under
-    // "License") is a `file` node under "Documentation" whose target exists
-    // next to the README, so the static site renders it as a page of its own
-    // (`meshfox static --recursive`).
-    let linked: Vec<String> = readme
-        .children("documentation")
-        .iter()
-        .map(|n| {
-            assert_eq!(
-                n.node_type,
-                NodeType::File,
-                "README.md: {:?} is a file node",
-                n.title
-            );
-            n.target.clone().expect("a file node has a target")
-        })
-        .collect();
-    for (name, _) in DOCS
-        .iter()
-        .filter(|(n, _)| !["README.md", "LICENSE.canvas.md", ON_ITS_WAY_OUT].contains(n))
-    {
-        let target = format!("./{name}");
-        assert!(
-            linked.contains(&target),
-            "README.md: no file node under \"Documentation\" links {name} (found {linked:?})"
-        );
-    }
-    for target in &linked {
-        assert!(
-            repo_root().join(target).exists(),
-            "README.md links {target}, which does not exist"
-        );
-    }
+    // Panics on a `file` node whose target is missing.
+    assert!(!file_targets(Path::new("README.md")).is_empty());
     let license = readme.node("license-deps").expect("License node");
     assert_eq!(license.target.as_deref(), Some("./LICENSE.canvas.md"));
 }
@@ -236,6 +202,12 @@ fn published_from(entry: &str) -> std::collections::BTreeSet<PathBuf> {
 #[test]
 fn the_site_reaches_every_guide_and_example() {
     let published = published_from("SITE.canvas.md");
+    for (name, _) in DOCS.iter().filter(|(n, _)| !NOT_ON_THE_SITE.contains(n)) {
+        assert!(
+            published.contains(&PathBuf::from(name)),
+            "SITE.canvas.md doesn't reach {name}"
+        );
+    }
     for guide in GUIDES {
         let path = PathBuf::from(format!("docs/guides/{guide}.canvas.md"));
         assert!(

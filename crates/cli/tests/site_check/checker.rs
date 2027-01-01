@@ -280,3 +280,14 @@ pub fn check(root: &Path, base_url: &str) -> Vec<String> {
     }
     problems
 }
+
+/// Which of `required` (paths from the site's root) the sitemap doesn't list.
+pub fn missing_pages(root: &Path, base_url: &str, required: &BTreeSet<String>) -> Vec<String> {
+    let base = base_url.trim_end_matches('/');
+    let sitemap = std::fs::read_to_string(root.join("sitemap.xml")).expect("a sitemap");
+    required
+        .iter()
+        .filter(|page| !sitemap.contains(&format!("<loc>{base}{page}</loc>")))
+        .cloned()
+        .collect()
+}

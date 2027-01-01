@@ -1,0 +1,23 @@
+# Permanent moves from the README-based site. Copy to site-dist after the SITE export.
+# Reference
+/REFERENCE/ /docs/reference/ 301
+/CLI/ /docs/reference/cli/ 301
+/SPEC/ /docs/reference/format/ 301
+/MARKDOWN/ /docs/reference/markdown/ 301
+/EXPORT/ /docs/reference/export/ 301
+/TEMPLATES/ /docs/reference/templates/ 301
+
+# Guides and interfaces
+/HOWTO/ /docs/guides/ 301
+/skills/summary-to-canvas/README/ /docs/guides/chat-summary/ 301
+/INTERFACES/ /docs/interfaces/ 301
+/AGENT_HELP/ /docs/interfaces/mcp/agent-help/ 301
+/editors/vscode/README/ /docs/interfaces/vscode/ 301
+/editors/neovim/README/ /project/neovim/ 301
+/macos/app/ /project/macos/ 301
+
+# Project
+/ARCHITECTURE/ /project/architecture/ 301
+/DEVELOPMENT/ /project/development/ 301
+/LICENSE/ /project/licenses/ 301
+/web/wasm-editor/README/ /project/online-editor/ 301

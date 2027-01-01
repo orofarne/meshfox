@@ -1,5 +1,5 @@
-//! A check of the exported site, separate from the deploy (`scripts/
-//! build-site.sh` is not touched and nothing is published).
+//! A check of the site `scripts/build-site.sh` exports, separate from the
+//! deploy: nothing is published.
 //!
 //! The fixture tests run always. The check of this repository's own site is
 //! ignored by default: it needs `duckdb`, and it fails while known defects
@@ -14,6 +14,7 @@
 #[path = "site_check/checker.rs"]
 mod checker;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -60,9 +61,7 @@ fn meshfox(binary: &str, dir: &Path, home: &Path) -> Command {
 enum Entry {
     /// A fixture's `README.md`; it isn't a repository, so no git dates.
     Fixture,
-    /// What `scripts/build-site.sh` publishes today.
-    Readme,
-    /// The new home page.
+    /// What `scripts/build-site.sh` publishes.
     Site,
 }
 
@@ -89,10 +88,8 @@ fn export(binary: &str, source: &Path, home: &Path, out: &Path, entry: Entry) {
             "--sitemap",
             "--pretty-urls",
         ]);
-    if entry != Entry::Fixture {
+    if entry == Entry::Site {
         command.arg("--sitemap-git-dates");
-    }
-    if entry != Entry::Fixture {
         command.arg("--routes").arg(source.join("routes.toml"));
     }
     println!("{command:?}");
@@ -457,8 +454,59 @@ fn clean_copy(into: &Path) {
     }
 }
 
-/// Exports a clean copy of this repository from `entry` and checks it.
-fn check_repository(entry: Entry) -> (PathBuf, Vec<String>) {
+/// The addresses `routes.toml` assigns and `_redirects` sends visitors to,
+/// as paths from the root of the site.
+fn required_pages(routes: &str, redirects: &str) -> BTreeSet<String> {
+    let as_path = |target: &str| format!("/{}/", target.trim_matches('/'));
+    let routed = routes
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix('"'))
+        .filter_map(|line| line.split_once('=')?.1.split('"').nth(1))
+        .map(as_path);
+    let redirected = redirects
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            as_path(
+                line.split_whitespace()
+                    .nth(1)
+                    .expect("a redirect has a target"),
+            )
+        });
+    routed.chain(redirected).collect()
+}
+
+#[test]
+fn a_route_left_out_of_the_site_is_noticed_though_its_link_still_resolves() {
+    // Nothing links `other.canvas.md` as a page: the export points the link
+    // elsewhere, so only the list of required pages can notice.
+    let routes = "[routes]\n\"other.canvas.md\" = \"other\"\n";
+    let home = page("Home", "[other](https://github.com/orofarne/meshfox)\n");
+    let (output, out) = routed(
+        &[
+            ("README.md", &home),
+            ("other.canvas.md", &page("Other", "")),
+        ],
+        routes,
+        "site-template-paper",
+        true,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(checker::check(&out, BASE_URL), Vec::<String>::new());
+    assert_eq!(
+        checker::missing_pages(
+            &out,
+            BASE_URL,
+            &required_pages(routes, "# moved\n/old/ /gone/ 301\n")
+        ),
+        ["/gone/", "/other/"]
+    );
+}
+
+#[test]
+#[ignore = "needs duckdb"]
+fn this_repositorys_site() {
     let binary = std::env::var("MESHFOX_SITE_BIN")
         .unwrap_or_else(|_| env!("CARGO_BIN_EXE_meshfox").to_string());
     let dir = scratch("repo");
@@ -474,32 +522,7 @@ fn check_repository(entry: Entry) -> (PathBuf, Vec<String>) {
         "events-parquet-source",
         "to-parquet",
     ]));
-    export(&binary, &source, &home, &out, entry);
-    let problems = checker::check(&out, BASE_URL);
-    (out, problems)
-}
-
-fn assert_no_problems(out: &Path, problems: &[String]) {
-    assert!(
-        problems.is_empty(),
-        "{} problem(s) in {}:\n{}",
-        problems.len(),
-        out.display(),
-        problems.join("\n")
-    );
-}
-
-#[test]
-#[ignore = "needs duckdb"]
-fn this_repositorys_site() {
-    let (out, problems) = check_repository(Entry::Readme);
-    assert_no_problems(&out, &problems);
-}
-
-#[test]
-#[ignore = "needs duckdb"]
-fn the_new_entry_site() {
-    let (out, problems) = check_repository(Entry::Site);
+    export(&binary, &source, &home, &out, Entry::Site);
     for entry in std::fs::read_dir(repository().join("examples")).unwrap() {
         let name = entry.unwrap().file_name().to_string_lossy().into_owned();
         if let Some(stem) = name.strip_suffix(".canvas.md") {
@@ -507,5 +530,19 @@ fn the_new_entry_site() {
             assert!(page.is_file(), "no page for examples/{name}");
         }
     }
-    assert_no_problems(&out, &problems);
+    let read = |name: &str| std::fs::read_to_string(source.join(name)).unwrap();
+    let required = required_pages(&read("routes.toml"), &read("_redirects"));
+    let mut problems = checker::check(&out, BASE_URL);
+    problems.extend(
+        checker::missing_pages(&out, BASE_URL, &required)
+            .into_iter()
+            .map(|page| format!("sitemap.xml: no page at {page}")),
+    );
+    assert!(
+        problems.is_empty(),
+        "{} problem(s) in {}:\n{}",
+        problems.len(),
+        out.display(),
+        problems.join("\n")
+    );
 }

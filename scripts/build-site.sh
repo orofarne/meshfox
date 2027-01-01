@@ -36,12 +36,11 @@ export PATH="/tmp/duckdb-cli:$PATH" # meshfox static and the to-parquet block bo
 /tmp/x86_64-unknown-linux-gnu/meshfox \
     run --canvas examples/tables.canvas.md events-parquet-source to-parquet
 
-# routes.toml needs a release with `--routes`. Until there is one, the latest
-# release doesn't need the map either: it silently overwrites the clashing page.
-routes=()
-if [[ "$(/tmp/x86_64-unknown-linux-gnu/meshfox static --help)" == *--routes* ]]; then
-    routes=(--routes routes.toml)
-fi
+# CI moves the `site` branch only after publishing the release built from the
+# same commit, so the downloaded binary knows every flag used here.
+/tmp/x86_64-unknown-linux-gnu/meshfox static SITE.canvas.md --template "${MESHFOX_SITE_TEMPLATE:-./site-template-paper}" --out ./site-dist --force \
+    --copy-files --recursive --sitemap --sitemap-git-dates --pretty-urls --routes routes.toml
 
-/tmp/x86_64-unknown-linux-gnu/meshfox static README.md --template "${MESHFOX_SITE_TEMPLATE:-./site-template-paper}" --out ./site-dist --force \
-    --copy-files --recursive --sitemap --sitemap-git-dates --pretty-urls ${routes[@]+"${routes[@]}"}
+# Permanent redirects from the addresses of the earlier, README-based site.
+# Only after a successful build: `set -e` stops the script before this.
+cp _redirects ./site-dist/_redirects
