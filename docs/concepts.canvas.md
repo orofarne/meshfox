@@ -2,7 +2,7 @@
 # Meshfox concepts
 <!-- meshfox:node id="root" -->
 
-You can write a Meshfox document as a single page of Markdown with headings, code, and results. Split it into nodes when you want to organize sections separately or draw connections between them. You can still read the whole document as one page.
+You can write a Meshfox document as a single page of Markdown with headings, code, and results. A **node** is a section you can position or connect to other sections. Use a single node for a simple page or split the document into several nodes. You can still read the whole document as one page.
 
 This page doubles as a runnable example. Put **Test** above **Build** on the canvas. The document still lists **Build** first, and running the test still starts with the build in a fresh session. Three things explain why:
 

@@ -353,18 +353,22 @@ echo "installed to $INSTALL_PATH/meshfox"
 ### Generating this repo's site
 <!-- meshfox:node id="generating-this-repo-s-site" -->
 
-The [deployment script](./scripts/build-site.sh) currently starts at `README.md` and uses `site-template-paper` by default. [Wrangler](./wrangler.toml) serves the files from `site-dist`. To preview the new documentation tree locally, start at `SITE.canvas.md` and choose an empty output directory.
+The [deployment script](./scripts/build-site.sh) exports [SITE.canvas.md](./SITE.canvas.md) with the Paper template. The [route map](./routes.toml) assigns public addresses. The repository README is the entry point for GitHub.
+
+To preview the site from the repository root, build the CLI first and put the DuckDB executable on your `PATH`. The first command generates the CSV and Parquet files used by the table examples. Choose an empty output directory.
 
 ```sh norun
-target/debug/meshfox --read-only static SITE.canvas.md --template site-template-paper --out site-preview \
-  --copy-files --recursive --sitemap --sitemap-git-dates --pretty-urls
+target/debug/meshfox run --canvas examples/tables.canvas.md events-parquet-source to-parquet
+target/debug/meshfox static SITE.canvas.md --template site-template-paper --out site-preview \
+  --copy-files --recursive --routes routes.toml --sitemap --sitemap-git-dates --pretty-urls
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site-preview
 ```
 
-The table examples need DuckDB and the generated data files. If the Parquet file is missing, run `target/debug/meshfox examples/tables.canvas.md run events-parquet-source to-parquet` first. Use a local HTTP server for directory links, or omit `--pretty-urls` when opening pages from disk.
+Open [the preview](http://127.0.0.1:8000/) and follow **Get started**. Press Ctrl+C to stop the server. To open pages from disk, omit `--pretty-urls` and skip the server command.
 
-The deployment script downloads a released Linux binary. Check its version when a local build supports a feature missing from the published site.
+The [release workflow](./.github/workflows/release.yml) updates the `site` branch after publishing the release. The deployment script downloads the released Linux binary, builds into `site-dist` and copies [the redirect rules](./_redirects) there. [Wrangler](./wrangler.toml) serves that directory. The Python preview server does not apply the redirect rules.
 
-To check the site before publishing it, run the block below. It exports the working tree in a temporary copy and reports broken local links and anchors, missing files, and sitemap URLs that repeat or disagree with the pages' canonical URLs. It needs DuckDB, publishes nothing and is not part of CI yet: it fails while known defects are open. Set `MESHFOX_SITE_BIN` to check a release binary.
+Run the site check below before publishing. It builds a temporary copy of the working tree with DuckDB and checks local links, anchors, files, canonical URLs and the sitemap. It also checks that the targets of the route map and redirect rules appear in the sitemap. To test a release binary, set `MESHFOX_SITE_BIN` to its absolute path.
 
 ```sh name="site-check" norun
 cargo test -p meshfox-cli --test site_check -- --ignored --nocapture

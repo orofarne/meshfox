@@ -28,7 +28,7 @@ Build and install meshfox through the repository's canonical installation step. 
 
 ```meshfox name="build"
 canvas: ../../README.md
-run: install-from-source
+run: install install-from-source
 ```
 
 This native call runs in the target canvas's worker and streams its steps and output here.

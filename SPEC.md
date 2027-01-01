@@ -4385,8 +4385,8 @@ It uses the ordinary runnable-fence naming/default rules, `deps`, `inputs`,
 
 ````markdown
 ```meshfox name="build"
-canvas: ../../README.md
-run: install-from-source
+canvas: ../../DEVELOPMENT.canvas.md
+run: install install
 set:
   INSTALL_PATH: /usr/local/bin
 fresh: true

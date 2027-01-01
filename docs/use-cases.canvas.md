@@ -40,7 +40,7 @@ meshfox check examples/second-brain.canvas.md
 
 The supplied entries pass. In a copy, remove the reason from **Reporting pipeline rewrite is retention-driven** and run the check on that copy. The failure identifies the entry missing its reason.
 
-The check verifies that a reason is present. A person still needs to review it. To use the file across sessions, give the agent access through the [Meshfox MCP server](./interfaces/mcp.canvas.md) and tell it which canvas to read when it starts.
+The check verifies that a reason is present. A person still needs to review it. To use the file across sessions, give the agent access through the [Meshfox Model Context Protocol (MCP) server](./interfaces/mcp.canvas.md) and tell it which canvas to read when it starts.
 
 ## Data analysis
 <!-- meshfox:node id="data-analysis" -->
@@ -53,6 +53,6 @@ You’ll need Bash and Python 3 with virtual environment support. On first use, 
 meshfox view examples/pandas-dataframe.canvas.md
 ```
 
-Run the **Demo** block in the local web interface. A Bash step generates a CSV file. Python loads it into a DataFrame, a table of rows and columns. Meshfox renders the output as Markdown because the block declares `output="markdown"`.
+In **Demo**, choose **⛓ run chain: demo** to include the setup steps. A Bash step generates a CSV file. Python loads it into a DataFrame, a table of rows and columns. Meshfox renders the output as Markdown because the block declares `output="markdown"`.
 
 Find Nairobi in the table. Compare its `temp_c` value with the temperature chart and its `humidity_pct` value with the humidity chart. The example generates random values each time the CSV step runs. To reproduce a specific chart later, keep the input CSV and record the package versions.

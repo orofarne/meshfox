@@ -8,9 +8,9 @@ To read or edit a file without installing Meshfox, open the [online editor](http
 | --- | --- | --- | --- |
 | Local web UI | Graph, page, or source | Yes | In the canvas |
 | Online editor | Graph, page, or source | No | In the browser |
-| Terminal UI | Tree, document, and source editor | Yes | Summary in the footer |
-| Command line | Inspect and edit nodes | `meshfox run` | `meshfox check` |
-| MCP server | Agent tools for nodes and files | `run` tool | `check` tool |
+| Terminal UI (TUI) | Tree, document, and source editor | Yes | Summary in the footer |
+| Command line (CLI) | Inspect and edit nodes | `meshfox run` | `meshfox check` |
+| Model Context Protocol (MCP) server | Agent tools for nodes and files | `run` tool | `check` tool |
 | VS Code | Embedded web UI or Markdown | In the canvas | In the canvas |
 | Neovim | Markdown with buffer diagnostics | Via CLI or TUI | Via CLI |
 | macOS app (experimental) | Open files and manage sessions | Via web UI or CLI | Via web UI or CLI |

@@ -2,7 +2,7 @@
 # Examples
 <!-- meshfox:node id="root" -->
 
-Explore 29 documents. Start with a page, a board, or a build you can run. Each entry links to the source document and describes what to look for.
+Explore 29 documents. Start with a page, a board, or a build you can run. Each entry links to an example and describes what to look for.
 
 | What would you like to try? | Start here |
 | --- | --- |
@@ -15,7 +15,7 @@ Explore 29 documents. Start with a page, a board, or a build you can run. Each e
 
 **Read or edit.** Some examples show output saved during an earlier run. The [online editor](https://meshfox-editor.orofarne.net/) opens local files and folders with execution disabled. Open the whole folder when a document refers to neighboring files.
 
-**Run locally.** Clone the [repository](https://github.com/orofarne/meshfox), install Meshfox and run the commands below from the repository root. Review each block before running it. The listed tools apply to the suggested activity. Other blocks in the same document may need additional tools.
+**Run locally.** Clone the [repository](https://github.com/orofarne/meshfox), [install Meshfox](../docs/get-started.canvas.md#install-meshfox) and run the commands below from the repository root. Review each block before running it. The listed tools apply to the suggested activity. Other blocks in the same document may need additional tools.
 
 ## First steps
 <!-- meshfox:node id="first-steps" -->

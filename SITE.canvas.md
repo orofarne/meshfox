@@ -4,11 +4,11 @@
 
 **Documents that do things.**
 
-Write instructions in Markdown, run commands alongside them, and save the results in the same file. Meshfox calls this file a **canvas**.
+A Meshfox **canvas** is a Markdown file where you can write instructions, run commands and save the results beside them.
 
-**You choose how the document reads, how it looks, and what runs first.**
+**Reading order, layout and execution order are independent.**
 
-Read it as a page, let Meshfox arrange it as a tree, or lay out cards by hand as a flowchart or Kanban board. You can put **Test** above **Build** to show the test results first and still have the build run before the tests.
+Read a document as a page, let Meshfox arrange its sections as a tree, or place cards by hand to draw a flowchart or a Kanban board. Move **Test** above **Build** on the board. The reading order stays the same, and the build still runs first if the test depends on it.
 
 [Get started](./docs/get-started.canvas.md) · [Online editor](https://meshfox-editor.orofarne.net/) · [GitHub](https://github.com/orofarne/meshfox)
 
@@ -17,7 +17,7 @@ The online editor lets you read and edit files in your browser. Install Meshfox 
 ## Run one step and its dependencies
 <!-- meshfox:node id="run-one-step-and-its-dependencies" -->
 
-Suppose your tests need a build. In the [first tutorial](./docs/get-started.canvas.md), two Bash commands print messages so you can see the order without setting up a project.
+A **block** is a section of code that Meshfox can run. A **dependency** is a step that must run before another step. In the [first tutorial](./docs/get-started.canvas.md), two Bash blocks simulate a build and a test. Each prints one message.
 
 ````markdown
 ```bash name="build" cache
@@ -29,7 +29,7 @@ echo "testing..."
 ```
 ````
 
-Ask Meshfox to run `test`. In a fresh session, `deps="build"` makes the build run first.
+Ask Meshfox to run `test`. On the first run, `deps="build"` makes the build run first.
 
 ```text
 building...

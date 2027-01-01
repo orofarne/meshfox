@@ -9,16 +9,18 @@ The example uses Bash to print two messages. It simulates a build and a test wit
 ## Get the file
 <!-- meshfox:node id="get-the-file" -->
 
-In the [Meshfox repository](https://github.com/orofarne/meshfox), open `docs/get-started.canvas.md` and download the raw Markdown file. If you already have a checkout, use the file in `docs/`. Run the commands below from the directory containing `get-started.canvas.md`.
+Open [get-started.canvas.md on GitHub](https://github.com/orofarne/meshfox/blob/main/docs/get-started.canvas.md) and choose **Download raw file**. Save it in an empty folder. This tutorial needs no other project files.
 
-To explore without installing anything, open the file in the [online editor](https://meshfox-editor.orofarne.net/). You can inspect the code and edit the document there. To run blocks, choose a setup below.
+If you already have a copy of the repository, use the file in `docs/`. Open a terminal in the folder containing `get-started.canvas.md`.
+
+To explore without installing anything, open the file in the [online editor](https://meshfox-editor.orofarne.net/). You can inspect the code and edit the document there. To run the commands, choose a setup below.
 
 ## Install Meshfox
 <!-- meshfox:node id="install-meshfox" -->
 
 | Setup | Where the commands run |
 | --- | --- |
-| macOS or Linux with Homebrew | On your computer |
+| [macOS or Linux](#node-install-local) with Homebrew or the install script | On your computer |
 | [Docker](#node-docker-image) | In a container with access to the folder you mount |
 | [Windows with WSL2](#node-windows-wsl2) | In a Linux distribution that can access your Windows folder |
 
@@ -27,7 +29,7 @@ Docker and WSL2 start the web interface for you. Follow the linked steps, then c
 ### macOS and Linux
 <!-- meshfox:node id="install-local" -->
 
-With Homebrew, install the CLI and its web and terminal interfaces together.
+Homebrew installs the command-line interface (CLI), web interface and terminal interface together.
 
 ```sh norun
 brew install orofarne/tap/meshfox
@@ -41,7 +43,13 @@ Without Homebrew, download and review the [installation script](https://github.c
 sh install.sh
 ```
 
-Check that Meshfox and Bash are available in the same terminal.
+If your shell cannot find `meshfox` after running the script, add the installation directory to the current shell’s search path.
+
+```sh norun
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Return to the folder containing `get-started.canvas.md`. Check that Meshfox and Bash are available.
 
 ```sh norun
 meshfox --version
@@ -80,20 +88,22 @@ The `cache` flag lets Meshfox save output below each block in the Markdown file.
 ## Run the test locally
 <!-- meshfox:node id="run-the-test-locally" -->
 
-If you started Docker or the WSL2 helper, select `get-started.canvas.md` in the browser index. For a local installation, open the file from its directory.
+Review both commands first. They run wherever Meshfox is running, even when the document is read-only.
+
+**Terminal only?** For a local installation, skip to [Run both steps in the terminal](#node-repeat-both-steps-in-the-terminal).
+
+**Web interface.** If you started Docker or the WSL2 helper, select `get-started.canvas.md` in the browser index. For a local installation, open the file from its directory.
 
 ```sh norun
 meshfox view get-started.canvas.md
 ```
 
-Find **Build then test** and choose **Run chain** for the `test` block. On the first run in a new session, the build prints `building...` before the test prints `testing...`. If you run the test again, Meshfox can skip the unchanged build step.
+Find **Build then test** and choose **⛓ run chain: test**. A chain runs a block with its dependencies. On the first run in a new session, the build prints `building...` before the test prints `testing...`. If you run the test again, Meshfox can skip the unchanged build step.
 
-You can run blocks while the document is read-only. Review commands before running them. They execute on the computer running Meshfox.
-
-## Repeat both steps in the terminal
+## Run both steps in the terminal
 <!-- meshfox:node id="repeat-both-steps-in-the-terminal" -->
 
-With a local installation, open a second terminal in the same directory. For Docker or WSL2, use the terminal command in the corresponding setup section instead.
+Run this command from the folder containing the tutorial. If `meshfox view` is still running, use a second terminal. For [Docker](#node-docker-terminal) or [WSL2](#node-wsl-terminal), follow the terminal instructions for that setup.
 
 ```sh norun
 meshfox get-started.canvas.md run --fresh build-then-test test
@@ -111,7 +121,14 @@ testing...
 ## Save a result in Markdown
 <!-- meshfox:node id="save-a-result-in-markdown" -->
 
-In the local web interface, select **Edit**. In **Build then test**, change `echo "testing..."` to `echo "testing version 2"`. Apply the edit and run `test` again.
+In **Build then test**, change the command inside the `test` block from `echo "testing..."` to `echo "testing version 2"`. Leave the saved output alone.
+
+- **Web interface.** Select **Edit** before making the change. Choose **Apply** and run the test chain again with editing enabled.
+- **Local CLI.** Save the change in a text editor, then run the command below. Without `--fresh`, Meshfox can skip the unchanged build.
+
+```sh norun
+meshfox get-started.canvas.md run build-then-test test
+```
 
 Open the Markdown file in a text editor. Find the output below the test block. You should see `testing version 2` there. Someone reading the file can now see the result without running Bash.
 
@@ -120,7 +137,15 @@ The saved text records a previous run. To check the current state of a project, 
 ## Try a dependency across nodes
 <!-- meshfox:node id="try-a-dependency-across-nodes" -->
 
-Open `examples/hello.canvas.md` in the Meshfox repository. Find **Deploy** and inspect `deps="build-then-test/test"`. The part before the slash identifies another node. The part after it names the block in that node. Which steps would run before deployment in a fresh session?
+Open [Hello Project on GitHub](https://github.com/orofarne/meshfox/blob/main/examples/hello.canvas.md). Find **Deploy** and inspect `deps="build-then-test/test"`. The part before the slash identifies another node. The part after it names the block in that node. Which steps would run before deployment in a fresh session?
+
+To check your answer, run this command from the root of a Meshfox checkout. The example prints three messages. It does not deploy anything.
+
+```sh norun
+meshfox examples/hello.canvas.md run --fresh examples deploy-example deploy
+```
+
+Look for `building...`, `testing...` and `deploying...`, in that order.
 
 ## Docker
 <!-- meshfox:node id="docker-image" -->
