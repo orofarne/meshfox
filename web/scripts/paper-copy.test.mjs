@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const script = readFileSync(new URL('../../site-template-paper/copy.js', import.meta.url), 'utf8');
 
-function setup({ clipboard = true, fallback = true } = {}) {
+function setup({ clipboard = true, fallback = true, build } = {}) {
   let selected = '';
   let restoredFocus = false;
   let written;
@@ -14,9 +14,11 @@ function setup({ clipboard = true, fallback = true } = {}) {
     constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {}; this.className = ''; }
     get classList() { return { contains: name => this.className.split(' ').includes(name) }; }
     append(...children) { children.forEach(child => { this.children.push(child); child.parentElement = this; }); }
+    get previousElementSibling() { const all = this.parentElement.children; return all[all.indexOf(this) - 1] ?? null; }
+    // A tag name, or `.class`.
     querySelector(tag) {
       for (const child of this.children) {
-        if (child.tagName === tag) return child;
+        if (child.tagName === tag || (tag[0] === '.' && child.classList.contains(tag.slice(1)))) return child;
         const found = child.querySelector(tag);
         if (found) return found;
       }
@@ -36,7 +38,9 @@ function setup({ clipboard = true, fallback = true } = {}) {
   code.className = 'language-python';
   const original = 'def example():\n    return "<literal>"\n';
   code.textContent = original;
-  pre.append(code); body.append(pre);
+  pre.append(code);
+  if (build) build({ body, pre, create: (tag, className = '') => Object.assign(new Element(tag), { className }) });
+  else body.append(pre);
   const active = new Element('button');
   const context = {
     HTMLElement: Element,
@@ -100,4 +104,35 @@ test('controls remain outside the scrollable pre and initialization does not dup
   view.rerun();
   assert.equal(view.body.children.length, 1);
   assert.equal(view.pre.parentElement.children.length, 2);
+});
+
+test("a saved result's status moves into the toolbar and only its output is copied", async () => {
+  let status;
+  const view = setup({
+    build: ({ body, pre, create }) => {
+      const result = create('div', 'mesh-result');
+      status = create('p', 'mesh-result-status');
+      result.append(status, pre); body.append(result);
+    },
+  });
+  const [toolbar] = view.pre.parentElement.children;
+  assert.equal(toolbar.children[0], status);
+  assert.equal(view.button.attrs['aria-label'], 'Copy output');
+  await view.button.listeners.click();
+  assert.equal(view.written(), view.original);
+  assert.equal(view.button.attrs['aria-label'], 'Output copied');
+});
+
+test("a rich result's stderr keeps its name in the toolbar", () => {
+  let name;
+  const view = setup({
+    build: ({ body, pre, create }) => {
+      const result = create('div', 'mesh-result mesh-result-rich');
+      name = create('p', 'mesh-result-stream');
+      pre.className = 'mesh-stderr';
+      result.append(create('p', 'mesh-result-status'), name, pre); body.append(result);
+    },
+  });
+  assert.equal(view.pre.parentElement.children[0].children[0], name);
+  assert.equal(view.button.attrs['aria-label'], 'Copy output');
 });

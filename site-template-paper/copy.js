@@ -40,7 +40,8 @@
     wrap.className = 'code-block';
     // A saved result: its status takes the language's place in the toolbar.
     // (A Markdown result keeps its status above what it printed.)
-    const result = pre.parentElement.matches('.mesh-result:not(.mesh-result-rich)') ? pre.parentElement : null;
+    const within = pre.parentElement.classList;
+    const result = within.contains('mesh-result') && !within.contains('mesh-result-rich') ? pre.parentElement : null;
     const what = result || pre.classList.contains('mesh-stderr') ? 'output' : 'code';
     const toolbar = document.createElement('div');
     toolbar.className = 'code-toolbar';
@@ -73,7 +74,7 @@
       button.disabled = false;
       button.innerHTML = copied ? checkIcon : copyIcon;
       feedback.textContent = copied ? 'Copied' : 'Copy failed';
-      button.setAttribute('aria-label', copied ? `Copied ${what}` : `Try copying ${what} again`);
+      button.setAttribute('aria-label', copied ? (what === 'code' ? 'Code copied' : 'Output copied') : `Try copying ${what} again`);
       timer = setTimeout(() => {
         button.innerHTML = copyIcon;
         button.setAttribute('aria-label', `Copy ${what}`);
