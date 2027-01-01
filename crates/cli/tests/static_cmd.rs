@@ -1148,3 +1148,102 @@ fn a_linked_canvas_that_does_not_parse_says_why() {
     assert!(stderr.contains("other.canvas.md"), "{stderr}");
     assert!(stderr.contains("link node \"bad\""), "{stderr}");
 }
+
+#[test]
+fn paper_turns_a_node_that_is_one_link_into_a_link_row() {
+    let dir = unique_dir("canvas-link-row");
+    let canvas_path = dir.join("README.canvas.md");
+    write_file(
+        &canvas_path,
+        concat!(
+            "<!-- meshfox:canvas -->\n",
+            "# Root\n",
+            "<!-- meshfox:node id=\"root\" -->\n\n",
+            "## Get started\n",
+            "<!-- meshfox:node id=\"single\" type=\"file\" -->\n\n",
+            "[Run your first canvas](./other.canvas.md#first)\n\n",
+            "## Homepage\n",
+            "<!-- meshfox:node id=\"external\" type=\"link\" -->\n\n",
+            "[Homepage](https://example.com/)\n\n",
+            "## Captioned\n",
+            "<!-- meshfox:node id=\"captioned\" type=\"file\" -->\n\n",
+            "[Other](./other.canvas.md)\n\nAnd something about it.\n\n",
+            "## Missing\n",
+            "<!-- meshfox:node id=\"missing\" type=\"file\" -->\n\n",
+            "[Gone](./gone.md)\n\n",
+            "## Parent\n",
+            "<!-- meshfox:node id=\"parent\" type=\"file\" -->\n\n",
+            "[Other](./other.canvas.md)\n\n",
+            "### Text with a link\n",
+            "<!-- meshfox:node id=\"text\" -->\n\n",
+            "[Other](./other.canvas.md)\n",
+        ),
+    );
+    write_file(
+        &dir.join("other.canvas.md"),
+        "<!-- meshfox:canvas -->\n# Other\n<!-- meshfox:node id=\"root\" -->\n\n## First\n<!-- meshfox:node id=\"first\" -->\n\nHi.\n",
+    );
+    let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site-template-paper");
+
+    for (pretty, address) in [
+        (false, "other/index.html#node-first"),
+        (true, "other/#node-first"),
+    ] {
+        let out_dir = unique_dir("out-link-row");
+        let mut command = meshfox();
+        command
+            .arg("static")
+            .arg(&canvas_path)
+            .arg("--template")
+            .arg(&template)
+            .arg("-o")
+            .arg(&out_dir)
+            .args(["--copy-files", "--recursive"]);
+        if pretty {
+            command.arg("--pretty-urls");
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let page = std::fs::read_to_string(out_dir.join("index.html")).unwrap();
+        let section = |id: &str| {
+            let start = page.find(&format!("id=\"node-{id}\"")).expect(id);
+            let rest = &page[start..];
+            // Up to the node's own closing tag, or its first child.
+            &rest[..rest
+                .find("</section>")
+                .unwrap_or(rest.len())
+                .min(rest.find("<section").unwrap_or(rest.len()))
+                .min(rest.find("<details").unwrap_or(rest.len()))]
+        };
+
+        let single = section("single");
+        assert!(
+            single.contains(&format!(
+                "<a class=\"section-label\" href=\"{address}\">Get started</a>"
+            )),
+            "{single}"
+        );
+        assert!(single.contains("Run your first canvas</p>"), "{single}");
+        assert!(!single.contains("node-body"), "{single}");
+
+        let external = section("external");
+        assert!(
+            external.contains("target=\"_blank\"") && external.contains("↗"),
+            "{external}"
+        );
+        // The link's text only repeats the title.
+        assert!(!external.contains("link-row-label"), "{external}");
+
+        for id in ["captioned", "missing", "parent", "text"] {
+            let other = section(id);
+            assert!(other.contains("node-body"), "{id}: {other}");
+            assert!(!other.contains("link-mark"), "{id}: {other}");
+        }
+        let _ = std::fs::remove_dir_all(&out_dir);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

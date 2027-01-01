@@ -6,7 +6,9 @@
 a{color:inherit;text-underline-offset:3px}a:hover{color:var(--secondary)}a:focus-visible,summary:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .masthead,footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:20px 0;color:var(--secondary);font:13px/1.6 MfxDot,ui-monospace,monospace;letter-spacing:.04em}.masthead{border-bottom:1px solid var(--line)}.masthead a{text-decoration:none}footer{border-top:1px solid var(--line);margin-top:32px}
 h1,h2,h3,h4,h5,h6,summary{font-family:MfxDot,ui-monospace,monospace;font-weight:400;line-height:1.3}h1{font-size:38px;margin:30px 0 20px}h2{font-size:28px}h3{font-size:24px}h4,h5,h6{font-size:20px}p,ul,ol{margin:0 0 20px}li{margin-bottom:8px}li>p{margin-bottom:8px}.back{font:400 15px/1.5 MfxDot,ui-monospace,monospace;margin-bottom:24px}
-.section{border-top:1px solid var(--line);margin-top:26px;padding-top:4px;scroll-margin-top:20px}summary{display:flex;gap:12px;align-items:baseline;font-size:26px;padding:20px 0;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}.section-number{flex-shrink:0;color:var(--secondary);font:14px/1.5 MfxDot,ui-monospace,monospace;margin-right:8px}.section-label{flex:1;min-width:0}.fold-mark{flex-shrink:0;margin-left:auto;font-size:20px}.fold-mark:after{content:'+'}details[open]>summary>.fold-mark:after{content:'−'}.section .section summary{font-size:21px}.section .section .section summary{font-size:18px}
+.section{border-top:1px solid var(--line);margin-top:26px;padding-top:4px;scroll-margin-top:20px}summary,.section>h2{display:flex;gap:12px;align-items:baseline;font-size:26px;margin:0;padding:20px 0}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}.section-number{flex-shrink:0;color:var(--secondary);font:14px/1.5 MfxDot,ui-monospace,monospace;margin-right:8px}.section-label{flex:1;min-width:0}.fold-mark{flex-shrink:0;margin-left:auto;font-size:20px}.fold-mark:after{content:'+'}details[open]>summary>.fold-mark:after{content:'−'}.section .section summary,.section .section>h2{font-size:21px}.section .section .section summary,.section .section .section>h2{font-size:18px}
+/* A node that is one link: the link covers the whole row. */
+.link-row{position:relative}.link-row>h2>a{flex:1;min-width:0;text-decoration:none;outline:none}.link-row>h2>a:hover{color:inherit}.link-row>h2>a::after{content:'';position:absolute;inset:0}.link-row:hover{background:var(--stripe);box-shadow:-8px 0 var(--stripe),8px 0 var(--stripe)}.link-row>h2>a:focus-visible::after{outline:2px solid var(--ink);outline-offset:6px}.link-mark{flex-shrink:0;margin-left:auto;font-size:20px}.link-row>.tags,.link-row-label{position:relative;pointer-events:none}.link-row>h2+.tags,.link-row>h2+.link-row-label{margin-top:-12px}.link-row-label{color:var(--secondary);font-size:15px;overflow-wrap:anywhere;margin:0;padding-bottom:16px}
 .tags{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;font-size:12px;color:var(--secondary)}.tags span{border:1px solid var(--line);padding:1px 6px}
 code,kbd,samp,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.85em}code{background:var(--stripe);padding:2px 4px}pre{max-width:100%;background:var(--stripe);padding:18px;overflow-x:auto;overscroll-behavior-x:contain;line-height:1.6;white-space:pre;overflow-wrap:normal}pre code{padding:0;font-size:inherit;background:none}pre .shiki{background:transparent!important}blockquote{border-left:3px solid var(--line);padding-left:20px;margin:20px 0;color:var(--secondary)}img,video,svg{max-width:100%;height:auto}table{display:block;overflow-x:auto;overscroll-behavior-x:contain;border-collapse:collapse;max-width:100%;font-size:15px;margin:20px 0}th,td{padding:10px 12px;border:1px solid var(--line);text-align:left}tbody tr:nth-child(odd){background:var(--stripe)}hr{border:0;border-top:1px solid var(--line);margin:28px 0}.skip{position:fixed;top:-100px;left:16px;z-index:10;background:var(--paper);padding:8px}.skip:focus{top:8px}
 /* Keep the page within the viewport; wide source and tables scroll locally.
@@ -28,7 +30,7 @@ code,kbd,samp,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;fon
   h3 { font-size: 21px; }
   h4, h5, h6 { font-size: 18px; }
   .section { margin-top: 20px; }
-  summary {
+  summary, .section > h2 {
     display: grid;
     grid-template-columns: fit-content(25%) minmax(0, 1fr) 24px;
     align-items: baseline;
@@ -41,12 +43,16 @@ code,kbd,samp,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;fon
   details.section:not([open]) { margin-top: 12px; padding-top: 0; }
   details.section:not([open]) > summary { min-height: 48px; padding-block: 10px; }
   details.section:not([open]) + details.section:not([open]) { margin-top: 0; }
-  .section .section summary { font-size: 20px; }
-  .section .section .section summary { font-size: 18px; }
+  .section .section summary, .section .section > h2 { font-size: 20px; }
+  .section .section .section summary, .section .section .section > h2 { font-size: 18px; }
   .section-number { margin-right: 0; font-size: 11px; }
-  .section > h2 { display: flex; align-items: baseline; gap: 8px; }
-  .section > h2 > .section-number { flex: 0 1 auto; max-width: 25%; }
-  .fold-mark { margin: 0; text-align: center; }
+  .fold-mark, .link-mark { margin: 0; text-align: center; }
+  /* A link row sits in the list like a closed section. */
+  .section.link-row { margin-top: 12px; padding-top: 0; }
+  .link-row > h2 { min-height: 48px; padding-block: 10px; }
+  details.section:not([open]) + .section.link-row,
+  .section.link-row + details.section:not([open]),
+  .section.link-row + .section.link-row { margin-top: 0; }
   .masthead, footer { font-size: 11px; gap: 8px; padding-block: 12px; }
   .back { margin-bottom: 16px; }
   .back a, footer a { display: inline-flex; align-items: center; min-height: 44px; }

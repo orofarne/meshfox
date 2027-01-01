@@ -110,6 +110,17 @@ impl SiteData {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct LinkRow {
+    /// The link's opening `<a …>` tag, with the address (and new-tab
+    /// attributes) that `html_body` has for it. Already escaped.
+    pub open_tag: String,
+    /// The link's text, unless it only repeats the node's title.
+    pub label: Option<String>,
+    /// Leaves the site: another scheme or host.
+    pub external: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct NodeView {
     pub id: String,
     pub title: String,
@@ -163,6 +174,10 @@ pub struct NodeView {
     /// `file`/`link` node target (path or URL); `None` for every other type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// `Some` when all this node shows is one link, so a template may make
+    /// the whole row that link instead of a heading and a body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_row: Option<LinkRow>,
     /// Whether folding could hide anything about this node at all — a
     /// title-only node (see `is_title_only_node`) with no children has no
     /// body to hide and no subtree to collapse, so the template renders it
@@ -673,6 +688,7 @@ fn build_node_view(
     // `node.asset_base` is always `None` there and `cwd` reduces to
     // `ctx.canvas_dir` — nothing to thread through for `render_file_code`.
     let base_dir = node.cwd(ctx.canvas_dir);
+    let mut link_row = None;
     let (html_body, target) = if node.node_type == NodeType::Group {
         (String::new(), None)
     } else if node.node_type == NodeType::File
@@ -744,6 +760,9 @@ fn build_node_view(
         let first_link_override = (node.node_type == NodeType::File && ctx.copy_files)
             .then_some(target.as_deref())
             .flatten();
+        if canvas.children(&node.id).is_empty() {
+            link_row = build_link_row(node, &base_dir, ctx, first_link_override);
+        }
         let blocks = meshfox_core::fence::scan_render_blocks(node.own_text());
         let mut html_body = String::new();
         let mut cursor = 0;
@@ -870,6 +889,7 @@ fn build_node_view(
         tags: node.tags.clone(),
         html_body,
         target,
+        link_row,
         foldable: ctx.foldable_ids.contains(node.id.as_str()),
         folded: ctx.folded_ids.contains(node.id.as_str()),
         children,
@@ -1413,14 +1433,9 @@ fn render_markdown(
                     i = end + 1;
                     continue;
                 }
-                let anchor = dest_url.strip_prefix('#').and_then(|f| ctx.anchors.get(f));
-                let new_url = first_link_override.take().unwrap_or_else(|| {
-                    if let Some(id) = anchor {
-                        return format!("#node-{id}");
-                    }
-                    resolve_canvas_page_link(&dest_url, base_dir, ctx, canvas_links)
-                        .unwrap_or_else(|| resolve_link_url(&dest_url, base_dir, ctx))
-                });
+                let new_url = first_link_override
+                    .take()
+                    .unwrap_or_else(|| link_href(&dest_url, base_dir, ctx, canvas_links));
                 events.push(Event::Start(Tag::Link {
                     link_type,
                     dest_url: new_url.into(),
@@ -1881,6 +1896,101 @@ fn splice_img_attrs(img_html: &str, attrs: &meshfox_core::image_attrs::ImageAttr
 /// absolute same-site links in the current tab.
 ///
 /// A plain string scan rather than an `Event`-level rewrite: pulldown-
+/// Where a link written as `url` points on the exported page.
+fn link_href(
+    url: &str,
+    base_dir: &Path,
+    ctx: &RenderCtx,
+    canvas_links: &mut Vec<CanvasLinkTarget>,
+) -> String {
+    if let Some(id) = url.strip_prefix('#').and_then(|f| ctx.anchors.get(f)) {
+        return format!("#node-{id}");
+    }
+    resolve_canvas_page_link(url, base_dir, ctx, canvas_links)
+        .unwrap_or_else(|| resolve_link_url(url, base_dir, ctx))
+}
+
+/// [`NodeView::link_row`] of a childless node: a `file`/`link` node whose body
+/// is one paragraph holding one link to something that is there.
+fn build_link_row(
+    node: &Node,
+    base_dir: &Path,
+    ctx: &RenderCtx,
+    first_link_override: Option<&str>,
+) -> Option<LinkRow> {
+    use pulldown_cmark::{html, Event, Parser, Tag, TagEnd};
+    if !matches!(node.node_type, NodeType::File | NodeType::Link)
+        || node.display.is_some_and(|d| !d.is_link())
+        || node.is_runnable_file()
+        || !node.render_results.is_empty()
+    {
+        return None;
+    }
+    let mut events = Parser::new(&node.text);
+    if !matches!(events.next(), Some(Event::Start(Tag::Paragraph))) {
+        return None;
+    }
+    let Some(Event::Start(Tag::Link {
+        link_type,
+        dest_url,
+        title,
+        id,
+    })) = events.next()
+    else {
+        return None;
+    };
+    let mut label = String::new();
+    loop {
+        match events.next()? {
+            Event::End(TagEnd::Link) => break,
+            Event::Text(t) | Event::Code(t) => label.push_str(&t),
+            Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough)
+            | Event::End(TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough) => {}
+            _ => return None,
+        }
+    }
+    if !matches!(events.next(), Some(Event::End(TagEnd::Paragraph))) || events.next().is_some() {
+        return None;
+    }
+    if dest_url.starts_with('$') {
+        return None;
+    }
+    if let Some(fragment) = dest_url.strip_prefix('#') {
+        ctx.anchors.get(fragment)?;
+    } else if !is_external_or_absolute(&dest_url) {
+        let path = dest_url.split(['?', '#']).next().unwrap_or_default();
+        if !base_dir.join(path).exists() {
+            return None;
+        }
+    }
+    // The canvases this link publishes are collected when the body is rendered.
+    let href = match first_link_override {
+        Some(href) => href.to_string(),
+        None => link_href(&dest_url, base_dir, ctx, &mut Vec::new()),
+    };
+    if href.is_empty() {
+        return None;
+    }
+    let external = href.starts_with("//") || href.contains("://") || href.starts_with("mailto:");
+    let mut open_tag = String::new();
+    html::push_html(
+        &mut open_tag,
+        std::iter::once(Event::Start(Tag::Link {
+            link_type,
+            dest_url: href.into(),
+            title,
+            id,
+        })),
+    );
+    let label = label.trim();
+    Some(LinkRow {
+        open_tag: add_target_blank(&open_tag),
+        label: (!label.is_empty() && label.to_lowercase() != node.title.trim().to_lowercase())
+            .then(|| label.to_string()),
+        external,
+    })
+}
+
 /// cmark's own HTML writer (`html::push_html`) has no way to attach extra
 /// attributes to a link through `Tag::Link`'s fields, but it *does* always
 /// render one exactly as `<a href="..."` (see its own `src/html.rs`) —

@@ -1,13 +1,20 @@
 {% macro node(n, number) %}
-{% if n.foldable %}
+{% if n.link_row %}
+<section class="section link-row depth-{{ n.depth }}" id="node-{{ n.id }}">
+<h2><span class="section-number">{{ number }}</span>{{ n.link_row.open_tag | replace(from="<a ", to='<a class="section-label" ') | safe }}{{ n.title }}</a><span class="link-mark" aria-hidden="true">{% if n.link_row.external %}↗{% else %}→{% endif %}</span></h2>
+{% if n.tags %}<div class="tags">{% for tag in n.tags %}<span>{{ tag }}</span>{% endfor %}</div>{% endif %}
+{% if n.link_row.label %}<p class="link-row-label">{{ n.link_row.label }}</p>{% endif %}
+</section>
+{% else %}{% if n.foldable %}
 <details class="section depth-{{ n.depth }}" id="node-{{ n.id }}"{% if not n.folded %} open{% endif %}>
 <summary><span class="section-number">{{ number }}</span><span class="section-label">{{ n.title }}</span><span class="fold-mark" aria-hidden="true"></span></summary>
 {% else %}
 <section class="section depth-{{ n.depth }}" id="node-{{ n.id }}">
-<h2><span class="section-number">{{ number }}</span>{{ n.title }}</h2>
+<h2><span class="section-number">{{ number }}</span><span class="section-label">{{ n.title }}</span></h2>
 {% endif %}
 {% if n.tags %}<div class="tags">{% for tag in n.tags %}<span>{{ tag }}</span>{% endfor %}</div>{% endif %}
 {% if n.node_type != "group" %}<div class="node-body">{{ n.html_body | safe }}</div>{% endif %}
 {% for child in n.children %}{{ self::node(n=child, number=number ~ "." ~ loop.index) }}{% endfor %}
 {% if n.foldable %}</details>{% else %}</section>{% endif %}
+{% endif %}
 {% endmacro node %}
