@@ -879,3 +879,7 @@ dialog.lamp::backdrop {
 .math-inline svg { vertical-align: middle; }
 .math-display { overflow-x: auto; text-align: center; margin: 1em 0; }
 .math-display svg { max-width: 100%; height: auto; }
+
+/* The status line of a saved run, above its output. */
+.node-body .mesh-result-status, .node-body .mesh-result-stream { margin: 12px 0 4px; font-size: .8em; opacity: .75; }
+.node-body .mesh-result-failed .mesh-result-exit { font-weight: 700; }

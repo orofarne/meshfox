@@ -1291,6 +1291,16 @@ fn render_markdown(
     // `$$` blocks that a list marker or `=` would break apart are joined first
     // (same rule as the TUI's renderer).
     let stripped = meshfox_math::join_display_math(&stripped);
+    // Where saved results are: the comments that mark them are dropped below.
+    let saved = meshfox_core::output::output_byte_ranges(&stripped);
+    // Text-mode results are one block, handled where it is met; the other
+    // modes' results are Markdown, wrapped from marker to marker.
+    let mut rich: std::collections::VecDeque<RichResult> = saved
+        .iter()
+        .filter_map(|region| RichResult::of(&stripped, region))
+        .collect();
+    let mut open_until: Option<usize> = None;
+    let mut stderr_at: Option<usize> = None;
     // Raw HTML (`Event::Html`/`Event::InlineHtml`) straight from a node's
     // own Markdown text — `<script>` and friends — is dropped here, not
     // sanitized: web UI's `ReactMarkdown` renders without `rehype-raw`,
@@ -1302,7 +1312,7 @@ fn render_markdown(
     // legitimate `Event::Html` for spliced `<img>` attrs and `<sub>`/
     // `<sup>` (`subsup_events`) — filtering the final `events` list
     // instead would strip those too.
-    let raw: Vec<Event> = meshfox_core::color_spans::events(
+    let (raw, spans): (Vec<Event>, Vec<_>) = meshfox_core::color_spans::events(
         &stripped,
         Parser::new_ext(&stripped, options)
             .into_offset_iter()
@@ -1310,12 +1320,40 @@ fn render_markdown(
             .collect(),
     )
     .into_iter()
-    .map(|(e, _)| e.into_html())
-    .collect();
+    .map(|(e, span)| (e.into_html(), span))
+    .unzip();
     let mut events: Vec<Event> = Vec::with_capacity(raw.len());
     let mut in_code = false;
     let mut i = 0;
     while i < raw.len() {
+        let (is_end, span) = (matches!(raw[i], Event::End(_)), spans[i].clone());
+        // The result's end: what follows it, or the end of what encloses it.
+        if let Some(end) = open_until {
+            let past = if is_end {
+                span.end >= end && span.start < end
+            } else {
+                span.start >= end
+            };
+            if past {
+                events.push(Event::Html("</div>\n".into()));
+                open_until = None;
+            }
+        }
+        while !is_end && rich.front().is_some_and(|r| span.start >= r.region.start) {
+            let result = rich.pop_front().expect("just seen");
+            events.push(Event::Html(result.status.opening(true).into()));
+            if span.start >= result.region.end {
+                events.push(Event::Html("</div>\n".into()));
+            } else {
+                open_until = Some(result.region.end);
+                stderr_at = result.stderr_at;
+            }
+        }
+        if !matches!(raw[i], Event::End(_)) && result_failure_at(&stripped, &saved, spans[i].start)
+        {
+            i += skip_block(&raw[i..]);
+            continue;
+        }
         match raw[i].clone() {
             Event::Start(Tag::Image {
                 link_type,
@@ -1401,14 +1439,14 @@ fn render_markdown(
                     code.push_str(t);
                     end += 1;
                 }
-                if code.contains('\x1b') {
-                    events.push(Event::Html(
-                        format!(
-                            "<pre class=\"mesh-ansi\"><code>{}</code></pre>\n",
-                            ansi::to_html(&code)
-                        )
-                        .into(),
-                    ));
+                if stderr_at == Some(spans[i].start) {
+                    events.push(Event::Html(stderr_block(&code, &kind).into()));
+                    i = end + 1;
+                } else if let Some(result) = saved_result(&stripped, &saved, &spans[i], &code) {
+                    events.push(Event::Html(result.to_html(&kind).into()));
+                    i = end + 1;
+                } else if code.contains('\x1b') {
+                    events.push(Event::Html(ansi_block(&code).into()));
                     i = end + 1;
                 } else {
                     events.push(Event::Start(Tag::CodeBlock(kind)));
@@ -1458,6 +1496,16 @@ fn render_markdown(
             }
         }
     }
+    // A result that reaches the end of the text, and one with nothing in it
+    // there.
+    if open_until.is_some() {
+        events.push(Event::Html("</div>\n".into()));
+    }
+    for result in rich {
+        events.push(Event::Html(
+            (result.status.opening(true) + "</div>\n").into(),
+        ));
+    }
     let mut out = String::new();
     if ctx.kind == PageKind::Document {
         let mut ids = heading_ids::Ids::new();
@@ -1476,6 +1524,209 @@ fn is_plain_text_block(kind: &pulldown_cmark::CodeBlockKind) -> bool {
         pulldown_cmark::CodeBlockKind::Fenced(info) => matches!(info.trim(), "" | "text"),
         pulldown_cmark::CodeBlockKind::Indented => false,
     }
+}
+
+fn ansi_block(code: &str) -> String {
+    format!(
+        "<pre class=\"mesh-ansi\"><code>{}</code></pre>\n",
+        ansi::to_html(code)
+    )
+}
+
+/// How a saved run ended, as far as the file says.
+struct Status<'a> {
+    exit_code: i32,
+    duration: Option<&'a str>,
+}
+
+impl<'a> Status<'a> {
+    /// `exit code: N` with an optional ` · duration`.
+    fn parse(text: &'a str) -> Option<Self> {
+        let text = text.strip_prefix("exit code: ")?;
+        let (exit_code, duration) = match text.split_once(" · ") {
+            Some((code, duration)) => (code, Some(duration)),
+            None => (text, None),
+        };
+        Some(Status {
+            exit_code: exit_code.parse().ok()?,
+            duration,
+        })
+    }
+
+    /// Opens a result's box with its status as text of its own, readable
+    /// without scripts and on paper.
+    fn opening(&self, rich: bool) -> String {
+        let mut class = String::from("mesh-result");
+        if rich {
+            class.push_str(" mesh-result-rich");
+        }
+        if self.exit_code != 0 {
+            class.push_str(" mesh-result-failed");
+        }
+        let mut out = format!(
+            "<div class=\"{class}\">\n<p class=\"mesh-result-status\">Output · \
+             <span class=\"mesh-result-exit\">exit code: {}</span>",
+            self.exit_code
+        );
+        if let Some(duration) = self.duration {
+            out.push_str(" · ");
+            out.push_str(&duration.replace('&', "&amp;").replace('<', "&lt;"));
+        }
+        out.push_str("</p>\n");
+        out
+    }
+}
+
+/// A run's saved text output (SPEC.md, "Cached output").
+struct SavedResult<'a> {
+    status: Status<'a>,
+    output: &'a str,
+}
+
+/// The result `code` holds, if the block at `span` is a whole
+/// `meshfox:output` region of the text mode. What the block says is not
+/// enough: any `text` block may begin with `exit code: 0`.
+fn saved_result<'a>(
+    text: &str,
+    saved: &[std::ops::Range<usize>],
+    span: &std::ops::Range<usize>,
+    code: &'a str,
+) -> Option<SavedResult<'a>> {
+    let region = saved.iter().find(|r| r.contains(&span.start))?;
+    // With `output="markdown"` a `text` block is stderr, followed by more.
+    let after = text.get(span.end..region.end)?.trim_start();
+    if !after.starts_with("<!-- /meshfox:output") {
+        return None;
+    }
+    let (header, rest) = code.split_once('\n').unwrap_or((code, ""));
+    let status = Status::parse(header)?;
+    // One blank line separates the header from what the command printed.
+    let output = rest.strip_prefix('\n').unwrap_or(rest);
+    Some(SavedResult {
+        status,
+        output: if output.trim_end_matches('\n').is_empty() {
+            ""
+        } else {
+            output
+        },
+    })
+}
+
+impl SavedResult<'_> {
+    fn to_html(&self, kind: &pulldown_cmark::CodeBlockKind) -> String {
+        let mut out = self.status.opening(false);
+        if !self.output.is_empty() {
+            out.push_str(&code_block(self.output, kind));
+        }
+        out.push_str("</div>\n");
+        out
+    }
+}
+
+/// A saved `output="markdown"` or `output="image"` result.
+struct RichResult<'a> {
+    region: std::ops::Range<usize>,
+    status: Status<'a>,
+    /// Where its stderr block and its failure line start, if it has them.
+    stderr_at: Option<usize>,
+    failure_at: Option<usize>,
+}
+
+const FAILURE_LINE: &str = "**⚠ ";
+
+impl<'a> RichResult<'a> {
+    /// `None` for a text-mode region: one `text` block with its header.
+    fn of(text: &'a str, region: &std::ops::Range<usize>) -> Option<Self> {
+        let inner = &text[region.clone()];
+        let start = region.start + inner.find('\n')? + 1;
+        let end = region.start + inner.rfind("<!-- /meshfox:output")?;
+        let body = text.get(start..end)?;
+        let mut at = start + (body.len() - body.trim_start().len());
+        let mut rest = body.trim();
+
+        // A leading `text` block is stderr, as every reader takes it.
+        let mut stderr_at = None;
+        let ticks = rest.len() - rest.trim_start_matches('`').len();
+        if ticks >= 3 && rest[ticks..].starts_with("text\n") {
+            let fence = &rest[..ticks];
+            let close = rest[ticks..].find(&format!("\n{fence}"))? + ticks;
+            let after = &rest[close + 1 + ticks..];
+            if rest[ticks + "text\n".len()..].starts_with("exit code: ") && after.trim().is_empty()
+            {
+                return None;
+            }
+            stderr_at = Some(at);
+            at += rest.len() - after.trim_start().len();
+            rest = after.trim_start();
+        }
+
+        let failure = rest
+            .lines()
+            .next()
+            .and_then(|line| Status::parse(line.strip_prefix(FAILURE_LINE)?.strip_suffix("**")?));
+        Some(RichResult {
+            region: region.clone(),
+            failure_at: failure.is_some().then_some(at),
+            status: failure.unwrap_or(Status {
+                exit_code: 0,
+                duration: None,
+            }),
+            stderr_at,
+        })
+    }
+}
+
+/// Whether the block starting at `at` is a saved result's failure line.
+fn result_failure_at(text: &str, saved: &[std::ops::Range<usize>], at: usize) -> bool {
+    saved
+        .iter()
+        .filter(|r| r.contains(&at))
+        .filter_map(|r| RichResult::of(text, r))
+        .any(|r| r.failure_at == Some(at))
+}
+
+/// How many events the block that `events` begins with takes.
+fn skip_block(events: &[pulldown_cmark::Event]) -> usize {
+    let mut depth = 0;
+    for (n, event) in events.iter().enumerate() {
+        match event {
+            pulldown_cmark::Event::Start(_) => depth += 1,
+            pulldown_cmark::Event::End(_) => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return n + 1;
+        }
+    }
+    events.len()
+}
+
+fn code_block(code: &str, kind: &pulldown_cmark::CodeBlockKind) -> String {
+    use pulldown_cmark::{html, Event, Tag, TagEnd};
+    if code.contains('\x1b') {
+        return ansi_block(code);
+    }
+    let mut out = String::new();
+    html::push_html(
+        &mut out,
+        [
+            Event::Start(Tag::CodeBlock(kind.clone())),
+            Event::Text(code.into()),
+            Event::End(TagEnd::CodeBlock),
+        ]
+        .into_iter(),
+    );
+    out
+}
+
+/// A rich result's stderr, named in the page's own text.
+fn stderr_block(code: &str, kind: &pulldown_cmark::CodeBlockKind) -> String {
+    let block = code_block(code, kind);
+    let block = match block.strip_prefix("<pre class=\"mesh-ansi\">") {
+        Some(rest) => format!("<pre class=\"mesh-ansi mesh-stderr\">{rest}"),
+        None => block.replacen("<pre>", "<pre class=\"mesh-stderr\">", 1),
+    };
+    format!("<p class=\"mesh-result-stream\">stderr</p>\n{block}")
 }
 
 /// Drops escape codes from the Markdown itself (an `output="markdown"`
@@ -2379,6 +2630,125 @@ mod tests {
 
     fn canvas(md: &str) -> Canvas {
         parse(md).unwrap()
+    }
+
+    fn saved(header: &str, output: &str) -> String {
+        format!(
+            "# Root\n<!-- meshfox:node id=\"root\" -->\n\n\
+             ```bash name=\"a\" cache\ntrue\n```\n\
+             <!-- meshfox:output name=\"a\" hash=\"x\" -->\n\
+             ```text\n{header}\n\n{output}\n```\n\
+             <!-- /meshfox:output -->\n"
+        )
+    }
+
+    #[test]
+    fn a_saved_result_has_its_status_apart_from_the_output() {
+        let html = build_site(&canvas(&saved(
+            "exit code: 0 · 22ms",
+            "\n  two <b>\n\nlines",
+        )))
+        .root
+        .html_body;
+        assert!(
+            html.contains(
+                "<div class=\"mesh-result\">\n<p class=\"mesh-result-status\">Output · \
+                 <span class=\"mesh-result-exit\">exit code: 0</span> · 22ms</p>\n\
+                 <pre><code class=\"language-text\">\n  two &lt;b&gt;\n\nlines\n</code></pre>\n</div>"
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn a_failed_result_is_marked_and_an_empty_one_has_no_output_block() {
+        let html = build_site(&canvas(&saved("exit code: 3", "")))
+            .root
+            .html_body;
+        assert!(
+            html.contains("<div class=\"mesh-result mesh-result-failed\">")
+                && html.contains("exit code: 3</span></p>\n</div>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn a_text_block_that_only_looks_like_a_result_stays_a_text_block() {
+        let html = build_site(&canvas(concat!(
+            "# Root\n<!-- meshfox:node id=\"root\" -->\n\n",
+            "```text\nexit code: 0\n\nmine\n```\n\n",
+            // stderr of a markdown-mode block: more follows it.
+            "```bash name=\"a\" cache output=\"markdown\"\ntrue\n```\n",
+            "<!-- meshfox:output name=\"a\" hash=\"x\" -->\n\n",
+            "```text\nexit code: 1\n```\n\nbody\n\n<!-- /meshfox:output -->\n",
+        )))
+        .root
+        .html_body;
+        // Only the second block is a result, and a Markdown one.
+        assert_eq!(html.matches("class=\"mesh-result ").count(), 1, "{html}");
+        assert!(html.contains("exit code: 0\n\nmine"), "{html}");
+        assert!(
+            html.contains("<p class=\"mesh-result-stream\">stderr</p>"),
+            "{html}"
+        );
+    }
+
+    fn rich(body: &str) -> String {
+        build_site(&canvas(&format!(
+            "# Root\n<!-- meshfox:node id=\"root\" -->\n\n\
+             ```bash name=\"a\" cache output=\"markdown\"\ntrue\n```\n\
+             <!-- meshfox:output name=\"a\" hash=\"x\" -->\n\n{body}\n\n\
+             <!-- /meshfox:output -->\n\nafter\n"
+        )))
+        .root
+        .html_body
+    }
+
+    #[test]
+    fn a_markdown_result_is_wrapped_with_its_status() {
+        let html = rich("| a |\n|---|\n| 1 |");
+        let (inside, after) = html.split_once("</table>\n</div>\n").expect(&html);
+        assert!(
+            inside.contains(
+                "<div class=\"mesh-result mesh-result-rich\">\n<p class=\"mesh-result-status\">\
+                 Output · <span class=\"mesh-result-exit\">exit code: 0</span></p>"
+            ),
+            "{html}"
+        );
+        assert!(after.contains("<p>after</p>"), "{html}");
+    }
+
+    #[test]
+    fn a_failed_markdown_result_moves_its_failure_line_into_the_status() {
+        let html = rich("```text\nboom\n```\n\n**⚠ exit code: 2 · 5ms**\n\n**partial**");
+        assert!(
+            html.contains("mesh-result-failed")
+                && html.contains("exit code: 2</span> · 5ms</p>")
+                && html.contains("<pre class=\"mesh-stderr\"><code class=\"language-text\">boom")
+                && html.contains("<strong>partial</strong>"),
+            "{html}"
+        );
+        assert!(!html.contains('⚠'), "{html}");
+    }
+
+    #[test]
+    fn an_empty_markdown_result_still_has_its_status() {
+        let html = rich("");
+        assert!(
+            html.contains("exit code: 0</span></p>\n</div>\n<p>after</p>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn a_saved_result_in_color_has_its_status_apart_too() {
+        let html = build_site(&canvas(&saved("exit code: 0", "\x1b[32mok\x1b[0m")))
+            .root
+            .html_body;
+        assert!(
+            html.contains("exit code: 0</span></p>\n<pre class=\"mesh-ansi\"><code><span"),
+            "{html}"
+        );
     }
 
     #[test]

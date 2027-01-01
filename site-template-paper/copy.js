@@ -38,11 +38,20 @@
     const source = code.textContent ?? '';
     const wrap = document.createElement('div');
     wrap.className = 'code-block';
+    // A saved result: its status takes the language's place in the toolbar.
+    // (A Markdown result keeps its status above what it printed.)
+    const result = pre.parentElement.matches('.mesh-result:not(.mesh-result-rich)') ? pre.parentElement : null;
+    const what = result || pre.classList.contains('mesh-stderr') ? 'output' : 'code';
     const toolbar = document.createElement('div');
     toolbar.className = 'code-toolbar';
-    const language = document.createElement('span');
-    language.className = 'code-language';
-    language.textContent = /(?:^|\s)language-([^\s]+)/.exec(code.className)?.[1] ?? '';
+    // So does a Markdown result's stderr with its name.
+    const stderr = pre.classList.contains('mesh-stderr') ? pre.previousElementSibling : null;
+    let label = stderr ?? result?.querySelector('.mesh-result-status');
+    if (!label) {
+      label = document.createElement('span');
+      label.className = 'code-language';
+      label.textContent = /(?:^|\s)language-([^\s]+)/.exec(code.className)?.[1] ?? '';
+    }
     const feedback = document.createElement('span');
     feedback.className = 'copy-feedback';
     feedback.setAttribute('role', 'status');
@@ -50,9 +59,9 @@
     button.type = 'button';
     button.className = 'copy-code';
     button.innerHTML = copyIcon;
-    button.setAttribute('aria-label', 'Copy code');
-    button.title = 'Copy code';
-    toolbar.append(language, feedback, button);
+    button.setAttribute('aria-label', `Copy ${what}`);
+    button.title = `Copy ${what}`;
+    toolbar.append(label, feedback, button);
     pre.replaceWith(wrap);
     wrap.append(toolbar, pre);
 
@@ -64,10 +73,10 @@
       button.disabled = false;
       button.innerHTML = copied ? checkIcon : copyIcon;
       feedback.textContent = copied ? 'Copied' : 'Copy failed';
-      button.setAttribute('aria-label', copied ? 'Code copied' : 'Try copying code again');
+      button.setAttribute('aria-label', copied ? `Copied ${what}` : `Try copying ${what} again`);
       timer = setTimeout(() => {
         button.innerHTML = copyIcon;
-        button.setAttribute('aria-label', 'Copy code');
+        button.setAttribute('aria-label', `Copy ${what}`);
         feedback.textContent = '';
       }, 2000);
     });
