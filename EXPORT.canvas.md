@@ -76,6 +76,32 @@ meshfox static examples/hello.canvas.md --template site-template-paper --out hel
 
 Open `hello-docs/vars/index.html` to check the linked canvas. Review the output before publishing. Copied files, embedded source and cached block output can all contain information you did not intend to share.
 
+### Choose page paths
+<!-- meshfox:node id="page-routes" -->
+
+A route assigns an output directory to an existing page. In the Meshfox repository, two VS Code guides would both become `editors/vscode/README/index.html`. The project’s `routes.toml` gives them distinct addresses.
+
+```toml
+[routes]
+"editors/vscode/README.md" = "docs/interfaces/vscode/extension"
+"editors/vscode/README.canvas.md" = "project/vscode"
+```
+
+From the repository root, generate the example tables first. This step requires the DuckDB CLI on `PATH`. Then build the site with the complete map.
+
+```sh norun
+meshfox run --canvas examples/tables.canvas.md events-parquet-source to-parquet
+meshfox static SITE.canvas.md --template site-template-paper --out docs-site --copy-files --recursive --routes routes.toml --pretty-urls --sitemap
+```
+
+Open `docs-site/project/vscode/index.html` through a web server. Follow **Marketplace README** to `/docs/interfaces/vscode/extension/`.
+
+- `--routes` requires `--recursive`. The map only moves pages reached by the export. It cannot add pages or move the entry document.
+- Resolve source paths from the directory containing the entry document. Use output directories relative to the site root. Omit the leading slash and `index.html`. Avoid empty segments, `.` and `..`.
+- If two pages collide, check the source paths and destination in the error. Choose distinct directories, including their spelling without regard to case. Check for conflicts with template assets too.
+
+See [Routes and links](./TEMPLATES.md#routes-and-links) for relative URLs and page anchors.
+
 ### Configure a published site
 <!-- meshfox:node id="published-site" -->
 
@@ -99,7 +125,7 @@ meshfox static examples/hello.canvas.md --template my-template --out public --co
 - `--sitemap` writes `sitemap.xml` with an absolute URL for each rendered page. It requires `base_url`.
 - `--sitemap-git-dates` requires `--sitemap`. It uses each source file’s last Git commit date for the page’s `lastmod` value.
 
-See the [site build script](./scripts/build-site.sh) for a deployment example using the Paper template. The [template reference](./TEMPLATES.md) covers the data model, escaping and icon settings.
+See the [site build script](./scripts/build-site.sh) for a deployment example using the Paper template. The [template reference](./TEMPLATES.md) covers the [data model](./TEMPLATES.md#data-model), [escaping](./TEMPLATES.md#escaping-and-trust) and [template settings](./TEMPLATES.md#template-settings).
 
 ### Try static export
 <!-- meshfox:node id="try-static" -->
@@ -220,6 +246,7 @@ Options:
       --sitemap              Write a `sitemap.xml` at the root of `--out`, listing every rendered page (the root canvas's own, plus — with `--recursive` — every nested canvas's). Requires `template.toml`'s own `base_url` to be set (see `TemplateConfig::base_url`) — a sitemap's `<loc>` has to be an absolute URL, and `--sitemap` refuses to guess one
       --sitemap-git-dates    Requires `--sitemap`. Each `<url>`'s `<lastmod>` is the owning canvas file's own last commit date in git (`git log -1 --format=%cI`, relative to the canvas's own directory — same mechanism `canvas_commit`/`meshfox_version` already use for the template context), rather than left unset. Off by default: not every exported canvas is necessarily in a git repository (a temp-directory/CI-checkout export, say), and a file's git date isn't necessarily closer to "when the content last really changed" than the moment of export for every author's workflow either
       --pretty-urls          Link to other pages of the site by directory (`guide/`, `guide/#node-x`) instead of `guide/index.html`, matching the URLs `--sitemap` and `page_url` already use. The files written are the same. Needs a web server that serves `index.html` for a directory: leave it off for a site opened from disk (`file://`)
+      --routes <ROUTES>      A TOML file choosing where pages are published: a `[routes]` table from a source's path, relative to the input document's directory, to the page's directory in the output, e.g. `"CLI.canvas.md" = "docs/reference/cli"`. The input document stays at the root. Adds no sources to the site. Requires `--recursive`
   -h, --help                 Print help
 ```
 <!-- /meshfox:output -->

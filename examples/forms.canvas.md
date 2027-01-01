@@ -4,16 +4,16 @@
 
 A tour of `form` fences (see SPEC.md's "Form fences"): a small purchase log.
 A form is a set of input fields for variables; **nothing happens while you type**.
-Pressing **Send** commits all the fields at once and starts every `autorun`
-block that uses them.
+Pressing **Send** commits the edited fields together and starts every `autorun`
+block that uses the form’s variables.
 
 | Piece | What it does |
 | --- | --- |
 | `field var="X" label="..."` | one input per declared variable; without `label` the variable's `prompt` is the caption |
 | `send="Add"` | the caption of the Send button |
-| `reset` | after a Send whose `autorun` blocks all succeeded, the fields go back to their defaults — handy for entering a series of records |
+| `reset` | after a Send whose `autorun` blocks all succeeded, the form forgets answers for fields without `keep` — handy for entering a series of records |
 | `keep` (on a `field`) | that field survives the automatic reset (the shop stays selected for the next purchase) |
-| **Reset** button | puts every field back to its default by hand, `keep` ones included, and runs nothing |
+| **Reset** button | clears remembered answers, including `keep` fields, without running blocks |
 
 The purchases are written to a temporary file (`$TMPDIR/meshfox-forms-example.tsv`),
 so running the example leaves nothing in the repository.
@@ -69,7 +69,7 @@ form's name (`purchase`):
 # Send: commit the values, start the autorun blocks and wait for them
 meshfox form submit --canvas examples/forms.canvas.md add-a-purchase purchase \
   --set ITEM=bread --set AMOUNT=2
-# Reset: every field back to its default (--respect-keep spares the `keep` ones)
+# Reset: forget the form’s answers (--respect-keep spares the `keep` ones)
 meshfox form reset --canvas examples/forms.canvas.md add-a-purchase purchase
 ```
 

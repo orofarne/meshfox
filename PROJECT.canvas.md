@@ -37,18 +37,9 @@ The online editor runs the document model in a browser. Use this build to test l
 Each integration keeps its build instructions beside its source files. For everyday use, see [Interfaces](./docs/interfaces.canvas.md).
 
 ### VS Code
-<!-- meshfox:node id="vscode" -->
+<!-- meshfox:node id="vscode" type="file" -->
 
-From the repository root, compile the extension and open its directory in VS Code.
-
-```sh norun
-cd editors/vscode
-npm install
-npm run compile
-code .
-```
-
-Press F5 to open the Extension Development Host. Open a canvas in that window and check that its nodes appear. The extension needs a Meshfox binary. See the [extension development guide](https://github.com/orofarne/meshfox/blob/main/editors/vscode/README.canvas.md) for packaging and end-to-end tests.
+[Build, package and test the VS Code extension](./editors/vscode/README.canvas.md)
 
 ### Neovim
 <!-- meshfox:node id="neovim" type="file" -->

@@ -1407,8 +1407,8 @@ caption:
   `autorun` (above) reacts: submitting triggers every `autorun`-flagged block
   whose own variable closure the form's fields reach, automatically, with no
   separate "run" click — the combination this section opened with.
-- **Reset.** A form can put its fields back to their declared defaults
-  (`default`, or the resolved `default_var`) — the way to enter a series of
+- **Reset.** A form can forget its answers and expose configured values,
+  shared settings or defaults (`default` or the resolved `default_var`) — the way to enter a series of
   similar records without clearing every field by hand. Two triggers:
   - the bare `reset` flag on the fence's info string
     (`` ```form name="tx" send="Add" reset ``) resets automatically after

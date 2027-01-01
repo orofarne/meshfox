@@ -7,7 +7,7 @@ Collect values from a reader, work with dates, and run a block once for each ite
 ## Collect values in a form
 <!-- meshfox:node id="typed-variables-forms-and-file-pickers" -->
 
-Open [the purchase log](../../examples/forms.canvas.md) in the local web interface. Choose a shop, enter an item, and select **Add**. The form submits all fields together. A successful run clears the item and keeps the shop because its field has `keep`. **Reset** restores all defaults without recording a purchase.
+Open [the purchase log](../../examples/forms.canvas.md) in the local web interface. Choose a shop, enter an item, and select **Add**. The form submits the fields you edited together. A successful run clears the item and keeps the shop because its field has `keep`. **Reset** clears the remembered answers, including the shop, without recording a purchase.
 
 To inspect the values a script receives, open [Typed values](../../examples/typed-vars.canvas.md). Compare the text environment with `MESHFOX_ENV_JSON`, which preserves numbers, booleans, and lists. [Variables](../../examples/vars.canvas.md) shows how to share settings between blocks.
 

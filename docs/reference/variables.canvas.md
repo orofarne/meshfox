@@ -79,7 +79,9 @@ For a one-time confirmation of an installation path, use `required`. For a deplo
 
 **Forgetting.** A form’s **Reset** removes the answers for its fields. `session reset` removes the answers for child-node variables. Clearing a variable in configuration (`meshfox configure --clear NAME`) removes both its answer and its configured value.
 
-**Secrets.** The `secret` flag masks input. An answer is kept only while Meshfox runs. When you choose to save a secret, the default `secret_store = "plaintext"` can put it in the document’s local environment file. With `secret_store = "keychain"`, Meshfox uses macOS Keychain or the Linux Secret Service. A value already in the document’s environment file takes precedence over the system store.
+**One run.** `ephemeral` takes precedence over a form field’s `keep` flag. The answer can reach all runs started by that submission. It cannot supply a later run or a file preview. A non-secret answer can still appear in the run history or block output.
+
+**Secrets.** The `secret` flag masks input. A form answer stays in the document worker’s memory. When the worker exits, the answer disappears. Submitting a form never updates the secret store. When you choose to save a secret, the default `secret_store = "plaintext"` can put it in the document’s local environment file. With `secret_store = "keychain"`, Meshfox uses macOS Keychain or the Linux Secret Service. A value already in the document’s environment file takes precedence over the system store.
 
 ## Pass typed values between blocks
 <!-- meshfox:node id="pass-typed-values-between-blocks" -->
@@ -127,9 +129,9 @@ field var="SHOP" keep
 | --- | --- |
 | Type in a field | Edit a draft. No block starts. |
 | Select **Add** | Submit the changed values together. Blocks marked `autorun` that consume them start. |
-| All triggered blocks succeed | The form’s `reset` flag restores defaults except for fields marked `keep`. |
+| All triggered blocks succeed | The form’s `reset` flag clears remembered answers except for fields marked `keep`. |
 | A triggered block fails | Values remain available for correction. |
-| Select **Reset** | Restore all fields, including the shop. No block starts. |
+| Select **Reset** | Forget all the form’s answers, including the shop. No block starts. |
 
 Try submitting an empty item in the local web interface. The error leaves the form intact. Enter an item and submit again. The amount returns to 1 and the shop stays selected.
 
@@ -147,6 +149,8 @@ When a block lists a form in `deps=`, the chain waits at that step for a fresh a
 
 In [Lists](../../examples/lists.canvas.md), `rollout` depends on `pick`. Select two regions and keep the two default architectures. Expect four simulated deployments, one for each pair. The commands only print messages.
 
-A submitted value is remembered until the form is reset. Inside a run it replaces that variable for the rest of the chain, even one given with `--var`. An `ephemeral` variable’s value is not remembered at all.
+A field you set overrides even `--var` for the rest of the chain. An untouched field keeps its current value. Sending the form also confirms a displayed `required` default when no other source supplies a value.
+
+For example, suppose Meshfox remembers `REGION=eu`. Start a run with `--var REGION=us` and edit only `TARGET` in the form. The remaining steps see `us`. The next run without an override sees `eu` again.
 
 For the full syntax, see **Form fences** and **Variables** in the [file specification](../../SPEC.md).

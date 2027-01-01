@@ -106,7 +106,9 @@ The build prints `building...` before the test prints `testing...`. Both steps s
 
 For a detached run, pass the returned `chain_id` as `id` to `logs`. Use the response’s `next_seq` as `since_seq` on the next call to read new events. Reading logs never starts a run. Use `stats` to summarize retained runs.
 
-Use `form_submit` to submit form fields and `form_reset` to restore their defaults. `session_reset` affects the entire document. It clears submitted values and marks past runs stale.
+`form_submit` sets only the fields you send. Use `form_reset` to forget the form’s answers without starting blocks. For example, a configured shop becomes visible again after you reset the purchase form.
+
+`session_reset` marks finished runs stale and clears the document’s scratch directory (`@tmp`). It forgets answers for node-scoped variables. Root answers and configured values survive.
 
 ## Inspect services and debug shells
 <!-- meshfox:node id="mcp-debug" -->

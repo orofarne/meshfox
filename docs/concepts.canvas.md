@@ -135,6 +135,20 @@ meshfox check examples/second-brain.canvas.md
 
 The second command checks a real rule about recording the reasons for project decisions. See [Agent memory](./use-cases.canvas.md) for a change that makes it fail.
 
+## Show another file
+<!-- meshfox:node id="include-files" -->
+
+An `include` node displays a file inside the current document. For example, place this node in a canvas beside `build.canvas.md`.
+
+```markdown
+## Build instructions
+<!-- meshfox:node id="instructions" type="include" -->
+
+[Build instructions](./build.canvas.md)
+```
+
+Readers see the instructions and code. The included file contributes no runnable blocks, forms, computed tables, checks or variable declarations to the current document. To run the build, open the original canvas or call it from a `canvas` block.
+
 ## Sharing
 <!-- meshfox:node id="sharing" -->
 

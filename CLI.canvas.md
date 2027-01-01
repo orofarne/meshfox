@@ -99,7 +99,7 @@ From the repository root, run `meshfox CLI.canvas.md run usage-tty vim-demo` in 
 ## Inputs and session state
 <!-- meshfox:node id="inputs-and-session" -->
 
-Use `configure` in a terminal to review declared variables and save non-secret answers. For one run, pass `--var` (or `--var-from-env NAME:ENV_NAME`); nothing is saved.
+Use `configure` in a terminal to save values for configurable root variables. Secrets use the configured secret store. Use `configure --clear REGION` to remove both the saved value and the remembered answer. For one run, pass `--var` or `--var-from-env NAME:ENV_NAME`.
 
 ```sh norun
 meshfox project.canvas.md configure
@@ -114,7 +114,9 @@ meshfox project.canvas.md form reset settings deploy
 meshfox project.canvas.md session reset
 ```
 
-Submission waits up to 600 seconds for the blocks it starts. Use `--timeout` to change the wait or `--no-wait` to return immediately. Resetting a form restores its defaults without running blocks. Resetting the session clears submitted values across forms and marks previous runs stale. It preserves run history.
+Submission waits up to 600 seconds for the blocks it starts. Use `--timeout` to change the wait or `--no-wait` to return immediately. Resetting a form forgets its answers without starting blocks. If you configured `REGION=us`, resetting the form after submitting `eu` exposes `us` again.
+
+`session reset` forgets answers for node-scoped variables and keeps root answers and configured values. It clears the document’s scratch directory (`@tmp`) and marks finished runs stale. Their history remains available.
 
 With `secret_store = "keychain"`, use `secret set` to store a value. `secret show` hides the value unless you pass `--reveal`. `secret list` reports names and status. Use `secret rm` to remove a named value.
 
@@ -314,7 +316,14 @@ meshfox project.canvas.md static --template site-template --out public
 
 PDF includes the canvas overview followed by document pages by default. Use `--mode canvas` or `--mode document` to select one layout.
 
-**Static HTML export is experimental.** Supply a template directory. Use `--copy-files` to include linked files. Add `--recursive` alongside it to render canvases linked by file nodes as pages. See [Export](./EXPORT.canvas.md) for details.
+**Static HTML export is experimental.** Supply a template directory. Use `--copy-files` to include linked files. Add `--recursive` alongside it to render canvases linked by file nodes as pages. Use `--routes` with `--recursive` to assign public paths. From the Meshfox repository root, generate the sample tables with the DuckDB CLI on `PATH`. Then build the documentation with the project’s route map.
+
+```sh norun
+meshfox run --canvas examples/tables.canvas.md events-parquet-source to-parquet
+meshfox static SITE.canvas.md --template site-template-paper --out docs-site --copy-files --recursive --routes routes.toml --pretty-urls --sitemap
+```
+
+The entry document stays at the root. If two sources would write the same page, the export fails. Give them distinct paths in the [route map](./EXPORT.canvas.md#page-routes).
 
 ## Workers and integrations
 <!-- meshfox:node id="workers" -->

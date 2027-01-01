@@ -77,7 +77,7 @@ echo "wrote $OUTPUT_DIR/probe.json"
 ## Convert
 <!-- meshfox:node id="convert" -->
 
-The form sets the variables; **Apply** commits them for the session and —
+**Apply** saves the edited fields and —
 because `convert` is marked `autorun` — re-encodes right away, no run
 button. Nothing else reacts: `probe`, `extract-audio` and `gif` read the
 very same values (`INPUT`, `OUTPUT_DIR`, `START`, `DURATION`) when you run

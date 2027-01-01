@@ -150,11 +150,30 @@ Links between those pages name the file (`guide/index.html`,
 `index.html` for a directory. The files written are the same either way, and
 `root_href` already names a directory.
 
+### Routes and links
+
+Use a project route map to keep public URLs independent of the source tree. For example, save this as `hello-routes.toml` in the repository root.
+
+```toml
+[routes]
+"vars.canvas.md" = "guides/variables"
+```
+
+```sh
+meshfox static examples/hello.canvas.md --template site-template-paper --out routed-hello --copy-files --recursive --routes hello-routes.toml
+```
+
+The key is relative to `examples/`, the entry document’s directory. The root page now links to `guides/variables/index.html`. On that page, `root_href` is `../../`. Use it for links to shared assets. With `--pretty-urls`, the link becomes `guides/variables/`.
+
+For a template with `base_url = "https://docs.example.org/"`, the routed page’s `page_url` is `https://docs.example.org/guides/variables/`. Use it for the canonical link. The same URL appears in the sitemap when you pass `--sitemap`.
+
 ### Document pages
 
 A file node that links to plain Markdown can become a reading page. With `--copy-files` alone, Meshfox copies the file. Add `--recursive` to render it through the template. For example, `SPEC.md` becomes `SPEC/index.html`.
 
 On a document page, `page_kind` is `"document"`. The first level-one heading supplies both `site.title` and `site.root.title`. The file name is the fallback. The remaining Markdown becomes `site.root.html_body`, including its subheadings. Both `site.root.children` and `site.edges` are empty.
+
+Paper gives plain Markdown headings GitHub-style IDs in the exported HTML. For example, `Template settings` uses `#template-settings`. A second heading with the same text gets `#template-settings-1`. These links work with JavaScript disabled. Replace old `#heading-…` links with the heading IDs. Canvas links still use the node ID, such as `#node-page-routes` in the export guide.
 
 The reading page above already handles this case. In the single-file example, replace the macro call inside `main` with this branch to give plain Markdown a separate layout.
 

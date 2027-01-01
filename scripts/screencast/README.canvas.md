@@ -190,7 +190,7 @@ try {
 From the repository root:
 
 ```text
-meshfox scripts/screencast/README.canvas.md run --set output_dir=/tmp/meshfox-video record-with-playwright record-playwright
+meshfox scripts/screencast/README.canvas.md run --var output_dir=/tmp/meshfox-video record-with-playwright record-playwright
 ```
 
 ### Node environment
