@@ -213,11 +213,30 @@ Meshfox omits optional fields when they have no value. Test for their presence w
 | `tags` | list of strings | Tags attached to the node. |
 | `html_body` | string | The node's Markdown body as HTML. Empty for a `group`. Render with `\| safe` as shown in the reading page. |
 | `target` | string, optional | The target of a `file` or `link` node. |
+| `link_row` | object | Optional. A single link in a `file` or `link` node without children. See the example below. |
 | `foldable` | boolean | Whether folding would hide anything: `false` for a title-only node without children. |
 | `folded` | boolean | Whether the node starts collapsed. A starting point only; never `true` when `foldable` is `false`. |
 | `children` | list of `NodeView` | Direct children in document order. Walk the tree with a recursive macro (see the shipped `_macros.html.tera`). |
 
 `Position` is `{x, y, width, height}`, all numbers.
+
+### Single-link rows
+
+Paper makes the entire row clickable when `link_row` is present. For example, **Get started** on the home page links directly to the tutorial. Its caption appears below the title. Check `link_row` before `foldable` so a long caption still opens the page in one click.
+
+This example uses the exported opening tag to keep the resolved address and link attributes. Only `open_tag` contains pre-escaped HTML. Leave the title and caption autoescaped.
+
+```html
+{% if n.link_row %}
+  {{ n.link_row.open_tag | safe }}
+    {{ n.title }}
+    <span aria-hidden="true">{% if n.link_row.external %}↗{% else %}→{% endif %}</span>
+    {% if n.link_row.label %}<small>{{ n.link_row.label }}</small>{% endif %}
+  </a>
+{% endif %}
+```
+
+The caption is empty if the link text repeats the title. For nodes without `link_row`, keep your usual heading, body and children.
 
 ### `EdgeView`
 
