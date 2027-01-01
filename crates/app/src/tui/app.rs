@@ -1002,7 +1002,11 @@ pub struct App {
     /// submitted value has to outlive the one run it happened to trigger,
     /// for every later run (manual or `autorun`-triggered) within the same
     /// process to keep seeing it. Cleared by `reset_session`.
-    pub session_vars: HashMap<String, String>,
+    form_values: HashMap<(String, String), FormValues>,
+    /// Bumped whenever the worker's answer for a form may have changed (a
+    /// Send, a reset, a reload, answers to a prompt): what `form_values`
+    /// holds is shown until the newer reply arrives.
+    forms_generation: u64,
     /// Frozen read-mode selection, independent of the command palette.
     pub text_selection: Option<super::selection::Selection>,
     read_cursor: Option<(Focus, String, super::selection::Point)>,
@@ -1060,9 +1064,8 @@ pub struct InlineFormState {
     /// see `App::try_build_inline_form`.
     pub decls: Vec<VarDecl>,
     /// Parallel to `fields`/`decls` — one live editable buffer per field,
-    /// pre-filled from `App::session_vars` (if already submitted this
-    /// session) or else the same cache/shared/default fallback
-    /// `initial_field_input` already gives `var_form`.
+    /// filled from what the worker last reported for the form (see
+    /// `App::form_values`), or the declared default until it has answered.
     pub inputs: Vec<String>,
     /// Fields nobody has changed, by index, with what they were filled with.
     /// A Send carries only the others: an untouched field keeps whatever
@@ -1122,6 +1125,7 @@ pub enum BackgroundMsg {
     FormFields {
         node_id: String,
         block: String,
+        generation: u64,
         result: Result<Vec<crate::worker_client::FormFieldStatus>, String>,
     },
     /// A document image file's bytes, from the worker.
@@ -1177,6 +1181,78 @@ const FILE_PREVIEW_REFRESH: std::time::Duration = std::time::Duration::from_secs
 /// A table's `GET /table` is re-asked this often once it's ready, to notice
 /// the file changing underneath.
 const TABLE_META_REFRESH: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A form's fields as the worker last reported them, and the
+/// `App::forms_generation` it was last asked at.
+#[derive(Default)]
+struct FormValues {
+    requested: u64,
+    fields: Vec<crate::worker_client::FormFieldStatus>,
+}
+
+/// Fills an inline form from the worker's report: choices and suggestions
+/// for every field, values only where nobody has typed.
+fn apply_form_statuses(
+    form: &mut InlineFormState,
+    statuses: &[crate::worker_client::FormFieldStatus],
+    choices_notes: &mut HashMap<String, String>,
+) {
+    for (i, (decl, input)) in form
+        .decls
+        .iter_mut()
+        .zip(form.inputs.iter_mut())
+        .enumerate()
+    {
+        let Some(status) = statuses.iter().find(|s| s.var.name == decl.name) else {
+            continue;
+        };
+        let untouched = form.untouched.get(&i) == Some(input);
+        decl.choices = status.var.choices.clone();
+        *decl = with_null_choice(decl.clone());
+        decl.suggest = status.var.suggest.clone();
+        decl.choices_var = status.var.choices_pending.as_ref().map(|p| p.var.clone());
+        match &status.var.choices_pending {
+            Some(p) => {
+                choices_notes.insert(decl.name.clone(), crate::worker_client::describe_pending(p));
+            }
+            None => {
+                choices_notes.remove(&decl.name);
+            }
+        }
+        if untouched && !decl.secret {
+            *input = coerce_field_input(decl, status.var.value.as_deref());
+            form.untouched.insert(i, input.clone());
+        }
+        if decl.secret {
+            let state = status.var.secret_state.as_deref();
+            if state == Some("set") {
+                form.secrets_set.insert(i);
+            } else {
+                form.secrets_set.remove(&i);
+            }
+            // Only "no value" can be shown as it is.
+            if form.untouched.get(&i) == Some(input) {
+                *input = if decl.nullable && state == Some("null") {
+                    meshfox_core::nullable::NULL.to_string()
+                } else {
+                    String::new()
+                };
+                form.untouched.insert(i, input.clone());
+            }
+        }
+    }
+}
+
+/// What a Send of this form carries: the fields somebody has changed.
+fn form_send_values(form: &InlineFormState) -> HashMap<String, String> {
+    form.fields
+        .iter()
+        .zip(form.inputs.iter())
+        .enumerate()
+        .filter(|(i, (_, value))| form.untouched.get(i) != Some(*value))
+        .map(|(_, (field, value))| (field.var.clone(), value.clone()))
+        .collect()
+}
 
 /// A var form field's starting value, coerced to something its own
 /// control can actually represent — a `bool` field is a toggle, so its
@@ -1768,7 +1844,8 @@ impl App {
             table_mode: None,
             service_list: Vec::new(),
             service_log: Vec::new(),
-            session_vars: HashMap::new(),
+            form_values: HashMap::new(),
+            forms_generation: 0,
             text_selection: None,
             read_cursor: None,
             copy_document_area: Rect::default(),
@@ -2775,7 +2852,11 @@ impl App {
     /// in `self.decls` at all is silently dropped (see
     /// `InlineFormState::decls`'s own doc comment) — `meshfox validate` is
     /// what would have caught that at authoring time, not this.
-    fn try_build_inline_form(&self, node_id: &str, block_name: &str) -> Option<InlineFormState> {
+    fn try_build_inline_form(
+        &mut self,
+        node_id: &str,
+        block_name: &str,
+    ) -> Option<InlineFormState> {
         let node = self.display_canvas.node(node_id)?;
         let block = node
             .runnable_blocks()
@@ -2792,31 +2873,10 @@ impl App {
             let Some(decl) = self.decls.iter().find(|d| d.name == field.var) else {
                 continue;
             };
-            let input = self
-                .session_vars
-                .get(&field.var)
-                .cloned()
-                .unwrap_or_else(|| coerce_field_input(decl, decl.default.as_deref()));
+            let input = coerce_field_input(decl, decl.default.as_deref());
             fields.push(field);
             decls.push(with_null_choice(decl.clone()));
             inputs.push(input);
-        }
-        // The worker knows the resolved values (environment, cache, shared
-        // env); they replace the defaults above once they arrive.
-        if let Some(port) = self.worker_port {
-            let (node, block, tx) = (
-                node_id.to_string(),
-                block_name.to_string(),
-                self.background_tx.clone(),
-            );
-            tokio::spawn(async move {
-                let result = crate::worker_client::get_form_fields(port, &node, &block).await;
-                let _ = tx.send(BackgroundMsg::FormFields {
-                    node_id: node,
-                    block,
-                    result,
-                });
-            });
         }
         let untouched = decls
             .iter()
@@ -2824,7 +2884,7 @@ impl App {
             .enumerate()
             .map(|(i, (_, input))| (i, input.clone()))
             .collect();
-        Some(InlineFormState {
+        let mut form = InlineFormState {
             untouched,
             secrets_set: HashSet::new(),
             node_id: node_id.to_string(),
@@ -2835,7 +2895,114 @@ impl App {
             number_cursor: None,
             selected: 0,
             editing: false,
-        })
+        };
+        // What the worker last said fills the form at once; a fresh reply
+        // replaces it in whatever nobody has typed into.
+        let key = (node_id.to_string(), block_name.to_string());
+        if let Some(known) = self.form_values.get(&key) {
+            apply_form_statuses(&mut form, &known.fields, &mut self.choices_notes);
+        }
+        self.fetch_form_fields(node_id, block_name);
+        Some(form)
+    }
+
+    fn fetch_form_fields(&mut self, node_id: &str, block_name: &str) {
+        let Some(port) = self.worker_port else { return };
+        let generation = self.forms_generation;
+        self.form_values
+            .entry((node_id.to_string(), block_name.to_string()))
+            .or_default()
+            .requested = generation;
+        let (node, block, tx) = (
+            node_id.to_string(),
+            block_name.to_string(),
+            self.background_tx.clone(),
+        );
+        tokio::spawn(async move {
+            let result = crate::worker_client::get_form_fields(port, &node, &block).await;
+            let _ = tx.send(BackgroundMsg::FormFields {
+                node_id: node,
+                block,
+                generation,
+                result,
+            });
+        });
+    }
+
+    /// Asks the worker about every form of `node_id` it hasn't been asked
+    /// about since the last change. Not on every selection: answering can
+    /// run the blocks that compute a field's choices.
+    fn refresh_node_forms(&mut self, node_id: &str) {
+        if self.worker_port.is_none() {
+            return;
+        }
+        let Some(node) = self.display_canvas.node(node_id) else {
+            return;
+        };
+        let stale: Vec<String> = node
+            .runnable_blocks()
+            .into_iter()
+            .filter(|b| meshfox_core::is_form(&b.lang))
+            .filter_map(|b| b.name)
+            .filter(|name| {
+                self.form_values
+                    .get(&(node_id.to_string(), name.clone()))
+                    .is_none_or(|known| known.requested != self.forms_generation)
+            })
+            .collect();
+        for block in stale {
+            self.fetch_form_fields(node_id, &block);
+        }
+    }
+
+    /// Something that may change what forms show has happened.
+    pub fn invalidate_forms(&mut self) {
+        self.forms_generation += 1;
+        self.render_current_document();
+    }
+
+    /// What the forms of `node_id` show outside editing: the worker's values,
+    /// or the declared defaults until it has answered.
+    fn shown_form_values(&self, node_id: &str) -> HashMap<String, String> {
+        let mut shown = HashMap::new();
+        let Some(node) = self.display_canvas.node(node_id) else {
+            return shown;
+        };
+        for block in node.runnable_blocks() {
+            if !meshfox_core::is_form(&block.lang) {
+                continue;
+            }
+            let (Some(name), Ok(form)) = (block.name.clone(), meshfox_core::form_block(&block))
+            else {
+                continue;
+            };
+            let known = self.form_values.get(&(node_id.to_string(), name));
+            for field in form.fields {
+                let Some(decl) = self.decls.iter().find(|d| d.name == field.var) else {
+                    continue;
+                };
+                let status = known.and_then(|k| k.fields.iter().find(|s| s.var.name == decl.name));
+                let value = match status {
+                    Some(status) if decl.secret => match status.var.secret_state.as_deref() {
+                        Some("set") => markdown::SECRET_SET.to_string(),
+                        Some("null") if decl.nullable => meshfox_core::nullable::NULL.to_string(),
+                        _ => String::new(),
+                    },
+                    Some(status) => {
+                        let mut decl = decl.clone();
+                        decl.choices = status.var.choices.clone();
+                        coerce_field_input(&with_null_choice(decl), status.var.value.as_deref())
+                    }
+                    // A secret's default is never shown.
+                    None if decl.secret => String::new(),
+                    None => {
+                        coerce_field_input(&with_null_choice(decl.clone()), decl.default.as_deref())
+                    }
+                };
+                shown.insert(field.var.clone(), value);
+            }
+        }
+        shown
     }
 
     /// `i`, while `Focus::Document` — opens (and immediately starts
@@ -3108,10 +3275,7 @@ impl App {
 
     /// Validates every field (same `validate_value` check `submit_var_form`
     /// already does, same "stay open, jump focus to the offender" recovery
-    /// on failure), then commits them all into `self.session_vars` — never
-    /// `run_overrides`/the on-disk `var_cache`, since every field here
-    /// targets an implicitly-`session` var (see `InlineFormState`'s own
-    /// doc comment). Unlike `submit_var_form`, the form stays open
+    /// on failure), then sends the changed fields to the worker. Unlike `submit_var_form`, the form stays open
     /// afterward (just `editing = false`) — it reads as part of the
     /// document, so there's nothing to close back out of. Finishes by
     /// queuing every `autorun` block the just-changed values reach
@@ -3157,37 +3321,20 @@ impl App {
         let Some(form) = &self.active_inline_form else {
             return;
         };
-        let mut changed = HashSet::new();
-        let mut values = HashMap::new();
-        let mut sent = Vec::new();
-        for (i, (field, value)) in form.fields.iter().zip(form.inputs.iter()).enumerate() {
-            // An untouched field is not sent, but the Send still reaches
-            // the blocks that use it.
-            changed.insert(field.var.clone());
-            if form.untouched.get(&i) == Some(value) {
-                continue;
-            }
-            self.session_vars.insert(field.var.clone(), value.clone());
-            values.insert(field.var.clone(), value.clone());
-            sent.push(i);
-        }
+        // An untouched field is not sent, but the Send still reaches the
+        // blocks that use it.
+        let changed: HashSet<String> = form.fields.iter().map(|f| f.var.clone()).collect();
+        let values = form_send_values(form);
         let (form_node_id, form_block_name) = {
             let form = self.active_inline_form.as_ref().unwrap();
             (form.node_id.clone(), form.block_name.clone())
         };
         if let Some(form) = &mut self.active_inline_form {
             form.editing = false;
-            // What was sent is the user's own from now on: going back to what
-            // the field started with is a change too.
-            form.untouched.retain(|i, _| !sent.contains(i));
         }
         self.render_current_document();
 
-        // Worker mode: the run has to happen wherever `state.session_vars`
-        // actually lives — this TUI's own `self.session_vars` above is
-        // just a local pre-fill convenience for reopening the form (see
-        // `InlineFormState::inputs`'s own doc comment), not what a
-        // worker-side run would ever consult. `POST /api/form/submit`
+        // Worker mode: the values live in the worker. `POST /api/form/submit`
         // saves the values server-side and runs every autorun block they
         // reach *there*, before returning — computing `changed`/
         // `autorun_blocks_for_changed_vars` and driving `start_run`
@@ -3200,6 +3347,7 @@ impl App {
                 .await
             {
                 Ok(triggered) => {
+                    self.on_form_sent();
                     self.track_form_autoruns(port, &triggered, started);
                     self.status_meta.notice(
                         "form-submit",
@@ -3232,6 +3380,7 @@ impl App {
             return;
         }
 
+        self.on_form_sent();
         let triggered =
             meshfox_core::autorun_blocks_for_changed_vars(&self.display_canvas, &changed);
         let count = triggered.len();
@@ -3251,6 +3400,25 @@ impl App {
                 self.start_run(addr.node_id, addr.block_name, true).await;
             }
         }
+    }
+
+    /// The open form was sent: nothing in it is pending any more, so a later
+    /// Send carries only new edits. An `ephemeral` answer served this Send
+    /// alone and leaves the field.
+    fn on_form_sent(&mut self) {
+        if let Some(form) = &mut self.active_inline_form {
+            for (i, (decl, input)) in form.decls.iter().zip(form.inputs.iter_mut()).enumerate() {
+                if decl.ephemeral {
+                    *input = if decl.secret {
+                        String::new()
+                    } else {
+                        coerce_field_input(decl, decl.default.as_deref())
+                    };
+                }
+                form.untouched.insert(i, input.clone());
+            }
+        }
+        self.invalidate_forms();
     }
 
     fn track_form_autoruns(
@@ -3374,6 +3542,7 @@ impl App {
         self.status_meta.retry("form-wait", &mut self.status);
         self.awaiting_forms
             .remove(&(node_id.to_string(), block_name.to_string()));
+        self.invalidate_forms();
     }
 
     /// `Ctrl-x` in an inline form: cancel the run parked on it (it fails
@@ -3419,11 +3588,20 @@ impl App {
             })
             .and_then(|block| meshfox_core::form_block(&block).ok());
         let Some(form) = form else { return };
-        for field in &form.fields {
-            if !(respect_keep && field.keep) {
-                self.session_vars.remove(&field.var);
-            }
+        // What was known about the reset fields is out of date.
+        if let Some(known) = self
+            .form_values
+            .get_mut(&(node_id.to_string(), block_name.to_string()))
+        {
+            known.fields.retain(|status| {
+                respect_keep
+                    && form
+                        .fields
+                        .iter()
+                        .any(|f| f.keep && f.var == status.var.name)
+            });
         }
+        self.forms_generation += 1;
         let open_here = self
             .active_inline_form
             .as_ref()
@@ -5628,6 +5806,9 @@ impl App {
             Ok(parsed) => {
                 self.canvas = parsed;
                 self.decls = declared_vars(&self.canvas).unwrap_or_default();
+                // Defaults and fields may have changed with the file.
+                self.form_values.clear();
+                self.forms_generation += 1;
                 self.rebuild_display_canvas(display);
                 self.rebuild_rows();
                 if let Some(id) = self.select_after_reload.take() {
@@ -6336,6 +6517,9 @@ impl App {
         if let Some(id) = &runnable_file_id {
             self.ensure_file_preview(id);
         }
+        if let Some(id) = self.rows.get(self.selected).map(|row| row.node_id.clone()) {
+            self.refresh_node_forms(&id);
+        }
         let Some(row) = self.rows.get(self.selected) else {
             return;
         };
@@ -6418,7 +6602,7 @@ impl App {
         // of the tree selection), so the overlay can never land on a
         // different node's same-named variable by accident — see
         // `InlineFormState::editing`'s own doc comment.
-        let mut form_values: HashMap<String, String> = self.session_vars.clone();
+        let mut form_values = self.shown_form_values(&node.id);
         // Which row of which form fence is actually focused right now, if
         // any — only while `active_inline_form` is both open *and*
         // `editing` (see that field's own doc comment for why arrow keys
@@ -6427,8 +6611,11 @@ impl App {
         // `render`'s own `form_focus` parameter doc comment).
         let mut form_focus: Option<(&str, usize, Option<usize>)> = None;
         if let Some(form) = &self.active_inline_form {
-            if form.editing {
-                for (i, (field, value)) in form.fields.iter().zip(form.inputs.iter()).enumerate() {
+            // While editing, every field as the form has it; afterwards only
+            // what was typed and not sent, since a Send would carry it.
+            let here = form.node_id == node.id;
+            for (i, (field, value)) in form.fields.iter().zip(form.inputs.iter()).enumerate() {
+                if form.editing || (here && form.untouched.get(&i) != Some(value)) {
                     let kept = value.is_empty()
                         && form.secrets_set.contains(&i)
                         && form.untouched.get(&i) == Some(value);
@@ -6439,6 +6626,8 @@ impl App {
                     };
                     form_values.insert(field.var.clone(), shown);
                 }
+            }
+            if form.editing {
                 form_focus = Some((
                     form.block_name.as_str(),
                     form.selected,
@@ -6888,61 +7077,25 @@ impl App {
             BackgroundMsg::FormFields {
                 node_id,
                 block,
+                generation,
                 result,
             } => {
-                if let (Ok(statuses), Some(form)) = (result, self.active_inline_form.as_mut()) {
-                    if form.node_id == node_id && form.block_name == block {
-                        for (i, (decl, input)) in form
-                            .decls
-                            .iter_mut()
-                            .zip(form.inputs.iter_mut())
-                            .enumerate()
-                        {
-                            // Only fields nobody has typed into.
-                            let untouched = form.untouched.get(&i) == Some(input);
-                            let resolved = statuses.iter().find(|s| s.var.name == decl.name);
-                            if let Some(status) = resolved {
-                                decl.choices = status.var.choices.clone();
-                                *decl = with_null_choice(decl.clone());
-                                decl.suggest = status.var.suggest.clone();
-                                decl.choices_var =
-                                    status.var.choices_pending.as_ref().map(|p| p.var.clone());
-                                match &status.var.choices_pending {
-                                    Some(p) => {
-                                        self.choices_notes.insert(
-                                            decl.name.clone(),
-                                            crate::worker_client::describe_pending(p),
-                                        );
-                                    }
-                                    None => {
-                                        self.choices_notes.remove(&decl.name);
-                                    }
-                                }
-                            }
-                            if let (true, false, Some(status)) = (untouched, decl.secret, resolved)
-                            {
-                                *input = coerce_field_input(decl, status.var.value.as_deref());
-                                form.untouched.insert(i, input.clone());
-                            }
-                            if let (true, Some(status)) = (decl.secret, resolved) {
-                                let state = status.var.secret_state.as_deref();
-                                if state == Some("set") {
-                                    form.secrets_set.insert(i);
-                                } else {
-                                    form.secrets_set.remove(&i);
-                                }
-                                // Only "no value" can be shown as it is.
-                                if form.untouched.get(&i) == Some(input) {
-                                    *input = if decl.nullable && state == Some("null") {
-                                        meshfox_core::nullable::NULL.to_string()
-                                    } else {
-                                        String::new()
-                                    };
-                                    form.untouched.insert(i, input.clone());
-                                }
-                            }
-                        }
+                let key = (node_id, block);
+                let known = self.form_values.entry(key.clone()).or_default();
+                // A reply to an older question says nothing about now.
+                if generation != self.forms_generation {
+                    return;
+                }
+                if let Ok(statuses) = result {
+                    known.requested = generation;
+                    if let Some(form) = self
+                        .active_inline_form
+                        .as_mut()
+                        .filter(|f| f.node_id == key.0 && f.block_name == key.1)
+                    {
+                        apply_form_statuses(form, &statuses, &mut self.choices_notes);
                     }
+                    known.fields = statuses;
                 }
             }
             BackgroundMsg::ImageBytes {
@@ -7335,6 +7488,10 @@ impl App {
     pub async fn on_run_event(&mut self, event: Option<crate::worker_client::RunEvent>) {
         use crate::worker_client::RunEvent;
         self.console_last_activity = Some(std::time::Instant::now());
+        // A run remembers what its prompts were answered with.
+        if matches!(event, Some(RunEvent::Done { .. } | RunEvent::Killed { .. })) {
+            self.forms_generation += 1;
+        }
         if matches!(
             event,
             Some(RunEvent::Done { .. } | RunEvent::Killed { .. } | RunEvent::Error { .. })
@@ -9491,21 +9648,19 @@ impl App {
         }
     }
 
-    /// Forgets every `form` field this process has submitted
-    /// (`session_vars`) and every autorun this process has already fired
+    /// Forgets what this process knows of forms' values and every autorun it has queued
     /// (`pending_autoruns`), and — when this TUI runs blocks through a worker
     /// (`worker_port`) — has the worker forget *its* session
     /// (`POST /api/session/reset`: every block's "already ran, still fresh"
     /// record, `AppState::session_runs`, the thing that lets a chain run skip
-    /// re-running an unchanged dependency, plus its own copy of submitted
-    /// form values). Without that second half session reset looked like it reset the
+    /// re-running an unchanged dependency, plus the answers it drops). Without that second half session reset looked like it reset the
     /// session but the next `r` still skipped every dependency the worker
     /// thought fresh. Never touches the canvas file itself or any persisted
     /// `<!-- meshfox:output ... -->` cache. See TODO.canvas.md: "Сброс
     /// сессии".
     async fn reset_session(&mut self) {
         self.status_meta.retry("session", &mut self.status);
-        self.session_vars.clear();
+        self.form_values.clear();
         self.pending_autoruns.clear();
         self.status_meta
             .notice("session", &mut self.status, "session reset".into());
@@ -9518,6 +9673,15 @@ impl App {
                 );
             }
         }
+        // The open form's fields too, except what is being typed into it.
+        if let Some((node_id, block)) = self
+            .active_inline_form
+            .as_ref()
+            .map(|f| (f.node_id.clone(), f.block_name.clone()))
+        {
+            self.fetch_form_fields(&node_id, &block);
+        }
+        self.invalidate_forms();
     }
 
     /// While `reset_session_confirm` is up (see `on_key`'s early dispatch) —
@@ -9750,6 +9914,7 @@ impl App {
                     &mut self.status,
                     format!("meshfox: saved {saved} declared variable(s) to the cache"),
                 );
+                self.invalidate_forms();
             }
             Err(e) => {
                 self.status_meta.error(
@@ -11308,12 +11473,13 @@ mod tests {
         app.on_inline_form_key(key(KeyCode::Enter)).await;
         assert_eq!(app.active_inline_form.as_ref().unwrap().selected, 1);
         assert!(app.active_inline_form.as_ref().unwrap().editing);
-        assert!(app.session_vars.is_empty());
-        app.on_inline_form_key(key(KeyCode::Enter)).await;
         assert_eq!(
-            app.session_vars.get("VALUE").map(String::as_str),
-            Some("answer")
+            form_send_values(app.active_inline_form.as_ref().unwrap()).len(),
+            1
         );
+        app.on_inline_form_key(key(KeyCode::Enter)).await;
+        // Sent, so nothing is pending.
+        assert!(form_send_values(app.active_inline_form.as_ref().unwrap()).is_empty());
     }
 
     #[tokio::test]
@@ -11347,14 +11513,12 @@ mod tests {
         app.on_inline_form_key(key(KeyCode::Down)).await;
         app.on_inline_form_key(key(KeyCode::Char('x'))).await;
         app.on_inline_form_key(key(KeyCode::Backspace)).await;
-        app.submit_inline_form().await;
-        assert_eq!(app.session_vars.get("A"), None);
-        assert_eq!(app.session_vars.get("B"), None);
-        assert_eq!(app.session_vars.get("C").map(String::as_str), Some(""));
+        let sent = form_send_values(app.active_inline_form.as_ref().unwrap());
+        assert_eq!(sent, HashMap::from([("C".to_string(), String::new())]));
     }
 
     #[tokio::test]
-    async fn inline_form_reset_restores_defaults_and_respect_keep_spares_kept_fields() {
+    async fn inline_form_reset_restores_defaults() {
         let mut app = app_with_blocks(
             "inline-reset",
             concat!(
@@ -11369,12 +11533,6 @@ mod tests {
         form.inputs = vec!["xa".into(), "xb".into()];
         app.active_inline_form = Some(form);
         app.submit_inline_form().await;
-        assert_eq!(app.session_vars.get("A").map(String::as_str), Some("xa"));
-
-        // The automatic reset (after a Send) leaves the `keep` field.
-        app.on_form_reset("root", "pick", true);
-        assert!(!app.session_vars.contains_key("A"));
-        assert_eq!(app.session_vars.get("B").map(String::as_str), Some("xb"));
 
         // `Ctrl-r` resets everything and starts no run.
         let mut form = app.try_build_inline_form("root", "pick").unwrap();
@@ -11382,7 +11540,6 @@ mod tests {
         app.active_inline_form = Some(form);
         app.on_inline_form_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL))
             .await;
-        assert!(app.session_vars.is_empty());
         let form = app.active_inline_form.as_ref().unwrap();
         assert_eq!(form.inputs, vec!["da".to_string(), "db".to_string()]);
         assert!(form.editing);
@@ -12987,7 +13144,7 @@ mod tests {
     // the separate TUI-focused pass already tracked in TODO.canvas.md.
 
     #[tokio::test]
-    async fn reset_session_clears_every_submitted_form_value() {
+    async fn reset_session_drops_known_form_values() {
         let dir =
             std::env::temp_dir().join(format!("meshfox-tui-reset-session-test-{}", uuid_like()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -13000,13 +13157,12 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = App::new(path, tx, None, None).await.unwrap();
 
-        app.session_vars
-            .insert("greeting".to_string(), "hi".to_string());
-        assert!(!app.session_vars.is_empty());
+        app.form_values
+            .insert(("root".into(), "pick".into()), FormValues::default());
+        assert!(!app.form_values.is_empty());
 
         app.reset_session().await;
-
-        assert!(app.session_vars.is_empty());
+        assert!(app.form_values.is_empty());
         assert_eq!(app.status, "session reset");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -13839,6 +13995,7 @@ mod tests {
         app.on_background_msg(BackgroundMsg::FormFields {
             node_id: app.active_inline_form.as_ref().unwrap().node_id.clone(),
             block: "pick".into(),
+            generation: app.forms_generation,
             result: Ok(vec![field]),
         });
         let decl = &app.active_inline_form.as_ref().unwrap().decls[0];
@@ -13928,7 +14085,6 @@ mod tests {
         app.on_key(key(KeyCode::Down)).await;
         app.on_key(key(KeyCode::Enter)).await;
         assert_eq!(app.active_inline_form.as_ref().unwrap().inputs[0], "two");
-        assert!(app.session_vars.is_empty());
         assert!(document_text(&app).contains("[ two ▾ ]"));
         app.on_inline_form_key(key(KeyCode::Char('x'))).await;
         assert_eq!(app.active_inline_form.as_ref().unwrap().inputs[0], "two");
@@ -14612,7 +14768,6 @@ mod tests {
         });
         app.submit_inline_form().await;
         assert!(app.status.contains("run is in progress"), "{}", app.status);
-        assert!(app.session_vars.is_empty());
         assert!(app.active_inline_form.as_ref().unwrap().editing);
     }
 
@@ -15145,8 +15300,8 @@ mod tests {
         .unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = App::new(path, tx, None, None).await.unwrap();
-        app.session_vars
-            .insert("greeting".to_string(), "hi".to_string());
+        app.form_values
+            .insert(("root".into(), "pick".into()), FormValues::default());
 
         // `S` alone opens the prompt — doesn't clear anything yet.
         app.run_palette_request(super::super::palette::Request {
@@ -15155,12 +15310,12 @@ mod tests {
         })
         .await;
         assert!(app.reset_session_confirm);
-        assert!(!app.session_vars.is_empty());
+        assert!(!app.form_values.is_empty());
 
         // `n` backs out untouched.
         app.on_key(key(KeyCode::Char('n'))).await;
         assert!(!app.reset_session_confirm);
-        assert!(!app.session_vars.is_empty());
+        assert!(!app.form_values.is_empty());
 
         // Choosing Reset session then `y` actually resets.
         app.run_palette_request(super::super::palette::Request {
@@ -15170,7 +15325,7 @@ mod tests {
         .await;
         app.on_key(key(KeyCode::Char('y'))).await;
         assert!(!app.reset_session_confirm);
-        assert!(app.session_vars.is_empty());
+        assert!(app.form_values.is_empty());
         assert_eq!(app.status, "session reset");
 
         let _ = std::fs::remove_dir_all(&dir);

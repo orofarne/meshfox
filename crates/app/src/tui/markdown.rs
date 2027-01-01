@@ -624,7 +624,7 @@ struct Renderer<'a> {
     runnable: &'a [meshfox_core::fence::CodeBlock],
     /// Current display value for every `form`-field-targeted variable,
     /// keyed by var name — `App::render_current_document`'s own
-    /// `session_vars`/declared-default fallback, with whichever field is
+    /// worker-value/declared-default fallback, with whichever field is
     /// actively being typed into (`App::active_inline_form`) overlaid on
     /// top. Consulted only by the `form`-lang branch of `TagEnd::CodeBlock`
     /// — see `Segment`'s own doc comment for why this has to be resolved
