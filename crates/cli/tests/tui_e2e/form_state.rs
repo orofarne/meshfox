@@ -30,7 +30,7 @@ fn a_form_shows_the_configured_value_without_being_opened() {
         "FS_REGION=region-configured\n",
     )
     .unwrap();
-    let mut session = TuiSession::spawn(&canvas_path, dir, 40, 110);
+    let session = TuiSession::spawn(&canvas_path, dir, 40, 110);
     session
         .wait_for("Region: region-configured", TIMEOUT)
         .unwrap();

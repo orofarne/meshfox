@@ -352,6 +352,7 @@ mod tests {
             tags: vec![],
             html_body: String::new(),
             target: None,
+            link_row: None,
             foldable: false,
             folded: false,
             children,
