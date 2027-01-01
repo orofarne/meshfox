@@ -283,3 +283,32 @@ fn the_editors_examples_stand_alone() {
         }
     }
 }
+
+/// A saved output is published with its document, so it mustn't name the
+/// machine it was run on.
+#[test]
+fn saved_outputs_name_no_machines_paths() {
+    let mut documents = published_from("SITE.canvas.md");
+    documents.insert(PathBuf::from("README.md"));
+    for entry in std::fs::read_dir(repo_root().join("examples")).expect("examples/") {
+        let name = entry.expect("a directory entry").file_name();
+        if name.to_string_lossy().ends_with(".md") {
+            documents.insert(Path::new("examples").join(name));
+        }
+    }
+    let mut found = Vec::new();
+    for document in &documents {
+        let text = std::fs::read_to_string(repo_root().join(document)).expect("a document");
+        for region in meshfox_core::output::output_byte_ranges(&text) {
+            for line in text[region].lines() {
+                if ["/Users/", "/home/", "/var/folders/"]
+                    .iter()
+                    .any(|prefix| line.contains(prefix))
+                {
+                    found.push(format!("{}: {line}", document.display()));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}

@@ -36,24 +36,16 @@ rather than also declaring an explicit `deps=` on this block. Skipped on a
 later run in the same session once its own code hasn't changed (the usual
 session-freshness skip).
 
-```text name="venv-setup" interpreter="@python_venv" cache
+```text name="venv-setup" interpreter="@python_venv"
 tabulate==0.9.0
 ```
-<!-- meshfox:output name="venv-setup" hash="4f84ef89" -->
-```text
-exit code: 0 · 261ms
-
-Requirement already satisfied: tabulate==0.9.0 in ./.meshfox/python-venv.canvas.md.venv/lib/python3.14/site-packages (from -r /var/folders/y2/qq2wc6hd75b06jsjmcvpbmn80000gn/T/meshfox-54304-5a44f457-3d19-49f5-9a5d-90b21f8294c5.tmp (line 1)) (0.9.0)
-venv ready: /Users/orofarne/sources/meshfox/examples/.meshfox/python-venv.canvas.md.venv/bin/python3
-```
-<!-- /meshfox:output -->
 
 The same interpreter also accepts a `toml` fence as `pyproject.toml`. This
 alternative installs a temporary project into the same canvas-local venv;
 use either setup block for a given project. A build backend and project
 metadata are required because pip installs the project directory.
 
-```toml name="venv-pyproject" interpreter="@python_venv" cache
+```toml name="venv-pyproject" interpreter="@python_venv"
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
@@ -105,6 +97,7 @@ prints a Markdown table, and `output="markdown"` (see
 rendered table instead of a block of pipe characters.
 
 ```python name="local-module" interpreter="$PYTHON -u" cache output="markdown"
+import os
 import sys
 
 import venv_demo_helper
@@ -114,16 +107,17 @@ print(venv_demo_helper.render([
     ["tabulate", "the canvas's own virtualenv"],
 ]))
 print()
-print(f"Python: `{sys.executable}`")
+# Relative to this folder: the saved output shouldn't name your machine's.
+print(f"Python: `{os.path.relpath(sys.executable)}`")
 ```
-<!-- meshfox:output name="local-module" hash="ad6bb00f" -->
+<!-- meshfox:output name="local-module" hash="5f58aba4" -->
 
 | module           | found via                                         |
 |------------------|---------------------------------------------------|
 | venv_demo_helper | next to the canvas (PYTHONPATH from the launcher) |
 | tabulate         | the canvas's own virtualenv                       |
 
-Python: `/Users/orofarne/sources/meshfox/examples/.meshfox/python-venv.canvas.md.venv/bin/python3`
+Python: `.meshfox/python-venv.canvas.md.venv/bin/python3`
 
 <!-- /meshfox:output -->
 
@@ -140,7 +134,7 @@ an environment between setup blocks.
 
 <!-- meshfox:var name="XLS_PYTHON" from="xls-setup" -->
 
-```text name="xls-setup" interpreter="@python_venv name=xls var=XLS_PYTHON" cache
+```text name="xls-setup" interpreter="@python_venv name=xls var=XLS_PYTHON"
 python-calamine
 ```
 
