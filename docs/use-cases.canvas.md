@@ -40,7 +40,7 @@ meshfox check examples/second-brain.canvas.md
 
 The supplied entries pass. In a copy, remove the reason from **Reporting pipeline rewrite is retention-driven** and run the check on that copy. The failure identifies the entry missing its reason.
 
-The check verifies that a reason is present. A person still needs to review it. To use the file across sessions, give the agent access through the Meshfox MCP server (see **MCP server** in [Interfaces](../INTERFACES.canvas.md)) and tell it which canvas to read when it starts.
+The check verifies that a reason is present. A person still needs to review it. To use the file across sessions, give the agent access through the [Meshfox MCP server](./interfaces/mcp.canvas.md) and tell it which canvas to read when it starts.
 
 ## Data analysis
 <!-- meshfox:node id="data-analysis" -->

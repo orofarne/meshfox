@@ -9,7 +9,7 @@ Keep project decisions between sessions, turn a conversation into a document, or
 
 Start with [Second Brain Demo](../../examples/second-brain.canvas.md). Give each decision its own node and tag it `project`. Write down the decision, then add a line beginning with `**Why:**` that explains the constraint behind it.
 
-Run `meshfox check` with your file path. The example’s rule looks for the reason on entries tagged `project` or `feedback`. To reuse the file, tell the agent where to find it and when to read it. With the [MCP server](../../INTERFACES.canvas.md), open the canvas first and use its returned ID for subsequent operations.
+Run `meshfox check` with your file path. The example’s rule looks for the reason on entries tagged `project` or `feedback`. To reuse the file, tell the agent where to find it and when to read it. With the [MCP server](../interfaces/mcp.canvas.md), open the canvas first and use its returned ID for subsequent operations.
 
 ## Turn a conversation into a canvas
 <!-- meshfox:node id="summarizing-a-chat-as-a-canvas" -->

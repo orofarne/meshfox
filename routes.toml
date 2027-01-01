@@ -1,8 +1,30 @@
-# Public paths of meshfox.orofarne.net pages that don't follow their file's
-# path: `meshfox static --routes`, see scripts/build-site.sh. Without it the
-# two READMEs in editors/vscode would be written to one page.
+# Paths are relative to the entry document. Only reachable pages are published.
+# Pages already at their public paths (including individual examples) need no entry.
 [routes]
-"PROJECT.canvas.md" = "project"
-"docs/interfaces/vscode.canvas.md" = "docs/interfaces/vscode"
+"docs/get-started.canvas.md" = "get-started"
+"docs/use-cases.canvas.md" = "use-cases"
+"DOCS.canvas.md" = "docs"
+"examples/README.md" = "examples"
+
+# Guides and interfaces
+"skills/summary-to-canvas/README.canvas.md" = "docs/guides/chat-summary"
+"AGENT_HELP.md" = "docs/interfaces/mcp/agent-help"
 "editors/vscode/README.md" = "docs/interfaces/vscode/extension"
+
+# Reference
+"REFERENCE.canvas.md" = "docs/reference"
+"CLI.canvas.md" = "docs/reference/cli"
+"EXPORT.canvas.md" = "docs/reference/export"
+"SPEC.md" = "docs/reference/format"
+"MARKDOWN.md" = "docs/reference/markdown"
+"TEMPLATES.md" = "docs/reference/templates"
+
+# Development guides are separate from the user-facing interface pages.
+"PROJECT.canvas.md" = "project"
+"ARCHITECTURE.canvas.md" = "project/architecture"
+"DEVELOPMENT.canvas.md" = "project/development"
+"LICENSE.canvas.md" = "project/licenses"
+"web/wasm-editor/README.md" = "project/online-editor"
 "editors/vscode/README.canvas.md" = "project/vscode"
+"editors/neovim/README.canvas.md" = "project/neovim"
+"macos/app.canvas.md" = "project/macos"

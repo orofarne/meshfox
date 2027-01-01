@@ -7,7 +7,7 @@ The VS Code extension embeds the Meshfox web interface in an editor tab. Install
 ## Install and open a file
 <!-- meshfox:node id="install-and-open-a-file" -->
 
-1. Install the [Meshfox CLI](../../README.md#install) and check `meshfox --version` in a terminal.
+1. Install the [Meshfox CLI](../get-started.canvas.md#install-meshfox) and check `meshfox --version` in a terminal.
 2. Install [Meshfox for VS Code](https://marketplace.visualstudio.com/items?itemName=Orofarne.meshfox-vscode) from the Marketplace.
 3. Open `examples/hello.canvas.md`. VS Code selects the canvas editor for `.canvas.md` files.
 

@@ -80,6 +80,11 @@ Choose a task and see what to run, what to expect, and which tools or files you 
 
 Use the local web interface to explore a canvas, the terminal to run a named step, or the Model Context Protocol (MCP) to give an agent access to the document.
 
+### Documentation index
+<!-- meshfox:node id="docs-index" type="file" -->
+
+[Find a starting point for your task](./DOCS.canvas.md)
+
 ### Concepts
 <!-- meshfox:node id="concepts" type="file" -->
 
