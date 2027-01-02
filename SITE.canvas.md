@@ -12,7 +12,9 @@ Read a document as a page, let Meshfox arrange its sections as a tree, or place 
 
 [Get started](./docs/get-started.canvas.md) · [Online editor](https://meshfox-editor.orofarne.net/) · [GitHub](https://github.com/orofarne/meshfox)
 
-The online editor lets you read and edit files in your browser. Install Meshfox locally to run Bash commands, Python scripts or JavaScript with Node.js. See how to [set up Python and Node.js dependencies](./docs/guides/environment.canvas.md). Meshfox is in beta.
+[Open a board in your browser](https://meshfox-editor.orofarne.net/?example=nested-groups.canvas.md). Select **Edit** and drag **Backend** to move its cards together. You can edit a copy without installing Meshfox. Command execution is disabled in the online editor.
+
+Install Meshfox locally to run Bash commands, Python scripts or JavaScript with Node.js. See how to [set up Python and Node.js dependencies](./docs/guides/environment.canvas.md). Meshfox is in beta.
 
 ## Run one step and its dependencies
 <!-- meshfox:node id="run-one-step-and-its-dependencies" -->

@@ -13,7 +13,7 @@ Explore 29 documents. Start with a page, a board, or a build you can run. Each e
 | Inspect a table, chart, map, or equation | [Data and graphics](#node-data-and-graphics) |
 | Check project decisions or call an AI agent | [Checks and agents](#node-checks-and-agents) |
 
-**Read or edit.** Some examples show output saved during an earlier run. The [online editor](https://meshfox-editor.orofarne.net/) opens local files and folders with execution disabled. Open the whole folder when a document refers to neighboring files.
+**Read or edit.** Choose **Open in online editor** to edit a copy of a bundled example. The browser cannot run commands or submit forms. Any results you see were saved earlier. For other examples, open a local file or folder in the [online editor](https://meshfox-editor.orofarne.net/).
 
 **Run locally.** Clone the [repository](https://github.com/orofarne/meshfox), [install Meshfox](../docs/get-started.canvas.md#install-meshfox) and run the commands below from the repository root. Review each block before running it. The listed tools apply to the suggested activity. Other blocks in the same document may need additional tools.
 
@@ -43,12 +43,16 @@ The first `examples` in the command is a directory. The second is the ID of a no
 
 [single-node.canvas.md](./single-node.canvas.md)
 
+[Open in online editor](https://meshfox-editor.orofarne.net/?example=single-node.canvas.md) · Read and edit only.
+
 Scroll through several headings in one node. Meshfox displays it as a full page automatically. In a copy, select **Edit**, add a child and leave edit mode. The same document now opens as a canvas. Remove the child to return to the page. No command is needed.
 
 ### Explore a free-form board
 <!-- meshfox:node id="explore-a-free-form-board" type="file" -->
 
 [nested-groups.canvas.md](./nested-groups.canvas.md)
+
+[Open in online editor](https://meshfox-editor.orofarne.net/?example=nested-groups.canvas.md) · Read and edit only.
 
 Follow the arrow from API to UI across groups. In a copy, drag Backend in Edit mode and watch its cards move together.
 
@@ -166,6 +170,8 @@ meshfox examples/lists.canvas.md run --fresh map total
 
 [vars.canvas.md](./vars.canvas.md)
 
+[Open in online editor](https://meshfox-editor.orofarne.net/?example=vars.canvas.md) · Read and edit only.
+
 Run `greet` in **Plain default** with Bash. The default greeting is `Hello, world`. Override it for one run to print `Hi, world`. Use dummy values if you explore the secret field.
 
 ### Keep numbers and booleans typed
@@ -180,6 +186,8 @@ Run `report` with Python 3. The block reads typed values from `MESHFOX_ENV_JSON`
 
 [forms.canvas.md](./forms.canvas.md)
 
+[Open in online editor](https://meshfox-editor.orofarne.net/?example=forms.canvas.md) · Read and edit only.
+
 In the local web interface, choose a shop, enter an item, and select **Add**. The item clears and the shop stays selected. Bash writes purchases to a temporary TSV file.
 
 ### Compare two timestamps across time zones
@@ -187,12 +195,16 @@ In the local web interface, choose a shop, enter an item, and select **Add**. Th
 
 [dates.canvas.md](./dates.canvas.md)
 
+[Open in online editor](https://meshfox-editor.orofarne.net/?example=dates.canvas.md) · Read and edit only.
+
 In **Hours between two moments**, apply the default values. The Bash calculation accounts for the two offsets and reports a difference of 11 hours and 30 minutes.
 
 ### Run a command for each item
 <!-- meshfox:node id="run-a-command-for-each-item" type="file" -->
 
 [lists.canvas.md](./lists.canvas.md)
+
+[Open in online editor](https://meshfox-editor.orofarne.net/?example=lists.canvas.md) · Read and edit only.
 
 Run `total` in **Map and reduce** with Bash. The `square` block runs once for each number. Look for 9, 1, and 4. The final block calculates the sum of squares from the original list and prints `sum of squares of 3 1 2 = 14`.
 
@@ -239,6 +251,8 @@ Run **Quick look: mapshaper** with Bash, mapshaper, and `geo-data/cities.geojson
 <!-- meshfox:node id="turn-command-output-into-an-image" type="file" -->
 
 [svg.canvas.md](./svg.canvas.md)
+
+[Open in online editor](https://meshfox-editor.orofarne.net/?example=svg.canvas.md) · Read and edit only.
 
 Run `plain-svg` with Bash. Look for a green rectangle and a separate diagnostic above it. The later examples identify additional rendering tools such as Graphviz and Typst.
 
