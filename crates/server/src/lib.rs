@@ -60,10 +60,10 @@ pub mod debug_session;
 mod lifecycle;
 pub mod link_preview;
 mod pty_exec;
-pub mod request_guard;
+mod request_guard;
 #[cfg(all(test, unix))]
 mod run_environment_tests;
-mod run_journal;
+pub mod run_journal;
 /// Persistent audit log + startup reconciliation for every run/service/tty
 /// execution — see its own module doc comment. `pub` for the same
 /// test-seeding reason `session_db` is.
