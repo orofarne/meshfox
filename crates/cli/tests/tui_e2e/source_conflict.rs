@@ -28,6 +28,13 @@ fn open_editor_and_append(session: &mut TuiSession, marker: &str) {
     session.send_keys("Go");
     session.send_keys(marker);
     session.send_keys("\x1b");
+    // The test now changes the file behind the editor's back, so the editor
+    // must already have read it. The typed marker on screen shows it has: a
+    // sleep alone let a loaded machine open the editor on the changed file,
+    // where there is nothing left to merge or to overlap.
+    session
+        .wait_for(marker, Duration::from_secs(10))
+        .unwrap_or_else(|e| panic!("{e}"));
 }
 
 fn on_disk(path: &Path) -> String {

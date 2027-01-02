@@ -125,6 +125,10 @@ test("dragging a member inside the mini canvas persists the same way as on the m
   const panel = page.locator(".mesh-expand-panel-group");
   const memberOne = panel.locator('.react-flow__node[data-id="member-one"]');
   await expect(memberOne).toBeVisible();
+  // A member is "visible" before the panel's `fitView` has moved it into
+  // place: wait for that, or the drag below can start from where the node
+  // no longer is and grab nothing.
+  await expect(panel.locator(".react-flow__viewport")).not.toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
 
   const before = nodeMeta(await fetchRaw(page), "member-one");
   const memberTwoBefore = nodeMeta(await fetchRaw(page), "member-two");
