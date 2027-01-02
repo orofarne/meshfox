@@ -8621,17 +8621,16 @@ impl App {
             .any(|b| b.tty && b.name.as_deref() == Some(definition_addr(addr).block_name.as_str()))
     }
 
-    /// Nodes whose blocks' latest current run failed or was killed, per the
-    /// worker's own record (`block_runs`) — so a block that failed and later
-    /// succeeded, or whose run no longer describes the document after an
-    /// edit or a session reset, isn't flagged. Empty until the first fetch;
+    /// Nodes the worker marks as failed (`GET /api/runs`, `failed`): a block
+    /// whose latest current run failed or was killed, with no later run
+    /// request of that block since. Empty until the first fetch;
     /// with no worker there is nothing to show either (the TUI can't start
     /// a run without one), and if the worker goes away the last list stays.
     pub fn failed_node_ids(&self) -> std::collections::HashSet<&str> {
         self.block_runs
             .iter()
             .flatten()
-            .filter(|r| r.status == "killed" || (r.status == "exited" && r.exit_code != Some(0)))
+            .filter(|r| r.failed)
             .map(|r| r.node_id.as_str())
             .collect()
     }
@@ -11911,6 +11910,7 @@ mod tests {
         status.update(&mut app);
         assert!(matches!(app.activity.state, State::Running(_)));
         let runs = vec![ActiveRunDto {
+            failed: false,
             history_id: Some(101),
             node_id: "root".into(),
             block: "animals-csv".into(),
@@ -11935,6 +11935,7 @@ mod tests {
         assert_eq!(app.activity.elapsed, elapsed);
 
         let newer = ActiveRunDto {
+            failed: false,
             history_id: Some(102),
             node_id: "root".into(),
             block: "animals-csv".into(),
@@ -12031,6 +12032,7 @@ mod tests {
             ["dep", "target"]
                 .into_iter()
                 .map(|block| crate::worker_client::ActiveRunDto {
+                    failed: false,
                     history_id: None,
                     node_id: "root".into(),
                     block: block.into(),
@@ -12087,6 +12089,7 @@ mod tests {
             finished: false,
         });
         let ledger = |block: &str, ms| crate::worker_client::ActiveRunDto {
+            failed: false,
             history_id: Some(1),
             node_id: "root".into(),
             block: block.into(),
@@ -13676,6 +13679,7 @@ mod tests {
         .await;
         let run = |block: &str, kind: &str, status: &str, code: Option<i32>| {
             crate::worker_client::ActiveRunDto {
+                failed: false,
                 history_id: None,
                 node_id: "root".into(),
                 block: block.into(),
@@ -13762,8 +13766,9 @@ mod tests {
         .unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = App::new(path, tx, None, None).await.unwrap();
-        let run = |node: &str, kind: &str, status: &str, exit_code: Option<i32>| {
+        let run = |node: &str, kind: &str, status: &str, exit_code: Option<i32>, failed| {
             crate::worker_client::ActiveRunDto {
+                failed,
                 history_id: None,
                 node_id: node.into(),
                 block: "b".into(),
@@ -13793,11 +13798,13 @@ mod tests {
         // failure that isn't listed any more (fixed, edited or reset) is gone,
         // and this session's own `step_output` no longer matters.
         app.block_runs = Some(vec![
-            run("plain-failed", "plain", "exited", Some(2)),
-            run("plain-ok", "plain", "exited", Some(0)),
-            run("tty-failed", "tty", "exited", Some(1)),
-            run("tty-killed", "tty", "killed", None),
-            run("running", "plain", "running", None),
+            run("plain-failed", "plain", "exited", Some(2), true),
+            run("plain-ok", "plain", "exited", Some(0), false),
+            run("tty-failed", "tty", "exited", Some(1), true),
+            run("tty-killed", "tty", "killed", None, true),
+            // A failure the worker no longer counts.
+            run("superseded", "plain", "exited", Some(1), false),
+            run("running", "plain", "running", None, false),
         ]);
         let failed = app.failed_node_ids();
         assert_eq!(
@@ -14728,6 +14735,7 @@ mod tests {
 
     fn active_run(block: &str, kind: &str, status: &str) -> crate::worker_client::ActiveRunDto {
         crate::worker_client::ActiveRunDto {
+            failed: false,
             history_id: None,
             node_id: "root".into(),
             block: block.into(),

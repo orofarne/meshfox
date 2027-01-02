@@ -1033,6 +1033,10 @@ export default function App() {
   // `get_active_runs`). Drives both the toolbar pill's own count and
   // `TtySessionsPanel`'s list.
   const [liveTtySessions, setLiveTtySessions] = useState<ActiveRunDto[]>([]);
+  // Nodes the server marks as failed (`GET /api/runs`, `failed`). The badge
+  // comes from here alone, so it reads the same before and after a reload,
+  // and the same as in the TUI.
+  const [failedRunNodes, setFailedRunNodes] = useState<ReadonlySet<string>>(() => new Set());
   const [ttySessionsPanelOpen, setTtySessionsPanelOpen] = useState(false);
   // Mirrors `ttySession` for the watch-socket callback below, which is
   // created once and must not re-subscribe whenever a terminal opens.
@@ -1079,6 +1083,11 @@ export default function App() {
     return fetchActiveRuns()
       .then((runs) => {
         setLiveTtySessions(runs.filter((r) => r.kind === "tty" && r.status === "running"));
+        const failed = new Set(runs.filter((r) => r.failed).map((r) => r.nodeId));
+        // Kept as is when nothing changed: this runs every few seconds.
+        setFailedRunNodes((prev) =>
+          prev.size === failed.size && [...failed].every((id) => prev.has(id)) ? prev : failed,
+        );
         applyTtyRunsRef.current(runs);
         syncPlainRunsRef.current(runs);
       })
@@ -3835,12 +3844,15 @@ export default function App() {
     for (const n of nodes) {
       const blocks = Object.values(n.data.liveBlocks);
       if (blocks.some((lb) => lb.status === "running")) mark(running, n.id);
-      if (blocks.some((lb) => lb.status === "done" && lb.exitCode !== 0)) {
-        mark(failed, n.id);
-      }
+      if (failedRunNodes.has(n.id)) mark(failed, n.id);
     }
     return { runningAncestors: running, failedAncestors: failed };
-  }, [canvas, nodes]);
+  }, [canvas, nodes, failedRunNodes]);
+  // The group panel draws `nodes` itself, so it needs the nodes' own marks.
+  const panelNodes = useMemo(
+    () => nodes.map((n) => (failedRunNodes.has(n.id) ? { ...n, data: { ...n.data, failed: true } } : n)),
+    [nodes, failedRunNodes],
+  );
   const focusedRenderNodes = useMemo(
     () =>
       visibleNodes.map((n) => {
@@ -3848,9 +3860,11 @@ export default function App() {
         const autoStartTitleEdit = n.id === autoStartTitleEditNodeId;
         const descendantRunning = runningAncestors.has(n.id);
         const descendantFailed = failedAncestors.has(n.id);
+        const failed = failedRunNodes.has(n.id);
         if (
           (n.data.descendantRunning ?? false) === descendantRunning &&
           (n.data.descendantFailed ?? false) === descendantFailed &&
+          (n.data.failed ?? false) === failed &&
           (n.data.focused ?? false) === focused &&
           (n.data.autoStartTitleEdit ?? false) === autoStartTitleEdit &&
           (n.data.searchQuery ?? "") === trimmedSearchQuery &&
@@ -3864,6 +3878,7 @@ export default function App() {
             ...n.data,
             descendantRunning,
             descendantFailed,
+            failed,
             focused,
             autoStartTitleEdit,
             onAutoStartTitleEditConsumed: handleAutoStartTitleEditConsumed,
@@ -3881,6 +3896,7 @@ export default function App() {
       currentSearchOccurrence,
       runningAncestors,
       failedAncestors,
+      failedRunNodes,
     ],
   );
 
@@ -4634,7 +4650,7 @@ export default function App() {
           node={expandedNode}
           onClose={() => setExpandedNodeId(null)}
           canvas={canvas}
-          nodes={nodes}
+          nodes={panelNodes}
           edges={edges}
           onNodesChange={onNodesChangeAndMark}
           onEdgesChange={onEdgesChangeAndPersist}

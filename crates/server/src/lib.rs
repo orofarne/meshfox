@@ -1737,7 +1737,13 @@ fn run_fingerprint_in(
 /// [`current_run_fingerprint`] — what `subscribe_run` later compares
 /// against to decide the run is still current. Best-effort: a row that
 /// can't be stamped is just never shown as a block's latest result.
-fn stamp_run_fingerprint(state: &AppState, addr: &meshfox_core::BlockAddr, id: i64) {
+fn stamp_run_fingerprint(state: &AppState, addr: &meshfox_core::BlockAddr, id: i64, chain_id: i64) {
+    if let Err(e) = state.run_ledger.set_chain(id, chain_id) {
+        eprintln!(
+            "meshfox: failed to record the run request for {}/{} ({e})",
+            addr.node_id, addr.block_name
+        );
+    }
     if let Some(fingerprint) = current_run_fingerprint(state, addr) {
         if let Err(e) = state.run_ledger.set_fingerprint(id, &fingerprint) {
             eprintln!(
@@ -8090,7 +8096,7 @@ async fn run_block_impl_sized(
                 let ledger_row = held_locks.remove(&key).map(|id| (state.run_ledger.clone(), id));
                 if let Some((ledger, id)) = &ledger_row {
                     let _ = ledger.update_pid(*id, pty.pid() as u32);
-                    stamp_run_fingerprint(&state, addr, *id);
+                    stamp_run_fingerprint(&state, addr, *id, journal_id);
                 }
                 let handle = tty_registry::track(
                     addr.node_id.clone(),
@@ -8173,7 +8179,7 @@ async fn run_block_impl_sized(
                 } else { run_registry::reserve(addr.node_id.clone(), addr.block_name.clone()) };
                 let row = held_locks.remove(&(addr.node_id.clone(), addr.block_name.clone()))
                     .map(|id| (state.run_ledger.clone(), id));
-                if let Some((_, id)) = &row { stamp_run_fingerprint(&state, addr, *id); }
+                if let Some((_, id)) = &row { stamp_run_fingerprint(&state, addr, *id, journal_id); }
                 canvas_call::attach(&handle, call.clone(), req.confirm, req.persist, &req.answers, &req.save_secrets, row, Some(lease_scope.clone()));
                 if is_requested_target { _reservation_guard.0 = None; }
                 handle
@@ -8226,7 +8232,7 @@ async fn run_block_impl_sized(
                 .remove(&(addr.node_id.clone(), addr.block_name.clone()))
                 .map(|id| (state.run_ledger.clone(), id));
             if let Some((_, id)) = &lock_path_for_run {
-                stamp_run_fingerprint(&state, addr, *id);
+                stamp_run_fingerprint(&state, addr, *id, journal_id);
             }
             // The requested block's own step reuses the reservation made
             // before this stream even started (see `target_reservation`'s
@@ -8437,7 +8443,7 @@ async fn run_block_impl_sized(
                 runtime_values.into_iter().filter(|(key, _)| key.starts_with("\0service:")),
             );
             let live_fingerprint = step_fingerprint(Some(&canvas), &decls, addr, &block, &completed_values);
-            if let Some(id) = artifact_run_id { stamp_run_fingerprint(&state, addr, id); }
+            if let Some(id) = artifact_run_id { stamp_run_fingerprint(&state, addr, id, journal_id); }
 
             // Never persisted for a block living inside an `include` node's
             // own dumped body — that node's real, on-disk body is just the
@@ -9850,6 +9856,11 @@ struct ActiveRunDto {
     history_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     started_at: Option<String>,
+    /// Whether clients mark this block as failed: it failed or was killed,
+    /// and no later run request has run the same block since, with any
+    /// arguments (see [`run_ledger::RunLedger::superseded`]). Decided here
+    /// so that every frontend shows the same marks.
+    failed: bool,
 }
 
 /// `GET /api/runs` — every plain-block run and `tty` session this process
@@ -9885,6 +9896,7 @@ async fn get_active_runs(State(state): State<Arc<AppState>>) -> Json<Vec<ActiveR
                 uptime_ms: handle.uptime_ms(),
                 history_id: handle.run_id(),
                 started_at: None,
+                failed: false,
             });
         }
     }
@@ -9938,6 +9950,7 @@ async fn get_active_runs(State(state): State<Arc<AppState>>) -> Json<Vec<ActiveR
                 uptime_ms: run.duration_ms.unwrap_or(0),
                 history_id: Some(run.id),
                 started_at: Some(run.started_at),
+                failed: false,
             });
         }
     }
@@ -9956,7 +9969,16 @@ async fn get_active_runs(State(state): State<Arc<AppState>>) -> Json<Vec<ActiveR
             uptime_ms: handle.uptime_ms(),
             history_id: None,
             started_at: None,
+            failed: false,
         });
+    }
+    for run in &mut out {
+        let failed = run.status == "killed" || (run.status == "exited" && run.exit_code != Some(0));
+        run.failed = failed
+            && !state
+                .run_ledger
+                .superseded(&run.node_id, &run.block)
+                .unwrap_or(false);
     }
     Json(out)
 }
@@ -18589,6 +18611,61 @@ mod session_skip_tests {
 
     fn entry<'a>(runs: &'a [serde_json::Value], block: &str) -> Option<&'a serde_json::Value> {
         runs.iter().find(|r| r["block"] == block)
+    }
+
+    /// A failure of `step[x=bad]` is marked until a later run request runs
+    /// `step` again, whatever the arguments; steps of one request don't
+    /// clear each other.
+    #[tokio::test]
+    async fn a_later_run_of_the_block_with_other_arguments_clears_its_failure_mark() {
+        let path = write_dep_chain_canvas("echo unused");
+        std::fs::write(
+            &path,
+            r#"<!-- meshfox:canvas -->
+# Root
+<!-- meshfox:node id="root" -->
+<!-- meshfox:arg name="x" type="string" -->
+```bash name="step"
+[ "$x" != bad ]
+```
+```bash name="only-bad" deps="step[x=bad]"
+true
+```
+```bash name="only-good" deps="step[x=good]"
+true
+```
+```bash name="mixed" deps="step[x=fine],step[x=bad]"
+true
+```
+"#,
+        )
+        .unwrap();
+        let addr = spawn_test_server(path).await;
+        let run = |block: &'static str| async move {
+            ws_messages(format!("ws://{addr}/api/run?block={block}")).await
+        };
+        let marked = |runs: &[serde_json::Value]| -> Vec<String> {
+            runs.iter()
+                .filter(|r| r["failed"] == true)
+                .map(|r| r["block"].as_str().unwrap().to_string())
+                .collect()
+        };
+
+        run("only-bad").await;
+        assert_eq!(marked(&active_runs(addr).await), ["step[x=bad]"]);
+
+        run("only-good").await;
+        let runs = active_runs(addr).await;
+        assert_eq!(marked(&runs), Vec::<String>::new(), "{runs:?}");
+        // The run itself is still listed as the failure it was.
+        assert_eq!(
+            entry(&runs, "step[x=bad]").unwrap()["exitCode"],
+            1,
+            "{runs:?}"
+        );
+
+        run("mixed").await;
+        assert_eq!(marked(&active_runs(addr).await), ["step[x=bad]"]);
     }
 
     #[tokio::test]

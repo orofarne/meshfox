@@ -448,6 +448,8 @@ export interface MeshNodeData {
    * shows the same spinner / failed badge as the node actually running. */
   descendantRunning?: boolean;
   descendantFailed?: boolean;
+  /** One of this node's own blocks is marked failed by the server. */
+  failed?: boolean;
   target?: string;
   /** file/link/include only: optional plain-prose caption after the
    * required link (see `CanvasNode.caption`'s own doc comment) — rendered
@@ -3402,11 +3404,7 @@ export function MeshNode({ id, data, selected }: NodeProps & { data: MeshNodeDat
   // own run (keyed under its own id) without needing to special-case either.
   const nodeRunning =
     !!data.descendantRunning || Object.values(data.liveBlocks).some((lb) => lb.status === "running");
-  const nodeFailed =
-    !!data.descendantFailed ||
-    Object.values(data.liveBlocks).some(
-      (lb) => lb.status === "done" && lb.exitCode !== 0,
-    );
+  const nodeFailed = !!data.failed || !!data.descendantFailed;
   // Clicking the title text toggles fold both ways in read-only mode
   // (alongside `FoldToggle` itself), but the title text is also meant to
   // stay selectable (e.g. to copy it) — a plain `onClick` alone can't

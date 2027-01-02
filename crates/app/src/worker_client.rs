@@ -2745,6 +2745,9 @@ pub struct ActiveRunDto {
     #[serde(default)]
     pub exit_code: Option<i32>,
     pub uptime_ms: u64,
+    /// The worker's verdict: this block is to be marked as failed.
+    #[serde(default)]
+    pub failed: bool,
 }
 
 pub async fn list_active_runs(port: u16) -> Result<Vec<ActiveRunDto>, String> {

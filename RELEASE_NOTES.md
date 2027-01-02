@@ -62,6 +62,14 @@ On a busy machine, or in a large node, the cursor of the node editor and of
 Source mode could jump to the end of the text while you typed, and the rest
 of what you typed landed there.
 
+## The failure mark follows the latest run of a block
+
+A block with arguments no longer keeps its node and every parent marked as
+failed because of one old set of arguments: a later run of the block clears
+the mark, whatever arguments it used. Runs made by one request don't clear
+each other. The web UI now marks a stopped block as failed too, as the
+terminal UI does.
+
 ## Online editor
 
 The editor bundles seven examples. Open one from the launcher or use

@@ -37,7 +37,8 @@ const SCHEMA_SQL: &str = "
         outcome     TEXT NOT NULL,
         exit_code   INTEGER,
         stale       INTEGER NOT NULL DEFAULT 0,
-        fingerprint TEXT
+        fingerprint TEXT,
+        chain_id    INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS runs_one_running_per_address
         ON runs (node_id, block) WHERE outcome = 'running';
@@ -53,9 +54,10 @@ const SCHEMA_SQL: &str = "
 /// name" on an up-to-date one, which is the normal case and ignored. Then
 /// `run_output` (a one-row-per-address predecessor of `run_lines`, never
 /// released) is dropped.
-const MIGRATIONS_SQL: [&str; 3] = [
+const MIGRATIONS_SQL: [&str; 4] = [
     "ALTER TABLE runs ADD COLUMN stale INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE runs ADD COLUMN fingerprint TEXT",
+    "ALTER TABLE runs ADD COLUMN chain_id INTEGER",
     "DROP TABLE IF EXISTS run_output",
 ];
 
@@ -316,6 +318,44 @@ impl RunLedger {
             )
             .map_err(sqlite_err)?;
         Ok(())
+    }
+
+    /// Records which run request (the journal's chain id) row `id` is a
+    /// step of — see [`Self::superseded`].
+    pub fn set_chain(&self, id: i64, chain_id: i64) -> io::Result<()> {
+        self.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET chain_id = ?1 WHERE id = ?2",
+                params![chain_id, id],
+            )
+            .map_err(sqlite_err)?;
+        Ok(())
+    }
+
+    /// Whether a later run request has run the same block since the latest
+    /// finished run of this address, with any arguments: `step[x=a]` that
+    /// failed stops being an error once a later request ran `step[x=b]`.
+    /// Steps of one request share its chain id, so none of them supersedes
+    /// another. A row from before chain ids were recorded counts as older
+    /// than any row that has one.
+    pub fn superseded(&self, node_id: &str, block: &str) -> io::Result<bool> {
+        let definition = block.split_once('[').map_or(block, |(name, _)| name);
+        self.conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM runs \
+                 WHERE node_id = ?1 AND outcome != 'running' \
+                   AND (block = ?3 OR substr(block, 1, length(?3) + 1) = ?3 || '[') \
+                   AND chain_id > COALESCE((SELECT chain_id FROM runs \
+                       WHERE node_id = ?1 AND block = ?2 AND outcome != 'running' \
+                       ORDER BY id DESC LIMIT 1), 0))",
+                params![node_id, block, definition],
+                |r| r.get(0),
+            )
+            .map_err(sqlite_err)
     }
 
     /// Marks every finished run stale — a session reset says none of what

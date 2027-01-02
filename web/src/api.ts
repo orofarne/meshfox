@@ -1382,6 +1382,8 @@ export interface ActiveRunDto {
   uptimeMs: number;
   historyId?: number;
   startedAt?: string;
+  /** The server's verdict: mark this block as failed. */
+  failed?: boolean;
 }
 
 /**
