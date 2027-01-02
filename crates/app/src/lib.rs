@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 mod block_cmd;
 mod cancellable_input;
+mod closed_output;
 mod console_cmd;
 mod coordinator;
 mod cores_cmd;
@@ -1649,6 +1650,10 @@ fn print_completions(shell: clap_complete::Shell) {
 /// The whole CLI. Called by the thin `meshfox` binary in `meshfox-cli`, which
 /// hands over the built web UI — see `meshfox_server::AssetSource`.
 pub fn run_with_assets(embedded: Box<dyn AssetSource>) {
+    closed_output::exit_quietly_on_closed_output(|| dispatch(embedded));
+}
+
+fn dispatch(embedded: Box<dyn AssetSource>) {
     // `MESHFOX_WEB_DIR` swaps the embedded UI for a directory read from disk.
     meshfox_server::set_web_assets(match meshfox_server::DirAssets::from_env() {
         Some(dir) => Box::new(dir),
