@@ -20,7 +20,9 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:4590",
+      // Not the string shorthand: that rewrites `Host`, and the worker
+      // refuses a request whose `Origin` is not its `Host`.
+      "/api": { target: "http://127.0.0.1:4590", changeOrigin: false },
     },
   },
 });

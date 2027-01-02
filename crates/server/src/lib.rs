@@ -33,7 +33,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, oneshot};
-use tower_http::cors::CorsLayer;
 
 /// Installs `ring` as the process-wide rustls crypto provider (reqwest is built
 /// with `rustls-no-provider`, so it has none of its own). Returns `false` if a
@@ -61,9 +60,10 @@ pub mod debug_session;
 mod lifecycle;
 pub mod link_preview;
 mod pty_exec;
+pub mod request_guard;
 #[cfg(all(test, unix))]
 mod run_environment_tests;
-pub mod run_journal;
+mod run_journal;
 /// Persistent audit log + startup reconciliation for every run/service/tty
 /// execution — see its own module doc comment. `pub` for the same
 /// test-seeding reason `session_db` is.
@@ -11080,42 +11080,6 @@ struct FsListQuery {
     hidden: bool,
 }
 
-/// Whether a request that reached the picker's listing endpoint may be
-/// answered. The endpoint exposes names from the whole file system, and the
-/// server's CORS layer is permissive, so an arbitrary web page in the
-/// user's browser could otherwise read a listing from `127.0.0.1:<port>`.
-/// Allowed: `Host` is a loopback name (refuses DNS rebinding), and either
-/// there is no `Origin` (curl, the TUI's HTTP client, same-origin GET) or
-/// its authority equals `Host` (the embedded web UI, including inside VS
-/// Code's webview iframe).
-fn fs_list_request_allowed(headers: &axum::http::HeaderMap) -> bool {
-    let host = match headers
-        .get(axum::http::header::HOST)
-        .and_then(|v| v.to_str().ok())
-    {
-        Some(h) => h,
-        None => return false,
-    };
-    let host_name = host.rsplit_once(':').map_or(host, |(n, p)| {
-        if p.chars().all(|c| c.is_ascii_digit()) {
-            n
-        } else {
-            host
-        }
-    });
-    if !matches!(host_name, "127.0.0.1" | "localhost" | "[::1]") {
-        return false;
-    }
-    match headers.get(axum::http::header::ORIGIN) {
-        None => true,
-        Some(o) => o
-            .to_str()
-            .ok()
-            .and_then(|o| o.split_once("://").map(|(_, authority)| authority))
-            .is_some_and(|authority| authority == host),
-    }
-}
-
 /// `GET /api/fs/list?path=&kind=dir|file&hidden=` — the directory listing
 /// behind the `dir`/`file` variable pickers (web `PathPicker`, TUI modal).
 /// Names only, never file content; starts wherever `path` points (a file
@@ -11125,12 +11089,6 @@ async fn get_fs_list(
     headers: axum::http::HeaderMap,
     Query(q): Query<FsListQuery>,
 ) -> Result<Json<meshfox_core::fsbrowse::FsListing>, ApiError> {
-    if !fs_list_request_allowed(&headers) {
-        return Err(ApiError(
-            StatusCode::FORBIDDEN,
-            "the file listing is only available to the local web UI".to_string(),
-        ));
-    }
     let kind = match q.kind.as_deref() {
         None => meshfox_core::fsbrowse::PickKind::Dir,
         Some(k) => meshfox_core::fsbrowse::PickKind::parse(k).ok_or_else(|| {
@@ -11669,7 +11627,9 @@ fn build_app(state: Arc<AppState>) -> Router {
         .route("/api/ping", get(api_ping))
         .fallback(serve_embedded)
         .with_state(state)
-        .layer(CorsLayer::permissive())
+        .layer(request_guard::cors())
+        // Outermost, so that it sees every request, preflights included.
+        .layer(middleware::from_fn(request_guard::guard))
 }
 
 /// Serves `canvas_path` on `127.0.0.1:<port>` until the process is killed

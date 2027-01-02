@@ -46,6 +46,16 @@ run it. Move declarations needed by the host into the host.
   case. Use `--recursive --routes routes.toml` to assign distinct paths.
   See [the export guide](./EXPORT.canvas.md) for the two VS Code guides.
 
+## Security: other web pages can no longer reach a running canvas
+
+A worker, as started by `meshfox view`, answered any page open in your
+browser, which could read, change and run the canvas. It now answers only
+its own web interface, the VS Code webview and local programs. Opening a
+worker under a host name other than `127.0.0.1`, `localhost` or `[::1]`,
+for example through a forwarded port with its own domain, is refused; an SSH
+tunnel to `localhost` works. `meshfox serve` is the way to share over a
+network.
+
 ## Online editor
 
 The editor bundles seven examples. Open one from the launcher or use
