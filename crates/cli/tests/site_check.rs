@@ -504,6 +504,35 @@ fn a_route_left_out_of_the_site_is_noticed_though_its_link_still_resolves() {
     );
 }
 
+/// Cloudflare matches a rule's source exactly, so an old address needs one
+/// rule with the trailing slash and one without.
+#[test]
+fn every_redirect_matches_with_and_without_the_trailing_slash() {
+    let file = std::fs::read_to_string(repository().join("_redirects")).unwrap();
+    let mut rules = std::collections::BTreeMap::new();
+    for line in file.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let [from, to, code] = line.split_whitespace().collect::<Vec<_>>()[..] else {
+            panic!("not `source target status`: {line}");
+        };
+        assert_eq!(code, "301", "{line}");
+        assert!(to.ends_with('/'), "a second redirect would follow: {line}");
+        assert!(
+            rules.insert(from, to).is_none(),
+            "{from} is listed more than once"
+        );
+    }
+    assert!(!rules.is_empty());
+    for (from, to) in &rules {
+        let bare = from.trim_end_matches('/');
+        for form in [bare.to_string(), format!("{bare}/")] {
+            assert_eq!(rules.get(form.as_str()), Some(to), "{form}");
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs duckdb"]
 fn this_repositorys_site() {
