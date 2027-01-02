@@ -56,6 +56,12 @@ for example through a forwarded port with its own domain, is refused; an SSH
 tunnel to `localhost` works. `meshfox serve` is the way to share over a
 network.
 
+## Typing in the web editor no longer scrambles the text
+
+On a busy machine, or in a large node, the cursor of the node editor and of
+Source mode could jump to the end of the text while you typed, and the rest
+of what you typed landed there.
+
 ## Online editor
 
 The editor bundles seven examples. Open one from the launcher or use

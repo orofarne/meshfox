@@ -143,6 +143,25 @@ test("Apply merges edits to different lines with a change made elsewhere, keepin
   await expect(lines).not.toContainText("line 6 MINE!");
 });
 
+// The editor once handed Monaco its text as a controlled value. A keystroke
+// that landed before React caught up made the wrapper put the older text back
+// over the whole buffer, which threw the cursor to the end of it.
+test("typing on a slow machine stays where the cursor is", async ({ page }) => {
+  const typed = " abcdefghij klmnopqrst uvwxyz";
+  const bufferLine = async (lines: ReturnType<Page["locator"]>) =>
+    (await lines.locator(".view-line").allInnerTexts()).map((line) => line.replace(/\u00a0/g, " "));
+  const lines = await openEditorOnMultiLineBody(page);
+  await lines.locator(".view-line", { hasText: "line 3" }).click();
+  await page.keyboard.press("End");
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+  await page.keyboard.type(typed, { delay: 80 });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+  await expect.poll(() => bufferLine(lines)).toEqual(["line 1", "line 2", `line 3${typed}`, "line 4", "line 5", "line 6"]);
+});
+
 test("Apply with overlapping edits keeps the draft, marks the lines and writes nothing", async ({ page }) => {
   const lines = await openEditorOnMultiLineBody(page);
   await typeAtEnd(page, lines, " MINE");

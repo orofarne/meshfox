@@ -110,6 +110,48 @@ export function attachMeshfoxEditorExtensions(
   };
 }
 
+/** Makes the editor's buffer `next` by replacing only the span that differs
+ * from what is there, so the cursor (and everything before it) and Monaco's
+ * undo stack survive.
+ *
+ * Every text that doesn't come from typing goes through here: neither editor
+ * gives Monaco a controlled `value`. The wrapper applies one from an effect,
+ * so a keystroke can land before it does; it then puts the older text back
+ * over the whole buffer, and the cursor goes to the end. */
+export function editBuffer(
+  editor: MonacoNS.editor.IStandaloneCodeEditor,
+  monaco: typeof MonacoNS,
+  next: string,
+): void {
+  const model = editor.getModel();
+  if (!model) return;
+  const current = model.getValue();
+  if (current === next) return;
+  let start = 0;
+  const shortest = Math.min(current.length, next.length);
+  while (start < shortest && current.charCodeAt(start) === next.charCodeAt(start)) start++;
+  let endCurrent = current.length;
+  let endNext = next.length;
+  while (endCurrent > start && endNext > start && current.charCodeAt(endCurrent - 1) === next.charCodeAt(endNext - 1)) {
+    endCurrent--;
+    endNext--;
+  }
+  // Never cut a surrogate pair in half.
+  const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+  const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+  if (start > 0 && isHigh(current.charCodeAt(start - 1))) start--;
+  if (endCurrent < current.length && isLow(current.charCodeAt(endCurrent))) {
+    endCurrent++;
+    endNext++;
+  }
+  const from = model.getPositionAt(start);
+  const to = model.getPositionAt(endCurrent);
+  editor.executeEdits("meshfox-buffer", [
+    { range: new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column), text: next.slice(start, endNext) },
+  ]);
+  editor.pushUndoStop();
+}
+
 /** The effective theme right now: the toolbar's manual override (see
  * theme.ts's `data-theme` attribute) if one is set, else the OS
  * `prefers-color-scheme`. */
@@ -232,7 +274,7 @@ export function NodeTextEditor({
     if (!dirtyNow()) {
       known.current = theirs;
       synced.current = { text: theirs.text, title: theirs.title };
-      setText(theirs.text);
+      replaceBuffer(theirs.text);
       setTitleDraft(theirs.title);
       raiseConflict(null);
       setNote(null);
@@ -313,45 +355,13 @@ export function NodeTextEditor({
     editorRef.current = editor;
     monacoRef.current = monaco;
     detachRef.current = attachMeshfoxEditorExtensions(editor, monaco);
+    // The text may have changed while Monaco was loading.
+    editBuffer(editor, monaco, textRef.current);
     editor.focus();
   };
-  // Makes the buffer `next` by replacing only the span that differs from
-  // what is there, so the cursor (and everything before it) and Monaco's
-  // undo stack survive — a whole-value swap would reset both.
+  // See `editBuffer`: a change that didn't come from typing.
   const replaceBuffer = (next: string) => {
-    const editor = editorRef.current;
-    const monaco = monacoRef.current;
-    const model = editor?.getModel();
-    if (!editor || !monaco || !model) {
-      setText(next);
-      return;
-    }
-    const current = model.getValue();
-    if (current !== next) {
-      let start = 0;
-      const shortest = Math.min(current.length, next.length);
-      while (start < shortest && current.charCodeAt(start) === next.charCodeAt(start)) start++;
-      let endCurrent = current.length;
-      let endNext = next.length;
-      while (endCurrent > start && endNext > start && current.charCodeAt(endCurrent - 1) === next.charCodeAt(endNext - 1)) {
-        endCurrent--;
-        endNext--;
-      }
-      // Never cut a surrogate pair in half.
-      const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
-      const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
-      if (start > 0 && isHigh(current.charCodeAt(start - 1))) start--;
-      if (endCurrent < current.length && isLow(current.charCodeAt(endCurrent))) {
-        endCurrent++;
-        endNext++;
-      }
-      const from = model.getPositionAt(start);
-      const to = model.getPositionAt(endCurrent);
-      editor.executeEdits("meshfox-merge", [
-        { range: new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column), text: next.slice(start, endNext) },
-      ]);
-      editor.pushUndoStop();
-    }
+    if (editorRef.current && monacoRef.current) editBuffer(editorRef.current, monacoRef.current, next);
     setText(next);
   };
   const takeTheirs = () => {
@@ -359,7 +369,7 @@ export function NodeTextEditor({
     if (!theirs) return;
     known.current = { ...known.current, text: theirs.text, title: theirs.title, rev: theirs.rev };
     synced.current = { text: theirs.text, title: theirs.title };
-    setText(theirs.text);
+    replaceBuffer(theirs.text);
     setTitleDraft(theirs.title);
     raiseConflict(null);
     setNote(null);
@@ -471,7 +481,7 @@ export function NodeTextEditor({
                   height="100%"
                   language="markdown"
                   theme={dark ? THEMES.dark : THEMES.light}
-                  value={text}
+                  defaultValue={text}
                   onChange={(v) => setText(v ?? "")}
                   onMount={handleMount}
                   options={MONACO_OPTIONS}

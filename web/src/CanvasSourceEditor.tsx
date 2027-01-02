@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { OnMount } from "@monaco-editor/react";
+import type * as MonacoNS from "monaco-editor";
 import {
   type ConflictHunk,
   fetchCanvasSource,
@@ -10,7 +11,13 @@ import {
 } from "./api";
 import { ConflictDiff } from "./ConflictDiff";
 import { LazyEditor } from "./monacoSetup";
-import { MONACO_OPTIONS, attachMeshfoxEditorExtensions, useMonacoReady, usePrefersDark } from "./NodeTextEditor";
+import {
+  MONACO_OPTIONS,
+  attachMeshfoxEditorExtensions,
+  editBuffer,
+  useMonacoReady,
+  usePrefersDark,
+} from "./NodeTextEditor";
 import { THEMES } from "./shiki";
 
 interface CanvasSourceEditorProps {
@@ -84,7 +91,11 @@ export function CanvasSourceEditor({ initialInclude, onSaved, onClose, onDirtyCh
   const monacoReady = useMonacoReady();
   const detachRef = useRef<(() => void) | null>(null);
   useEffect(() => () => detachRef.current?.(), []);
+  const editorRef = useRef<MonacoNS.editor.IStandaloneCodeEditor | null>(null);
+  const monacoRef = useRef<typeof MonacoNS | null>(null);
   const handleMount: OnMount = (editor, monaco) => {
+    editorRef.current = editor;
+    monacoRef.current = monaco;
     if (!readOnly) detachRef.current = attachMeshfoxEditorExtensions(editor, monaco);
     editor.focus();
   };
@@ -158,6 +169,8 @@ export function CanvasSourceEditor({ initialInclude, onSaved, onClose, onDirtyCh
   /** Drops this editor's edits in favor of the file as it is now. */
   const takeTheirs = () => {
     if (!conflict) return;
+    // The buffer is not a controlled `value` (see `editBuffer`).
+    if (editorRef.current && monacoRef.current) editBuffer(editorRef.current, monacoRef.current, conflict.text);
     setText(conflict.text);
     setOriginal(conflict.text);
     setRev(conflict.rev);
@@ -244,7 +257,7 @@ export function CanvasSourceEditor({ initialInclude, onSaved, onClose, onDirtyCh
               height="100%"
               language="markdown"
               theme={dark ? THEMES.dark : THEMES.light}
-              value={text}
+              defaultValue={text}
               onChange={(v) => { if (!readOnly) setText(v ?? ""); }}
               onMount={handleMount}
               options={{ ...MONACO_OPTIONS, readOnly }}
