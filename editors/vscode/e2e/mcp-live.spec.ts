@@ -73,6 +73,10 @@ test("MCP edits appear in an already-open VS Code canvas without reloading", asy
     session = await launchVSCode("mcp-live.canvas.md", { MESHFOX_SERVER_SOCKET: "" });
     mkdirSync(join(session.workspaceDir, ".meshfox"), { recursive: true });
     writeFileSync(join(session.workspaceDir, ".meshfox", "config.toml"), 'server_socket = ""\n');
+    const consoleLines: string[] = [];
+    session.page.on("console", (message) => {
+      if (message.type() === "error" || message.type() === "warning") consoleLines.push(message.text());
+    });
     const frame = await openMeshfoxCanvas(session.page);
     const root = frame.locator('.react-flow__node[data-id="root"]');
     const target = frame.locator('.react-flow__node[data-id="target-node"]');
@@ -104,7 +108,27 @@ test("MCP edits appear in an already-open VS Code canvas without reloading", asy
 
     await mcp.tool("node_edges", args({ node_id, add: ["target-node"] }));
     const edge = frame.locator(`.react-flow__edge[data-id="target-node->${node_id}:extra"]`);
-    await expect(edge).toHaveCount(1);
+    // This step has failed now and then in a full check and never on demand,
+    // so a failure says what the server holds and what the page drew.
+    await expect(edge)
+      .toHaveCount(1)
+      .catch(async (error) => {
+        const ids = (selector: string) =>
+          frame.locator(selector).evaluateAll((els) => els.map((el) => el.getAttribute("data-id")));
+        const server = await frame.locator("body").evaluate(async (_, id) => {
+          const doc = await (await fetch("api/canvas")).json();
+          const node = doc.nodes.find((n: { id: string }) => n.id === id);
+          return { version: doc.canvasVersion, extraParents: node?.extraParents };
+        }, node_id);
+        const state = {
+          server,
+          edges: await ids(".react-flow__edge"),
+          nodes: await ids(".react-flow__node"),
+          handles: await added.locator(".react-flow__handle").count(),
+          console: consoleLines,
+        };
+        throw new Error(`${error.message}\n\nPage state: ${JSON.stringify(state, null, 2)}`);
+      });
     await expect(edge.locator("path.react-flow__edge-path")).toHaveAttribute("d", /\S/);
 
     await mcp.tool("node_edges", args({ node_id, remove: ["target-node"] }));
